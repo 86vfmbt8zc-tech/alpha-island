@@ -97,6 +97,10 @@ final class Hub: ObservableObject {
     private var endingIDs = Set<String>()
 
     init() {
+        nfc.onStateChange = { [weak self] in
+            guard let self,self.islandTool == .nfc else { return }
+            self.pushIsland(force:true)
+        }
         bluetooth.onMeasurement = { [weak self] in self?.sensorDidUpdate(.bluetooth) }
         steps.onMeasurement = { [weak self] in self?.sensorDidUpdate(.steps) }
         drive.onMeasurement = { [weak self] in self?.sensorDidUpdate(.drive) }
@@ -313,6 +317,19 @@ final class Hub: ObservableObject {
 
     private func makeState(_ id:ToolID,background:Bool)->AlphaAttributes.ContentState {
         var st=tool(id).island
+        // Publish only the NFC operation phase, never the card contents or identifier.
+        if id == .nfc {
+            let current=nfc.phase
+            switch current {
+            case .scanning: st.islandMode=background ? .paused : .waiting
+            case .read,.written,.erased,.detected: st.islandMode = .result
+            case .failed: st.islandMode = .unavailable
+            case .ready,.cancelled: st.islandMode = .ready
+            }
+            st.detail=background && current == .scanning ? "افتح التطبيق لإكمال الجلسة" : "فحص وتعديل محتوى NFC"
+            st.sampledAt=current.success || current == .detected ? nfc.since : nil
+            return st
+        }
         var active=true
         var hasReading=st.value != "—"
         var date:Date? = Date()
@@ -464,6 +481,7 @@ struct HomeView: View {
     @State private var onlyFavorites = false
     @State private var lastOpened: ToolID?
     @State private var nfcRequest:UUID?
+    @State private var nfcEraseRequest:UUID?
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
 
     var body: some View {
@@ -549,7 +567,9 @@ struct HomeView: View {
             guard url.scheme == "alphaisland",url.host == "tool",
                   let raw=url.pathComponents.last,let id=ToolID(rawValue:raw) else { return }
             lastOpened=id;route=[raw]
-            nfcRequest = id == .nfc && URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.contains(where:{ $0.name == "action" && $0.value == "scan" }) == true ? UUID() : nil
+            let action=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name == "action"})?.value
+            nfcRequest = id == .nfc && action == "scan" ? UUID() : nil
+            nfcEraseRequest = id == .nfc && action == "erase" ? UUID() : nil
         }
         .preferredColorScheme(.dark)
         .onAppear { hub.handleScene(scenePhase) }
@@ -581,7 +601,7 @@ struct HomeView: View {
         case .guardian: GuardScreen(tool: hub.guardian)
         case .noise: NoiseScreen(tool: hub.noise)
         case .compass: CompassScreen(tool: hub.compass)
-        case .nfc: NFCScreen(tool:hub.nfc,scanRequest:$nfcRequest)
+        case .nfc: NFCScreen(tool:hub.nfc,scanRequest:$nfcRequest,eraseRequest:$nfcEraseRequest)
         case .zapier: ZapierScreen(tool: hub.zapier)
         case .force, .thermal, .bluetooth, .barometer, .magnetic, .lidar, .steps, .vibration:
             if let sensor = hub.sensor(id) { SensorScreen(tool: sensor) }
@@ -902,8 +922,11 @@ struct NFCScreen: View {
     @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: NFCTool
     @Binding var scanRequest:UUID?
+    @Binding var eraseRequest:UUID?
     @Environment(\.scenePhase) private var phase
     @State private var confirmWrite=false
+    @State private var confirmErase=false
+    @State private var demoCard=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     private var tint: Color { tool.phase.success ? .green : tool.phase == .failed ? .red : .teal }
@@ -954,12 +977,35 @@ struct NFCScreen: View {
                 } label: { Label("كتابة على بطاقة",systemImage:"square.and.pencil") }
                     .disabled(tool.scanning || !tool.available || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
+            Section("إدارة البطاقة") {
+                Button(role:.destructive) { confirmErase=true } label: { Label("مسح محتوى NDEF",systemImage:"eraser") }
+                    .disabled(tool.scanning || !tool.available)
+                Button { demoCard=true } label: { Label("بطاقة افتراضية تجريبية",systemImage:"creditcard") }
+            }
             Section { IslandToggle(id:.nfc) }
         }
         .confirmationDialog("استبدال محتوى NDEF؟",isPresented:$confirmWrite,titleVisibility:.visible) {
             Button("كتابة النص الجديد",role:.destructive) { hub.activateIsland(.nfc);tool.write(text) }
             Button("إلغاء",role:.cancel) {}
         } message: { Text("ستستبدل رسالة NDEF على بطاقة متوافقة تملكها ويُسمح بالكتابة عليها. لا تغيّر معرّف البطاقة أو مفاتيح الدخول.") }
+        .confirmationDialog("مسح محتوى البطاقة؟",isPresented:$confirmErase,titleVisibility:.visible) {
+            Button("مسح NDEF",role:.destructive) { hub.activateIsland(.nfc);tool.eraseNDEF() }
+            Button("إلغاء",role:.cancel) {}
+        } message: { Text("يمسح الرسالة القابلة للكتابة فقط على بطاقتك. لا يغير UID أو مفاتيح الدخول ولا يمسح الذاكرة المحمية.") }
+        .sheet(isPresented:$demoCard) {
+            VStack(spacing:18) {
+                Image(systemName:"creditcard.fill").font(.system(size:72,weight:.light)).foregroundStyle(.teal)
+                Text("ALPHA NFC").font(.title2.bold())
+                Text("بطاقة افتراضية • معاينة فقط").font(.headline)
+                Text("هذه تجربة مرئية داخل التطبيق، لا تبث إشارة NFC ولا تفتح قفلًا. المحاكاة الفعلية تحتاج صلاحية HCE معتمدة من Apple.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("تم") { demoCard=false }.buttonStyle(.borderedProminent)
+            }.padding(24).presentationDetents([.medium])
+        }
+        .task(id:phase == .active ? eraseRequest : nil) {
+            guard phase == .active,eraseRequest != nil else { return }
+            eraseRequest=nil;confirmErase=true
+        }
         .task(id:phase == .active ? scanRequest : nil) {
             guard phase == .active,scanRequest != nil else { return }
             try? await Task.sleep(for:.milliseconds(350))

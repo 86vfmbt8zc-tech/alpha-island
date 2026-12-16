@@ -116,7 +116,7 @@ private struct IslandBody: View {
     var body:some View {
         Group {
             if state.kind == "nfc" {
-                IslandNFCControls()
+                IslandNFCControls(state:state,mode:mode)
             } else if state.kind == "zapier" {
                 IslandActions(state:state)
             } else if NativePrimary.kinds.contains(state.kind) && NativePrimary.value(state) != "—" && (mode == .live || mode == .snapshot) {
@@ -186,22 +186,31 @@ private struct IslandStatusBody: View {
 }
 
 private struct IslandNFCControls: View {
+    let state:AlphaAttributes.ContentState
+    let mode:IslandMode
     var body:some View {
-        VStack(spacing:6) {
-            HStack(spacing:8) {
-                Link(destination:URL(string:"alphaisland://tool/nfc?action=scan")!) {
-                    Label("فحص",systemImage:"wave.3.right").font(.caption.weight(.semibold))
-                        .frame(maxWidth:.infinity,minHeight:36)
-                        .foregroundStyle(.teal).background(.teal.opacity(0.17),in:Capsule())
-                }
-                Link(destination:URL(string:"alphaisland://tool/nfc?action=edit")!) {
-                    Label("تعديل",systemImage:"square.and.pencil").font(.caption.weight(.semibold))
-                        .frame(maxWidth:.infinity,minHeight:36)
-                        .foregroundStyle(.white).background(.white.opacity(0.13),in:Capsule())
-                }
+        VStack(spacing:7) {
+            HStack(spacing:6) {
+                Image(systemName:state.symbol).foregroundStyle(IslandDisplay.statusColor(mode))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(mode == .paused ? "افتح التطبيق" : state.value)
+                    .font(.caption.weight(.semibold)).lineLimit(1)
+                Spacer(minLength:0)
             }
-            Text("يفتح التطبيق لبدء جلسة NFC").font(.system(size:9)).foregroundStyle(.secondary)
+            HStack(spacing:6) {
+                action("فحص","wave.3.right","scan",.teal)
+                action("تعديل","square.and.pencil","edit",.white)
+                action("مسح","eraser","erase",.orange)
+            }
         }.padding(.vertical,3)
+    }
+    private func action(_ title:String,_ symbol:String,_ value:String,_ color:Color)->some View {
+        Link(destination:URL(string:"alphaisland://tool/nfc?action=\(value)")!) {
+            Label(title,systemImage:symbol)
+                .font(.system(size:11,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth:.infinity,minHeight:36)
+                .foregroundStyle(color).background(color.opacity(0.14),in:Capsule())
+        }
     }
 }
 

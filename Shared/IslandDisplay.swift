@@ -67,6 +67,15 @@ enum IslandDisplay {
         }
     }
     static func compactValue(_ state:AlphaAttributes.ContentState,_ mode:IslandMode)->String {
+        if state.kind == "nfc" {
+            switch mode {
+            case .result: return state.symbol == "checkmark.circle.fill" ? "✓" : "بطاقة"
+            case .waiting: return "فحص"
+            case .unavailable: return "تعذّر"
+            case .paused: return "افتح"
+            default: return "NFC"
+            }
+        }
         switch mode {
         case .waiting:return "…"
         case .paused:return "افتح"

@@ -462,13 +462,13 @@ final class NoiseTool: ObservableObject, IslandTool {
 @MainActor
 final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessionDelegate, NFCTagReaderSessionDelegate {
     enum Phase: Equatable {
-        case ready, scanning, detected, read, written, cancelled, failed
+        case ready, scanning, detected, read, written, erased, cancelled, failed
         var symbol: String {
             switch self {
             case .ready: return "wave.3.right"
             case .scanning: return "wave.3.right.circle"
             case .detected: return "wave.3.right.circle.fill"
-            case .read, .written: return "checkmark.circle.fill"
+            case .read, .written, .erased: return "checkmark.circle.fill"
             case .cancelled: return "xmark.circle"
             case .failed: return "exclamationmark.circle.fill"
             }
@@ -480,13 +480,17 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
             case .detected: return "تم اكتشاف البطاقة"
             case .read: return "تمت القراءة"
             case .written: return "تمت الكتابة"
+            case .erased: return "تم مسح NDEF"
             case .cancelled: return "أُلغي الفحص"
             case .failed: return "تعذّر الفحص"
             }
         }
-        var success: Bool { self == .read || self == .written }
+        var success: Bool { self == .read || self == .written || self == .erased }
     }
-    @Published private(set) var phase: Phase = .ready
+    var onStateChange:(()->Void)?
+    @Published private(set) var phase: Phase = .ready {
+        didSet { if oldValue != phase { Task { @MainActor [weak self] in self?.onStateChange?() } } }
+    }
     @Published private(set) var lastRead = "—"
     @Published private(set) var status = ""
     @Published private(set) var since = Date()
@@ -499,6 +503,7 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     private var tagSession: NFCTagReaderSession?
     private var session: NFCNDEFReaderSession?
     private var pendingWrite: NFCNDEFMessage?
+    private var erasing=false
     private var busy = false
     var scanning: Bool { phase == .scanning || session != nil || tagSession != nil }
     var available: Bool { NFCNDEFReaderSession.readingAvailable }
@@ -525,8 +530,18 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
             record = NFCNDEFPayload.wellKnownTypeTextPayload(string: trimmed, locale: Locale(identifier: "ar"))
         }
         guard let record else { failLocally("تعذّر تجهيز البيانات"); return }
+        erasing=false
         pendingWrite = NFCNDEFMessage(records: [record])
-        begin(message: "قرّب بطاقة NFC قابلة للكتابة")
+        begin(message: "قرّب البطاقة التي تريد تعديل محتواها")
+    }
+
+    func eraseNDEF() {
+        guard !scanning else { return }
+        guard available else { failLocally("NFC غير متاح على هذا الجهاز"); return }
+        erasing=true
+        let empty=NFCNDEFPayload(format:.empty,type:Data(),identifier:Data(),payload:Data())
+        pendingWrite=NFCNDEFMessage(records:[empty])
+        begin(message:"قرّب بطاقتك لمسح محتوى NDEF فقط")
     }
 
     private func begin(message: String) {
@@ -547,8 +562,8 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     private func finish(_ reader: NFCNDEFReaderSession, text: String? = nil, written: Bool = false) {
         guard session === reader, phase == .scanning else { return }
         if let text { lastRead = text }
-        phase = written ? .written : .read
-        status = written ? "تمت الكتابة على بطاقة NDEF" : "تمت قراءة بطاقة NDEF"
+        phase = written ? (erasing ? .erased : .written) : .read
+        status = written ? (erasing ? "تم التحقق من خلو رسالة NDEF من المحتوى" : "تمت الكتابة والتحقق من المحتوى") : "تمت قراءة بطاقة NDEF"
         since = Date(); successID = UUID()
         reader.alertMessage = phase.title
         reader.invalidate()
@@ -576,6 +591,7 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
                 self.since = Date()
             }
             self.pendingWrite = nil
+            self.erasing=false
             self.busy = false
             self.session = nil
         }
@@ -620,8 +636,28 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
                                 }
                                 tag.writeNDEF(message) { error in
                                     Task { @MainActor in
-                                        if let error { self.fail(session, message: error.localizedDescription) }
-                                        else { self.finish(session, written: true) }
+                                        guard self.session === session,self.phase == .scanning else { return }
+                                        if let error { self.fail(session,message:error.localizedDescription);return }
+                                        tag.readNDEF { actual,error in
+                                            Task { @MainActor in
+                                                guard self.session === session,self.phase == .scanning else { return }
+                                                guard error == nil,let actual else {
+                                                    self.fail(session,message:"تم إرسال الكتابة، لكن تعذّر التحقق. افحص البطاقة مجددًا.")
+                                                    return
+                                                }
+                                                let matches = self.erasing ? actual.records.allSatisfy {
+                                                    $0.typeNameFormat == .empty && $0.payload.isEmpty && $0.identifier.isEmpty && $0.type.isEmpty
+                                                } : Self.equalNDEF(message,actual)
+                                                guard matches else {
+                                                    self.fail(session,message:"المحتوى المقروء لا يطابق البيانات المطلوبة.")
+                                                    return
+                                                }
+                                                self.ndefState="قراءة وكتابة"
+                                                self.capacity=capacity
+                                                self.editableText=self.erasing ? nil : Self.singleText(actual)
+                                                self.finish(session,text:self.erasing ? "بطاقة NDEF فارغة" : Self.describe(actual),written:true)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -755,6 +791,14 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
         reader.invalidate()
     }
 
+    nonisolated private static func equalNDEF(_ lhs:NFCNDEFMessage,_ rhs:NFCNDEFMessage)->Bool {
+        guard lhs.records.count == rhs.records.count else { return false }
+        return zip(lhs.records,rhs.records).allSatisfy { pair in
+            let (a,b)=pair
+            return a.typeNameFormat == b.typeNameFormat && a.type == b.type && a.identifier == b.identifier && a.payload == b.payload
+        }
+    }
+
     nonisolated private static func singleText(_ message:NFCNDEFMessage)->String? {
         guard message.records.count == 1,let record=message.records.first else { return nil }
         if let url=record.wellKnownTypeURIPayload() { return url.absoluteString }
@@ -762,7 +806,7 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     }
 
     nonisolated private static func describe(_ message: NFCNDEFMessage) -> String {
-        if message.records.isEmpty { return "بطاقة NDEF فارغة" }
+        if message.records.isEmpty || message.records.allSatisfy({ $0.typeNameFormat == .empty }) { return "بطاقة NDEF فارغة" }
         return message.records.map { record in
             if let url = record.wellKnownTypeURIPayload() { return url.absoluteString }
             let (text, _) = record.wellKnownTypeTextPayload()
@@ -775,7 +819,9 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
 
     var island: AlphaAttributes.ContentState {
         // Never expose card data, credentials or a claim that a lock opened.
-        ToolID.nfc.state(value: phase.title, detail: "قراءة NFC داخل التطبيق", since: since)
+        var state=ToolID.nfc.state(value:phase.title,detail:"قراءة NFC داخل التطبيق",since:since)
+        state.symbol=phase.symbol
+        return state
     }
 }
 
