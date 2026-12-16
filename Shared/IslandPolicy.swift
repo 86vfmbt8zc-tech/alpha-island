@@ -25,6 +25,8 @@ enum IslandPolicy {
     static let backgroundKinds: Set<String> = ["drive","trip","noise","soundAI","spectrum"]
     static let foregroundOnlyKinds: Set<String> = ["guardian","nfc","bluetooth","lidar","vision","uwb"]
     static let privateKinds: Set<String> = ["nfc","vision"]
+    static let foregroundSnapshotKinds: Set<String> = ["bluetooth"]
+    static func canFreeze(_ kind:String)->Bool { !foregroundOnlyKinds.contains(kind) || foregroundSnapshotKinds.contains(kind) }
     static func mode(kind: String, background: Bool, active: Bool, hasReading: Bool,
                      error: Bool, finished: Bool = false) -> IslandMode {
         if kind == "zapier" { return .ready }
@@ -32,7 +34,7 @@ enum IslandPolicy {
         if error { return .unavailable }
         if finished { return hasReading ? .result : .unavailable }
         if background && !backgroundKinds.contains(kind) {
-            if foregroundOnlyKinds.contains(kind) { return .paused }
+            if !canFreeze(kind) { return .paused }
             return hasReading ? .snapshot : .paused
         }
         if !active { return .ready }
@@ -40,7 +42,7 @@ enum IslandPolicy {
     }
     static func effective(_ mode: IslandMode?, stale: Bool, kind: String = "") -> IslandMode {
         guard let mode else { return .paused }
-        if stale && mode == .live { return foregroundOnlyKinds.contains(kind) ? .paused : .snapshot }
+        if stale && mode == .live { return canFreeze(kind) ? .snapshot : .paused }
         if stale && mode == .waiting { return .paused }
         return mode
     }
@@ -51,6 +53,7 @@ enum IslandPolicy {
     static func capability(_ kind: String) -> String {
         if kind == "zapier" { return "أزرار تفاعلية" }
         if backgroundKinds.contains(kind) { return "خلفية مشروطة" }
+        if foregroundSnapshotKinds.contains(kind) { return "فحص داخل التطبيق • آخر قراءة خارجه" }
         if foregroundOnlyKinds.contains(kind) { return "داخل التطبيق" }
         if kind == "internetPro" { return "نتيجة فحص" }
         return "قراءة عند فتح التطبيق"

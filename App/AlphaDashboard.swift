@@ -64,7 +64,7 @@ struct AlphaCategoryRail: View {
                         .foregroundStyle(selection == group ? Color.black : Color.white.opacity(0.7))
                         .background {
                             if selection == group {
-                                Capsule().fill(LinearGradient(colors:[Color(red:0.98,green:0.86,blue:0.61),holdingsGold],startPoint:.topLeading,endPoint:.bottomTrailing))
+                                Capsule().fill(Color.white)
                                     .matchedGeometryEffect(id:"active",in:namespace)
                             } else {
                                 Capsule().fill(.white.opacity(0.045))
@@ -100,7 +100,7 @@ struct AlphaFocusCard<Selection:View>: View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Label("الجزيرة المباشرة",systemImage:"capsule.fill")
+                Label("الجزيرة",systemImage:"capsule.fill")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 selection().labelsHidden()

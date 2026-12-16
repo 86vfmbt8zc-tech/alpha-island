@@ -47,7 +47,7 @@ enum IslandDisplay {
     }
     static func color(_ state:AlphaAttributes.ContentState,_ mode:IslandMode)->Color {
         switch mode {
-        case .live:return state.alert ? .red : Tint.color(state.tint)
+        case .live:return state.alert ? .red : NativePrimary.color(state)
         case .result:return Tint.color(state.tint)
         case .ready:return state.kind == "zapier" ? .orange : .white.opacity(0.6)
         default:return statusColor(mode)
@@ -55,7 +55,7 @@ enum IslandDisplay {
     }
     static func expandedValue(_ state:AlphaAttributes.ContentState)->String {
         switch state.kind {
-        case "drive":return state.value+" كم/س"
+        case "drive":return state.value == "—" ? NativePrimary.value(state) : state.value+" كم/س"
         case "steps":return state.value+" خطوة"
         case "bluetooth":return state.value+" جهاز"
         case "magnetic":return state.value+" µT"
@@ -76,7 +76,7 @@ enum IslandDisplay {
         }
         switch state.kind {
         case "noise":return "\(Int(state.number)) dB"
-        case "drive":return state.value+" كم/س"
+        case "drive":return state.value == "—" ? NativePrimary.value(state) : state.value+" كم/س"
         case "network":return state.label1.isEmpty ? state.value : state.label1
         case "spectrum":return state.value == "هادئ" ? state.value : state.value+" Hz"
         case "lidar":return state.value+" م"

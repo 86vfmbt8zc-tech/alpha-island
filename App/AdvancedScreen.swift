@@ -39,15 +39,14 @@ struct AdvancedScreen: View {
                     HStack {
                         Label(tool.id.title,systemImage:tool.id.symbol).font(.headline).foregroundStyle(holdingsGold)
                         Spacer()
-                        Label(tool.running ? "مباشر" : "جاهز",systemImage:"circle.fill")
-                            .font(.caption).foregroundStyle(tool.running ? .green : .secondary)
+                        Label(tool.hasReading ? "قراءة متاحة" : (tool.running ? "بانتظار القياس" : "جاهز"),systemImage:"circle.fill")
+                            .font(.caption).foregroundStyle(tool.hasReading ? .green : .secondary)
                     }
-                    if !tool.cameraOn {
-                        AlphaSceneArtwork(kind:tool.island.kind,tint:Tint.color(tool.id.tint),valueAvailable:tool.value != "—",samples:tool.series)
-                            .frame(height:102)
+                    if tool.id == .trip {
+                        NativeHero(state:tool.island,valid:tool.hasReading)
+                    } else {
+                        AdvancedInstrument(state:tool.island).alphaReveal()
                     }
-                    AdvancedInstrument(state:tool.island)
-                        .alphaReveal()
                     if tool.id == .spectrum && !tool.series.isEmpty {
                         HStack {
                             Text("80 هرتز"); Spacer(); Text("12000 هرتز")

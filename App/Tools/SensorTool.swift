@@ -433,14 +433,15 @@ struct SensorScreen: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Tint.color(state.tint))
                         Spacer()
-                        Label(tool.running ? "مباشر" : "متوقف", systemImage: "circle.fill")
+                        Label(tool.hasReading ? "مباشر" : (tool.running ? "بانتظار القياس" : "متوقف"), systemImage: "circle.fill")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(tool.running ? .green : .gray)
+                            .foregroundStyle(tool.hasReading ? .green : .gray)
                     }
-                    AlphaSceneArtwork(kind:state.kind,tint:Tint.color(state.tint),valueAvailable:state.value != "—",samples:state.series)
-                        .frame(height:100)
-                    SensorInstrument(state: state, compact: false)
-                        .alphaReveal()
+                    if NativePrimary.kinds.contains(state.kind) {
+                        NativeHero(state:state,valid:tool.hasReading)
+                    } else {
+                        SensorInstrument(state:state,compact:false).alphaReveal()
+                    }
                     if tool.id == .steps {
                         Text("هدف العرض: 6000 خطوة").font(.caption).foregroundStyle(.secondary)
                     }
@@ -456,6 +457,7 @@ struct SensorScreen: View {
                 }
                 .padding(18)
                 .alphaPanel(Tint.color(state.tint))
+                DisclosureGroup("كيف تفهم القياس؟") {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Image(systemName: guide.symbol)
@@ -488,7 +490,9 @@ struct SensorScreen: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(18)
+                .padding(.top,12)
+                }
+                .padding(16)
                 .alphaPanel(guide.color)
                 if tool.id == .magnetic || tool.id == .force || tool.id == .vibration, tool.axes.count == 3 {
                     VStack(alignment: .leading, spacing: 12) {

@@ -244,7 +244,7 @@ final class Hub: ObservableObject {
             case .noise:
                 active=noise.running; hasReading=AudioHub.shared.hasFreshSample && active
                 date=AudioHub.shared.lastSampleAt
-            case .drive: active=drive.running; hasReading=drive.speed != nil
+            case .drive: active=drive.running; hasReading=drive.speed != nil || drive.pitch != nil
             case .guardian: active=guardian.isOn; hasReading=guardian.isOn
             case .compass: active=compass.running; hasReading=compass.hasReading; date=compass.lastHeadingAt
             default: break
@@ -253,7 +253,7 @@ final class Hub: ObservableObject {
         let errorWords=["غير مسموح","غير مدعوم","غير متاح","تعذّر","لا يدعم","البلوتوث مغلق","البلوتوث غير مسموح"]
         var error=errorWords.contains { st.detail.contains($0) } && !hasReading && !finished
         if background && !IslandPolicy.backgroundKinds.contains(id.rawValue),id != .zapier {
-            if let snapshot=frozen,snapshot.kind == id.rawValue,!IslandPolicy.foregroundOnlyKinds.contains(id.rawValue),!finished {
+            if let snapshot=frozen,snapshot.kind == id.rawValue,IslandPolicy.canFreeze(id.rawValue),!finished {
                 st=snapshot;hasReading=true;date=snapshot.sampledAt;error=false
             } else if !finished { hasReading=false }
         }
@@ -371,6 +371,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var route: [String] = []
     @State private var category: AlphaCategory = .all
+    @State private var showAll = false
     @State private var query = ""
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -380,14 +381,24 @@ struct HomeView: View {
         NavigationStack(path: $route) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HoldingsHeader()
+                    HStack(alignment:.center) {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text("ألفا").font(.system(size:36,weight:.bold))
+                            Text("DHAHRI HOLDINGS").font(.system(size:10,weight:.medium)).tracking(2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Link(destination:URL(string:"https://dhahriholdings.com")!) {
+                            Image(systemName:"arrow.up.right").font(.system(size:16,weight:.semibold)).foregroundStyle(.white)
+                                .frame(width:44,height:44).background(.white.opacity(0.08),in:Circle())
+                        }.accessibilityLabel("موقع الشركة")
+                    }.padding(.top,4)
                     AlphaFocusCard(model:hub.focus,selected:hub.islandTool,onOpen:{ id in route.append(id) }) {
                         Picker("الأداة المختارة",selection:$hub.islandTool) {
                             Text("لا شيء").tag(ToolID?.none)
                             ForEach(ToolID.allCases) { id in
                                 Label(id.title,systemImage:id.symbol).tag(ToolID?.some(id))
                             }
-                        }.pickerStyle(.menu).tint(holdingsGold)
+                        }.pickerStyle(.menu).tint(.white)
                     }
                     if !hub.islandMessage.isEmpty {
                         Text(hub.islandMessage).font(.caption).foregroundStyle(.orange)
@@ -395,6 +406,18 @@ struct HomeView: View {
                     AlphaSearchBar(query:$query)
                     AlphaCategoryRail(selection:$category)
                         .sensoryFeedback(.selection,trigger:category)
+                    if category == .all && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        HStack {
+                            Text(showAll ? "كل الأدوات" : "الأدوات الأساسية").font(.title2.weight(.bold))
+                            Spacer()
+                            Button {
+                                withAnimation(reduceMotion ? nil : .spring(response:0.36,dampingFraction:0.86)) { showAll.toggle() }
+                            } label: {
+                                Label(showAll ? "اختصار" : "الكل",systemImage:showAll ? "chevron.up" : "chevron.down")
+                                    .font(.subheadline.weight(.medium))
+                            }.tint(.white)
+                        }
+                    }
                     if visibleCount == 0 {
                         ContentUnavailableView("لا توجد أدوات",systemImage:category == .favorites ? "star" : "magnifyingglass",description:Text(category == .favorites ? "اضغط مطولًا على أي بطاقة لإضافتها للمفضلة." : "جرّب البحث باسم أداة أخرى."))
                             .padding(.vertical,20)
@@ -439,7 +462,13 @@ struct HomeView: View {
                             if visible(.trip,group:.pro) { tile(.trip,hub.trip) }
                         }
                     }
-                    Text("الجزيرة تعرض آخر قراءة عند توقف التحديث. الميكروفون يعمل فقط مع أدوات الصوت.")
+                    if !showAll && category == .all && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        Button { withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { showAll=true } } label: {
+                            HStack { Image(systemName:"square.grid.3x3"); Text("عرض 17 أداة إضافية"); Spacer(); Image(systemName:"chevron.left") }
+                                .font(.subheadline.weight(.semibold)).padding(16).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:20))
+                        }.buttonStyle(AlphaPressStyle()).foregroundStyle(.white)
+                    }
+                    Text("آخر قراءة عند توقف التحديث.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 8)
@@ -449,7 +478,7 @@ struct HomeView: View {
              .background(AlphaBackdrop(accent: holdingsGold))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.topBarTrailing) { Text("ALPHA").font(.system(size:11,weight:.semibold,design:.monospaced)).tracking(2).foregroundStyle(holdingsGold) } }
+
             .navigationDestination(for: String.self) { raw in
                 if let id = ToolID(rawValue: raw) { destination(id).alphaReveal() }
             }
@@ -467,6 +496,9 @@ struct HomeView: View {
     private var favorites:Set<String> { Set(favoriteTools.split(separator:",").map(String.init)) }
     private func visible(_ id:ToolID,group:AlphaCategory)->Bool {
         let matches = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || id.title.localizedCaseInsensitiveContains(query) || id.rawValue.localizedCaseInsensitiveContains(query)
+        if category == .all && !showAll && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            return NativePrimary.kinds.contains(id.rawValue)
+        }
         return matches && (category == .all || category == group || (category == .favorites && favorites.contains(id.rawValue)))
     }
     private var visibleCount:Int {
@@ -522,9 +554,18 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
     let favorite:Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var valid:Bool {
+        if let sensor=tool as? SensorTool { return sensor.hasReading }
+        if let advanced=tool as? AdvancedTool { return advanced.hasReading }
+        if let drive=tool as? DriveTool { return drive.speed != nil || drive.pitch != nil }
+        if let charge=tool as? ChargeTool { return charge.hasReading }
+        if let network=tool as? NetworkTool { return network.hasReading }
+        return tool.island.value != "—"
+    }
+
     var body:some View {
         let state=tool.island
-        let tint=Tint.color(state.tint)
+        let tint=NativePrimary.color(state)
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:5) {
                 Image(systemName:state.symbol)
@@ -535,10 +576,15 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                 if favorite { Image(systemName:"star.fill").font(.system(size:9)).foregroundStyle(holdingsGold) }
                 if selected { Circle().fill(tint).frame(width:6,height:6).shadow(color:tint.opacity(0.7),radius:4) }
             }
-            AlphaSceneArtwork(kind:state.kind,tint:tint,valueAvailable:state.value != "—",samples:state.series)
-                .frame(height:83)
+            if NativePrimary.kinds.contains(state.kind) {
+                NativeInstrumentGraphic(state:state,valid:valid,compact:true,animate:selected)
+                    .frame(width:72,height:72).frame(maxWidth:.infinity)
+            } else {
+                Image(systemName:state.symbol).font(.system(size:37,weight:.medium))
+                    .foregroundStyle(tint).frame(maxWidth:.infinity).frame(height:72)
+            }
             HStack(alignment:.firstTextBaseline,spacing:4) {
-                Text(state.value)
+                Text(valid ? (NativePrimary.kinds.contains(state.kind) ? NativePrimary.value(state) : state.value) : "—")
                     .font(.system(size:22,weight:.semibold,design:.rounded).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.43)
                     .contentTransition(.numericText())
@@ -546,19 +592,19 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                 Spacer(minLength:0)
                 Image(systemName:"arrow.up.left").font(.system(size:10,weight:.semibold)).foregroundStyle(.white.opacity(0.35))
             }
-            Text(state.value == "—" ? "بانتظار القياس" : (SensorGuide.supports(id.rawValue) ? SensorGuide.read(state).title : state.detail))
+            Text(!valid ? "افتح للقياس" : (NativePrimary.kinds.contains(state.kind) ? NativePrimary.unit(state) : state.detail))
                 .font(.system(size:10,weight:.medium))
                 .foregroundStyle(.white.opacity(0.52))
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(11)
-        .frame(maxWidth:.infinity,minHeight:169,alignment:.leading)
+        .frame(maxWidth:.infinity,minHeight:152,alignment:.leading)
         .background {
             RoundedRectangle(cornerRadius:20)
-                .fill(LinearGradient(colors:[Color(red:0.08,green:0.085,blue:0.10),Color(red:0.026,green:0.029,blue:0.036)],startPoint:.topTrailing,endPoint:.bottomLeading))
+                .fill(Color(uiColor:.secondarySystemGroupedBackground))
         }
         .overlay {
-            RoundedRectangle(cornerRadius:20).strokeBorder(LinearGradient(colors:[selected ? tint.opacity(0.75) : holdingsGold.opacity(0.17),.white.opacity(0.055)],startPoint:.topTrailing,endPoint:.bottomLeading),lineWidth:1)
+            RoundedRectangle(cornerRadius:20).strokeBorder(selected ? NativePrimary.color(state).opacity(0.65) : .white.opacity(0.055),lineWidth:1)
         }
         .accessibilityElement(children:.combine)
     }
@@ -625,25 +671,7 @@ struct ChargeScreen: View {
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Label(tool.isCharging ? "يشحن" : "البطارية", systemImage: tool.isCharging ? "bolt.fill" : "battery.75percent")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(tool.level <= 20 ? .red : .green)
-                        Spacer()
-                        Text("\(tool.level)%")
-                            .font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                            .contentTransition(.numericText())
-                    }
-                    ChargeRail(level: Double(tool.level), charging: tool.isCharging)
-                    HStack {
-                        Text(tool.island.label1)
-                        Spacer()
-                        Text(tool.isCharging ? "حتى الامتلاء: \(tool.island.label2)" : "غير موصول")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
+                NativeHero(state:tool.island,valid:tool.hasReading)
                 .padding(14)
                 .foregroundStyle(.white)
                 .background(.black, in: RoundedRectangle(cornerRadius: 22))
@@ -709,8 +737,11 @@ struct NetworkScreen: View {
     var body: some View {
         List {
             Section {
-                ValueRow(title: "التنزيل", value: NetworkTool.format(tool.downBps))
-                ValueRow(title: "الرفع", value: NetworkTool.format(tool.upBps))
+                NativeHero(state:tool.island,valid:tool.hasReading)
+            }
+            Section {
+                ValueRow(title: "التنزيل", value:tool.hasReading ? NetworkTool.format(tool.downBps) : "—")
+                ValueRow(title: "الرفع", value:tool.hasReading ? NetworkTool.format(tool.upBps) : "—")
                 ValueRow(title: "نوع الاتصال", value: tool.kind)
                 ValueRow(title: "VPN", value: tool.vpn ? "مفعّل" : "غير مفعّل")
                 ValueRow(title: "الحالة", value: tool.online ? "متصل" : "غير متصل")
@@ -731,15 +762,7 @@ struct NoiseScreen: View {
     var body: some View {
         List {
             Section {
-                Gauge(value: min(audio.decibels, 120), in: 0...120) {
-                    Image(systemName: "ear.fill")
-                } currentValueLabel: {
-                    Text("\(Int(audio.decibels))").monospacedDigit()
-                }
-                .gaugeStyle(.accessoryCircular)
-                .tint(Gradient(colors: [.green, .yellow, .red]))
-                .scaleEffect(2)
-                .frame(maxWidth: .infinity, minHeight: 130)
+                NativeHero(state:tool.island,valid:tool.running && audio.hasFreshSample)
             }
             Section {
                 Button(tool.running ? "إيقاف" : "ابدأ القياس") {
@@ -868,7 +891,7 @@ struct DriveScreen: View {
     var body: some View {
         List {
             Section {
-                DriveInstrument(state: tool.island)
+                NativeHero(state:tool.island,valid:tool.speed != nil || tool.pitch != nil)
                     .padding(14)
                     .frame(maxWidth: .infinity)
                     .background(Color.black, in: RoundedRectangle(cornerRadius: 23))

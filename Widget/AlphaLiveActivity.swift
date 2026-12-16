@@ -21,6 +21,10 @@ struct AlphaLiveActivity: Widget {
                     StatusTag(mode:mode)
                 }
                 IslandBody(state:state,mode:mode)
+                if mode == .snapshot,let sampled=state.sampledAt {
+                    HStack { Text("آخر قياس"); Spacer(); Text(sampled,style:.relative) }
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
             .padding(13)
             .foregroundStyle(.white)
@@ -67,8 +71,8 @@ struct AlphaLiveActivity: Widget {
                         }
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal,5)
-                    .padding(.bottom,5)
+                    .padding(.horizontal,2)
+                    .padding(.bottom,4)
                     .frame(maxWidth:.infinity)
                     .environment(\.layoutDirection,.rightToLeft)
                     .environment(\.locale,Locale(identifier:"ar"))
@@ -110,6 +114,8 @@ private struct IslandBody: View {
         Group {
             if state.kind == "zapier" {
                 IslandActions(state:state)
+            } else if NativePrimary.kinds.contains(state.kind) && NativePrimary.value(state) != "—" && (mode == .live || mode == .snapshot) {
+                NativeIslandPrimary(state:state,mode:mode)
             } else if mode == .live || mode == .result {
                 IslandLiveBody(state:state)
             } else {
