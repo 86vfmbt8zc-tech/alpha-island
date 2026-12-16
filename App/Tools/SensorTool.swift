@@ -18,6 +18,10 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
     @Published private(set) var label2 = ""
     @Published private(set) var number = 0.0
     @Published private(set) var history: [Double] = []
+    @Published private(set) var rawHistory: [Double] = []
+    @Published private(set) var axes: [Double] = []
+    @Published private(set) var strongestRSSI: Int?
+    @Published private(set) var signals: [SignalReading] = []
     @Published private(set) var since = Date()
     @Published private(set) var tintOverride: String?
     @Published private(set) var devices: [String] = []
@@ -45,8 +49,28 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
 
     private func append(_ v: Double, cap: Double) {
         guard v.isFinite, cap > 0 else { return }
-        history.append(min(max(v / cap, 0), 1))
-        if history.count > 30 { history.removeFirst(history.count - 30) }
+        rawHistory.append(v)
+        if rawHistory.count > 30 { rawHistory.removeFirst(rawHistory.count - 30) }
+        let maxValue = rawHistory.max() ?? v
+        let minValue = rawHistory.min() ?? v
+        let lower: Double
+        let upper: Double
+        if id == .barometer {
+            lower = minValue - 1
+            upper = max(maxValue + 1, lower + 2)
+        } else if id == .steps {
+            lower = max(0, minValue - 10)
+            upper = max(maxValue + 10, lower + 20)
+        } else {
+            lower = 0
+            upper = max(cap, maxValue * 1.15)
+        }
+        history = rawHistory.map { min(max(($0 - lower) / (upper - lower), 0), 1) }
+    }
+
+    var historyRange: String {
+        guard let lo = rawHistory.min(), let hi = rawHistory.max() else { return "—" }
+        return fmt(lo, id == .steps ? 0 : 2) + " / " + fmt(hi, id == .steps ? 0 : 2)
     }
 
     var explanation: String {
@@ -72,7 +96,8 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         value = "—"
         detail = "بانتظار القراءة"
         label1 = ""; label2 = ""; number = 0
-        history = []; peak = 0; energy = 0; samples = 0; tintOverride = nil
+        history = []; rawHistory = []; axes = []; strongestRSSI = nil; signals = []
+        peak = 0; energy = 0; samples = 0; tintOverride = nil
         switch id {
         case .force, .vibration:
             guard motion.isDeviceMotionAvailable else { unavailable(); return }
@@ -84,8 +109,10 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 self.energy += g*g
                 self.samples += 1
                 self.peak = max(self.peak, g)
+                self.axes = [a.x, a.y, a.z]
                 if self.id == .force {
                     self.number = g
+                    self.axes = [a.x, a.y, a.z]
                     self.label1 = "س " + self.fmt(a.x, 2)
                     self.label2 = "ص " + self.fmt(a.y, 2) + " · ع " + self.fmt(a.z, 2)
                 }
@@ -156,7 +183,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 self.label1 = data.distance.map { self.fmt($0.doubleValue / 1000, 2) + " كم" } ?? "المسافة —"
                 self.label2 = data.floorsAscended.map { $0.stringValue + " طابق" } ?? "الطوابق —"
                 self.detail = "خطوات اليوم"
-                self.append(self.number, cap: max(1, self.number))
+                self.append(self.number, cap: 1)
             }
         }
     }
@@ -181,6 +208,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         }
         if id == .lidar { arSession.pause() }
         value = "—"; number = 0; label1 = ""; label2 = ""; history = []
+        rawHistory = []; axes = []; strongestRSSI = nil; signals = []
         detail = "متوقف"
     }
 
@@ -202,11 +230,12 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         case .magnetic:
             if let field = motion.magnetometerData?.magneticField {
                 number = sqrt(field.x*field.x + field.y*field.y + field.z*field.z)
+                axes = [field.x, field.y, field.z]
                 value = fmt(number)
                 label1 = "س " + fmt(field.x)
                 label2 = "ص " + fmt(field.y) + " · ع " + fmt(field.z)
                 detail = "ميكروتسلا"
-                append(number, cap: 150)
+                append(number, cap: 80)
             }
         case .barometer:
             if number > 0 { append(number, cap: 1100) }
@@ -231,10 +260,14 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             number = Double(nearby.count)
             value = "\(nearby.count)"
             detail = "أجهزة تبث بالقرب منك"
-            label1 = nearby.first.map { "\($0.rssi) ديسيبل" } ?? "لا إشارات"
+            strongestRSSI = nearby.first?.rssi
+            label1 = nearby.first.map { "\($0.rssi) dBm" } ?? "لا إشارات"
             label2 = "أقوى إشارة"
             history = nearby.prefix(10).map { min(max(Double($0.rssi + 100) / 70, 0), 1) }
-            devices = nearby.prefix(30).map { "\($0.name) · \($0.rssi) ديسيبل" }
+            devices = nearby.prefix(30).map { "\($0.name) · \($0.rssi) dBm" }
+            signals = seen.sorted { $0.value.rssi > $1.value.rssi }.prefix(30).map {
+                SignalReading(id: $0.key, name: $0.value.name, rssi: $0.value.rssi)
+            }
         case .steps:
             if day != Calendar.current.startOfDay(for: Date()) { startSteps() }
         case .lidar:
@@ -305,9 +338,20 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         var st = id.state(value: value, detail: detail, since: since)
         st.label1 = label1; st.label2 = label2
         st.number = number; st.series = history
+        if id == .bluetooth { st.number2 = Double(strongestRSSI ?? 0) }
+        if id == .magnetic || id == .force || id == .vibration {
+            let scale = max(id == .magnetic ? 1 : 0.05, axes.map { abs($0) }.max() ?? 1)
+            st.series2 = axes.map { 0.5 + 0.5 * min(max($0 / scale, -1), 1) }
+        }
         if let tintOverride { st.tint = tintOverride }
         return st
     }
+}
+
+struct SignalReading: Identifiable {
+    let id: UUID
+    let name: String
+    let rssi: Int
 }
 
 struct SensorCameraView: UIViewRepresentable {
@@ -326,9 +370,11 @@ struct SensorScreen: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        List {
-            if tool.id == .lidar && tool.running {
-                Section {
+        let state = tool.island
+        let guide = SensorGuide.read(state)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if tool.id == .lidar && tool.running {
                     SensorCameraView(session: tool.arSession)
                         .frame(height: 230)
                         .overlay {
@@ -336,43 +382,147 @@ struct SensorScreen: View {
                                 .font(.system(size: 45, weight: .light))
                                 .foregroundStyle(.white)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
                 }
-            }
-            Section {
-                SensorInstrument(state: tool.island, compact: false)
-                    .padding(16)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 22))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-            }
-            Section {
-                Button(tool.running ? "إيقاف القياس" : "بدء القياس") {
-                    if tool.running {
-                        if hub.islandTool == tool.id { hub.islandTool = nil }
-                        tool.stop()
-                    } else { tool.start() }
-                }
-                .foregroundStyle(tool.running ? .red : Tint.color(tool.id.tint))
-                ValueRow(title: "الحالة", value: tool.detail)
-                if !tool.label1.isEmpty { Text(tool.label1) }
-                if !tool.label2.isEmpty { Text(tool.label2) }
-            } footer: {
-                Text(tool.explanation)
-            }
-            if tool.id == .bluetooth && !tool.devices.isEmpty {
-                Section("الإشارات القريبة") {
-                    ForEach(Array(tool.devices.enumerated()), id: \.offset) { _, name in
-                        Label(name, systemImage: "antenna.radiowaves.left.and.right")
-                            .font(.caption)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Label(tool.id.title, systemImage: state.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Tint.color(state.tint))
+                        Spacer()
+                        Label(tool.running ? "مباشر" : "متوقف", systemImage: "circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(tool.running ? .green : .gray)
+                    }
+                    SensorInstrument(state: state, compact: false)
+                    if !tool.rawHistory.isEmpty {
+                        HStack {
+                            Text("أدنى / أعلى قراءة")
+                            Spacer()
+                            Text(tool.historyRange).monospacedDigit()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
+                .padding(18)
+                .alphaPanel(Tint.color(state.tint))
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Image(systemName: guide.symbol)
+                            .font(.system(size: 23, weight: .semibold))
+                            .foregroundStyle(guide.color)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("ماذا تعني القراءة؟").font(.caption).foregroundStyle(.secondary)
+                            Text(guide.title).font(.title3.weight(.bold)).foregroundStyle(guide.color)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    Text(guide.message)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Divider().overlay(Color.white.opacity(0.08))
+                    Text("كيف تقرأ المقياس").font(.subheadline.weight(.semibold))
+                    ForEach(guide.bands, id: \.name) { band in
+                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                            Circle().fill(band.color).frame(width: 8, height: 8)
+                            Text(band.name).font(.caption.weight(.semibold))
+                            Spacer(minLength: 6)
+                            Text(band.range).font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                    Text(guide.note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(18)
+                .alphaPanel(guide.color)
+                if tool.id == .magnetic || tool.id == .force || tool.id == .vibration, tool.axes.count == 3 {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("محاور الهاتف").font(.headline)
+                        ForEach(0..<3) { i in
+                            let colors: [Color] = [.pink, .cyan, .purple]
+                            let names = ["س · يمين / يسار", "ص · أعلى / أسفل", "ع · أمام / خلف"]
+                            HStack {
+                                Circle().fill(colors[i]).frame(width: 8, height: 8)
+                                Text(names[i]).font(.caption)
+                                Spacer()
+                                Text(tool.axes[i], format: .number.precision(.fractionLength(2)))
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .alphaPanel(.purple)
+                }
+                if tool.id == .bluetooth && !tool.signals.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("الإشارات القريبة").font(.headline)
+                        ForEach(tool.signals) { signal in
+                            let strength = SignalGuide.strength(signal.rssi)
+                            HStack(spacing: 10) {
+                                Image(systemName: "antenna.radiowaves.left.and.right")
+                                    .foregroundStyle(strength.color)
+                                    .frame(width: 34, height: 34)
+                                    .background(strength.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(signal.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                    Text(strength.title).font(.caption).foregroundStyle(strength.color)
+                                }
+                                Spacer(minLength: 0)
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Text("\(signal.rssi) dBm").font(.caption.monospacedDigit())
+                                        .environment(\.layoutDirection, .leftToRight)
+                                    HStack(spacing: 2) {
+                                        ForEach(0..<4) { i in
+                                            RoundedRectangle(cornerRadius: 1.5)
+                                                .fill(i < strength.bars ? strength.color : Color.white.opacity(0.12))
+                                                .frame(width: 5, height: CGFloat(5 + i * 4))
+                                        }
+                                    }
+                                    .frame(height: 17, alignment: .bottom)
+                                    .environment(\.layoutDirection, .leftToRight)
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .alphaPanel(.blue)
+                }
+                VStack(alignment: .leading, spacing: 13) {
+                    Button {
+                        if tool.running {
+                            if hub.islandTool == tool.id { hub.islandTool = nil }
+                            tool.stop()
+                        } else { tool.start() }
+                    } label: {
+                        Label(tool.running ? "إيقاف القياس" : "بدء القياس", systemImage: tool.running ? "stop.fill" : "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(13)
+                            .foregroundStyle(tool.running ? Color.red : Color.white)
+                            .background((tool.running ? Color.red : Tint.color(state.tint)).opacity(0.18), in: RoundedRectangle(cornerRadius: 13))
+                    }
+                    .buttonStyle(.plain)
+                    IslandToggle(id: tool.id)
+                        .tint(Tint.color(state.tint))
+                    Text(tool.explanation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+                .alphaPanel(Tint.color(state.tint))
             }
-            Section { IslandToggle(id: tool.id) }
+            .padding(16)
         }
+        .background(AlphaBackdrop(accent: Tint.color(state.tint)))
         .navigationTitle(tool.id.title)
+        .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             if tool.id == .lidar || tool.id == .bluetooth || hub.islandTool != tool.id { tool.stop() }
         }

@@ -4,13 +4,28 @@ import SwiftUI
 @main
 struct AlphaIslandApp: App {
     @StateObject private var hub = Hub()
+    @State private var showIntro = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some Scene {
         WindowGroup {
-            HomeView()
-                .environmentObject(hub)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, Locale(identifier: "ar"))
+            ZStack {
+                HomeView()
+                if showIntro {
+                    AlphaIntro()
+                        .transition(.opacity)
+                        .zIndex(2)
+                }
+            }
+            .environmentObject(hub)
+            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.locale, Locale(identifier: "ar"))
+            .preferredColorScheme(.dark)
+            .task {
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 500 : 1500))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.35)) { showIntro = false }
+            }
         }
     }
 }
@@ -161,21 +176,22 @@ final class Hub: ObservableObject {
 struct HomeView: View {
     @EnvironmentObject private var hub: Hub
     @Environment(\.scenePhase) private var scenePhase
+    @State private var route: [String] = []
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $route) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("ألفا / أدوات حية")
+                            Text("ألفا • مركز الحساسات")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.secondary)
                             Text("الجزيرة")
                                 .font(.system(size: 43, weight: .heavy))
                                 .tracking(-1.5)
-                            Text("لوحة تحكم الهاتف")
+                            Text("استكشف ما يقيسه الآيفون")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
@@ -188,7 +204,7 @@ struct HomeView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.black, in: RoundedRectangle(cornerRadius: 24))
+                    .alphaPanel(.cyan)
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Label("في الجزيرة الآن", systemImage: "capsule.fill")
@@ -205,33 +221,33 @@ struct HomeView: View {
                         }
                         .pickerStyle(.menu)
                         .tint(.white)
-                        Text(hub.islandMessage.isEmpty ? "تظهر الأداة المختارة في الجزيرة وشاشة القفل." : hub.islandMessage)
+                        Text(hub.islandMessage.isEmpty ? "اضغط على الجزيرة لفتح الأداة مباشرة." : hub.islandMessage)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.065)))
+                    .alphaPanel(.cyan)
                     Text("الأدوات").font(.title2.weight(.bold))
                     LazyVGrid(columns: columns, spacing: 10) {
-                        tile(.charge, hub.charge) { ChargeScreen(tool: hub.charge) }
-                        tile(.drive, hub.drive) { DriveScreen(tool: hub.drive) }
-                        tile(.network, hub.network) { NetworkScreen(tool: hub.network) }
-                        tile(.guardian, hub.guardian) { GuardScreen(tool: hub.guardian) }
-                        tile(.noise, hub.noise) { NoiseScreen(tool: hub.noise) }
-                        tile(.compass, hub.compass) { CompassScreen(tool: hub.compass) }
-                        tile(.nfc, hub.nfc) { NFCScreen(tool: hub.nfc) }
-                        tile(.zapier, hub.zapier) { ZapierScreen(tool: hub.zapier) }
+                        tile(.charge, hub.charge)
+                        tile(.drive, hub.drive)
+                        tile(.network, hub.network)
+                        tile(.guardian, hub.guardian)
+                        tile(.noise, hub.noise)
+                        tile(.compass, hub.compass)
+                        tile(.nfc, hub.nfc)
+                        tile(.zapier, hub.zapier)
                     }
                     Text("حساسات الهاتف").font(.title2.weight(.bold))
                     LazyVGrid(columns: columns, spacing: 10) {
-                        tile(.force, hub.force) { SensorScreen(tool: hub.force) }
-                        tile(.thermal, hub.thermal) { SensorScreen(tool: hub.thermal) }
-                        tile(.bluetooth, hub.bluetooth) { SensorScreen(tool: hub.bluetooth) }
-                        tile(.barometer, hub.barometer) { SensorScreen(tool: hub.barometer) }
-                        tile(.magnetic, hub.magnetic) { SensorScreen(tool: hub.magnetic) }
-                        tile(.lidar, hub.lidar) { SensorScreen(tool: hub.lidar) }
-                        tile(.steps, hub.steps) { SensorScreen(tool: hub.steps) }
-                        tile(.vibration, hub.vibration) { SensorScreen(tool: hub.vibration) }
+                        tile(.force, hub.force)
+                        tile(.thermal, hub.thermal)
+                        tile(.bluetooth, hub.bluetooth)
+                        tile(.barometer, hub.barometer)
+                        tile(.magnetic, hub.magnetic)
+                        tile(.lidar, hub.lidar)
+                        tile(.steps, hub.steps)
+                        tile(.vibration, hub.vibration)
                     }
                     Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
                         .font(.caption2)
@@ -240,9 +256,17 @@ struct HomeView: View {
                 }
                 .padding(16)
             }
-            .background(Color(red: 0.055, green: 0.06, blue: 0.075))
+             .background(AlphaBackdrop(accent: .cyan))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { raw in
+                if let id = ToolID(rawValue: raw) { destination(id) }
+            }
+        }
+        .onOpenURL { url in
+            guard url.scheme == "alphaisland", url.host == "tool",
+                  let raw = url.pathComponents.last, ToolID(rawValue: raw) != nil else { return }
+            route = [raw]
         }
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
@@ -251,11 +275,26 @@ struct HomeView: View {
         }
     }
 
-    private func tile<T: ObservableObject & IslandTool, Destination: View>(_ id: ToolID, _ tool: T, @ViewBuilder destination: () -> Destination) -> some View {
-        NavigationLink(destination: destination) {
+    private func tile<T: ObservableObject & IslandTool>(_ id: ToolID, _ tool: T) -> some View {
+        NavigationLink(value: id.rawValue) {
             DashboardTile(id: id, tool: tool, selected: hub.islandTool == id)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func destination(_ id: ToolID) -> some View {
+        switch id {
+        case .charge: ChargeScreen(tool: hub.charge)
+        case .drive: DriveScreen(tool: hub.drive)
+        case .network: NetworkScreen(tool: hub.network)
+        case .guardian: GuardScreen(tool: hub.guardian)
+        case .noise: NoiseScreen(tool: hub.noise)
+        case .compass: CompassScreen(tool: hub.compass)
+        case .nfc: NFCScreen(tool: hub.nfc)
+        case .zapier: ZapierScreen(tool: hub.zapier)
+        case .force, .thermal, .bluetooth, .barometer, .magnetic, .lidar, .steps, .vibration:
+            if let sensor = hub.sensor(id) { SensorScreen(tool: sensor) }
+        }
     }
 }
 
@@ -288,6 +327,12 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                 Text(id.title).font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
+                if SensorGuide.supports(id.rawValue), tool.island.value != "—" {
+                    Text(SensorGuide.read(tool.island).title)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(SensorGuide.read(tool.island).color)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(13)
@@ -397,6 +442,8 @@ struct ChargeScreen: View {
             }
             Section { IslandToggle(id: .charge) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.charge.tint)))
         .navigationTitle(ToolID.charge.title)
     }
 }
@@ -431,6 +478,8 @@ struct GuardScreen: View {
             }
             Section { IslandToggle(id: .guardian) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.guardian.tint)))
         .navigationTitle(ToolID.guardian.title)
     }
 }
@@ -450,6 +499,8 @@ struct NetworkScreen: View {
             }
             Section { IslandToggle(id: .network) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.network.tint)))
         .navigationTitle(ToolID.network.title)
     }
 }
@@ -482,6 +533,8 @@ struct NoiseScreen: View {
             }
             Section { IslandToggle(id: .noise) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.noise.tint)))
         .navigationTitle(ToolID.noise.title)
     }
 }
@@ -503,6 +556,8 @@ struct NFCScreen: View {
             }
             Section { IslandToggle(id: .nfc) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.nfc.tint)))
         .navigationTitle(ToolID.nfc.title)
     }
 }
@@ -541,6 +596,8 @@ struct ZapierScreen: View {
             }
             Section { IslandToggle(id: .zapier) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.zapier.tint)))
         .navigationTitle(ToolID.zapier.title)
     }
 }
@@ -577,6 +634,8 @@ struct CompassScreen: View {
             }
             Section { IslandToggle(id: .compass) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: Tint.color(ToolID.compass.tint)))
         .navigationTitle(ToolID.compass.title)
     }
 }
@@ -620,6 +679,8 @@ struct DriveScreen: View {
             }
             Section { IslandToggle(id: .drive) }
         }
+        .scrollContentBackground(.hidden)
+        .background(AlphaBackdrop(accent: .orange))
         .navigationTitle("القيادة")
     }
 }

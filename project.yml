@@ -24,6 +24,9 @@ targets:
       properties:
         CFBundleDisplayName: الجزيرة
         CFBundleDevelopmentRegion: ar
+        CFBundleURLTypes:
+          - CFBundleURLName: com.dh4hr1.alphaisland.tool
+            CFBundleURLSchemes: [alphaisland]
         CFBundleLocalizations: [ar]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

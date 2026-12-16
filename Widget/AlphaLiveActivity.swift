@@ -17,6 +17,7 @@ struct AlphaLiveActivity: Widget {
                 .padding(16)
                 .activityBackgroundTint(.black)
                 .activitySystemActionForegroundColor(Tint.color(context.state.tint))
+                .widgetURL(URL(string: "alphaisland://tool/\(context.state.kind)"))
         } dynamicIsland: { context in
             let s = context.state
             let tint = s.alert ? Color.red : Tint.color(s.tint)
@@ -61,6 +62,7 @@ struct AlphaLiveActivity: Widget {
                     .foregroundStyle(tint)
             }
             .keylineTint(tint)
+            .widgetURL(URL(string: "alphaisland://tool/\(s.kind)"))
         }
     }
 }
@@ -613,7 +615,7 @@ private struct SensorCard: View {
             if !expanded {
                 IslandHeader(title: s.title, symbol: s.symbol, detail: "", tint: Tint.color(s.tint))
             }
-            SensorInstrument(state: s, compact: expanded)
+            SensorInstrument(state: s, compact: true)
         }
         .modifier(IslandPanel(tint: Tint.color(s.tint)))
     }
