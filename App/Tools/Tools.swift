@@ -17,8 +17,8 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .network: return "الشبكة"
         case .noise: return "مستوى الضجيج"
         case .compass: return "البوصلة"
-        case .nfc: return "NFC"
-        case .zapier: return "أزرار Zapier"
+        case .nfc: return "قارئ البطاقات"
+        case .zapier: return "أزرار الأتمتة"
         }
     }
 
@@ -128,14 +128,14 @@ final class ChargeTool: ObservableObject, IslandTool {
 
     var island: AlphaAttributes.ContentState {
         var parts: [String] = []
-        if let w = adapterWatts { parts.append("الشاحن \(w)W") }
-        if let w = estimatedWatts { parts.append("≈\(w)W") }
+        if let w = adapterWatts { parts.append("الشاحن \(w) واط") }
+        if let w = estimatedWatts { parts.append("≈\(w) واط") }
         if let m = minutesToFull { parts.append("الامتلاء بعد \(m) د") }
         if parts.isEmpty { parts.append(isCharging ? "يشحن" : "غير موصول") }
         var st = ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
                                      since: lastChange, progress: Double(level) / 100)
         st.number = Double(level)
-        st.label1 = adapterWatts.map { "\($0)W" } ?? estimatedWatts.map { "≈\($0)W" } ?? "—"
+        st.label1 = adapterWatts.map { "\($0) واط" } ?? estimatedWatts.map { "≈\($0) واط" } ?? "—"
         st.label2 = minutesToFull.map { $0 >= 60 ? "\($0 / 60)س \($0 % 60)د" : "\($0)د" } ?? (isCharging ? "—" : "غير موصول")
         st.number2 = isCharging ? 1 : 0
         return st
@@ -311,15 +311,16 @@ final class NetworkTool: ObservableObject, IslandTool {
     }
 
     static func format(_ bps: Double) -> String {
-        if bps >= 1_000_000 { return String(format: "%.1f Mb/s", bps / 1_000_000) }
-        if bps >= 1_000 { return String(format: "%.0f kb/s", bps / 1_000) }
-        return "0 kb/s"
+        if bps >= 1_000_000 { return String(format: "%.1f م.ب/ث", bps / 1_000_000) }
+        if bps >= 1_000 { return String(format: "%.0f ك.ب/ث", bps / 1_000) }
+        return "0 ك.ب/ث"
     }
 
     var island: AlphaAttributes.ContentState {
         var st = ToolID.network.state(value: "↓" + Self.format(downBps),
                                       detail: "\(kind)\(vpn ? " · VPN" : "")",
                                       since: since, alert: !online)
+        st.symbol = kind == "واي فاي" ? "wifi" : (kind == "خلوي" ? "cellularbars" : "network")
         let top = max(downHistory.values.max() ?? 0, upHistory.values.max() ?? 0, 1)
         st.series = downHistory.scaled(max: top)
         st.series2 = upHistory.scaled(max: top)
@@ -368,11 +369,11 @@ final class NoiseTool: ObservableObject, IslandTool {
     }
 
     var island: AlphaAttributes.ContentState {
-        var st = ToolID.noise.state(value: running ? "\(Int(current)) dB" : "متوقف",
-                                    detail: running ? "الأعلى \(Int(peak)) dB" : "اضغط ابدأ في التطبيق",
+        var st = ToolID.noise.state(value: running ? "\(Int(current)) ديسيبل" : "متوقف",
+                                    detail: running ? "الأعلى \(Int(peak)) ديسيبل" : "اضغط ابدأ في التطبيق",
                                     since: since, alert: running && current >= 85)
         st.series = history.values.map { min(max($0 / 120, 0), 1) }
-        st.number = current
+        st.number = running ? current : 0
         st.label1 = running ? Self.level(current) : ""
         return st
     }
@@ -577,8 +578,8 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
                                       since: since)
         st.number = heading
         if let c = coordinate {
-            st.label1 = Self.dms(c.latitude, pos: "N", neg: "S")
-            st.label2 = Self.dms(c.longitude, pos: "E", neg: "W")
+            st.label1 = Self.dms(c.latitude, pos: "ش", neg: "ج")
+            st.label2 = Self.dms(c.longitude, pos: "ق", neg: "غ")
         }
         return st
     }

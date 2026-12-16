@@ -29,6 +29,9 @@ final class Hub: ObservableObject {
     @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
         didSet {
             UserDefaults.standard.set(islandTool?.rawValue, forKey: "island.tool")
+            // A tool shown in the island should be live, not "stopped".
+            if islandTool == .compass, !compass.running { compass.start() }
+            if islandTool == .noise, !noise.running { noise.start() }
             restartActivity()
         }
     }
@@ -139,7 +142,7 @@ struct HomeView: View {
                     NavigationLink { ZapierScreen(tool: hub.zapier) } label: { ToolRow(id: .zapier, value: LiveValue(tool: hub.zapier)) }
                 }
             }
-            .navigationTitle("ألفا")
+            .navigationTitle("الجزيرة")
         }
     }
 }
@@ -301,7 +304,7 @@ struct NoiseScreen: View {
                 Button(tool.running ? "إيقاف" : "ابدأ القياس") {
                     tool.running ? tool.stop() : tool.start()
                 }
-                ValueRow(title: "الأعلى", value: "\(Int(tool.peak)) dB")
+                ValueRow(title: "الأعلى", value: "\(Int(tool.peak)) ديسيبل")
             } footer: {
                 Text(audio.micDenied
                      ? "اسمح بالميكروفون من الإعدادات ← ألفا."
@@ -397,8 +400,8 @@ struct CompassScreen: View {
             }
             Section {
                 ValueRow(title: "الاتجاه", value: "\(Int(tool.heading))° \(CompassTool.direction(tool.heading))")
-                ValueRow(title: "خط العرض", value: tool.coordinate.map { CompassTool.dms($0.latitude, pos: "N", neg: "S") } ?? "—")
-                ValueRow(title: "خط الطول", value: tool.coordinate.map { CompassTool.dms($0.longitude, pos: "E", neg: "W") } ?? "—")
+                ValueRow(title: "خط العرض", value: tool.coordinate.map { CompassTool.dms($0.latitude, pos: "ش", neg: "ج") } ?? "—")
+                ValueRow(title: "خط الطول", value: tool.coordinate.map { CompassTool.dms($0.longitude, pos: "ق", neg: "غ") } ?? "—")
                 ValueRow(title: "الارتفاع", value: tool.altitude.map { "\(Int($0)) م" } ?? "—")
                 Button(tool.running ? "إيقاف" : "تشغيل") { tool.running ? tool.stop() : tool.start() }
             }

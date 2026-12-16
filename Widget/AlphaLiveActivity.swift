@@ -137,7 +137,7 @@ private struct ChargeCard: View {
             }
             .frame(width: 76, height: 76)
             Spacer()
-            SideValue(title: "حتى 100%", value: s.label2, symbol: "clock.fill", color: .white)
+            SideValue(title: s.number2 > 0 ? "حتى 100%" : "الشاحن", value: s.label2, symbol: s.number2 > 0 ? "clock.fill" : "powerplug", color: .white)
         }
     }
 }
@@ -181,7 +181,7 @@ private struct NoiseCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("\(Int(s.number))")
                     .font(.title.weight(.bold).monospacedDigit())
-                Text("dB").font(.subheadline.weight(.semibold))
+                Text("ديسيبل").font(.subheadline.weight(.semibold))
                 Text(s.label1).font(.subheadline).foregroundStyle(color(s.number / 120))
                 Spacer()
                 Text(s.detail).font(.caption).foregroundStyle(.secondary)
@@ -247,12 +247,12 @@ private struct CompassCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(s.label1.isEmpty ? "—" : s.label1)
                         .font(.headline.monospacedDigit()).foregroundStyle(.orange)
-                    Text("LATITUDE").font(.caption2).foregroundStyle(.secondary)
+                    Text("خط العرض").font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(s.label2.isEmpty ? "—" : s.label2)
                         .font(.headline.monospacedDigit()).foregroundStyle(.orange)
-                    Text("LONGITUDE").font(.caption2).foregroundStyle(.secondary)
+                    Text("خط الطول").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -260,7 +260,7 @@ private struct CompassCard: View {
                 Circle().fill(.white)
                 Circle().stroke(.black.opacity(0.15), lineWidth: 1).padding(10)
                 ForEach(0..<4) { i in
-                    Text(["N", "E", "S", "W"][i])
+                    Text(["ش", "ق", "ج", "غ"][i])
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(i == 0 ? .red : .black)
                         .offset(y: -30)
