@@ -1,5 +1,6 @@
 import ActivityKit
 import SwiftUI
+import UIKit
 
 @main
 struct AlphaIslandApp: App {
@@ -12,101 +13,150 @@ struct AlphaIslandApp: App {
 }
 
 @MainActor
-final class IslandController: ObservableObject {
-    @Published private(set) var isRunning = false
-    @Published private(set) var message = "اضغط ابدأ وارجع للشاشة الرئيسية"
+final class ChargeMonitor: ObservableObject {
+    @Published private(set) var state = AlphaAttributes.ContentState(angle: 0, level: 0)
+    @Published private(set) var isCharging = false
+    @Published private(set) var message = "صِل الشاحن واترك التطبيق مفتوحًا"
 
     private var activity: Activity<AlphaAttributes>?
     private var ticker: Task<Void, Never>?
-    private var angle: Double = 0
+    private var lastStep: (level: Int, time: Date)?
+    private var stepsSeen = 0
+    private var smoothed: Double?
 
-    private let stepSeconds: TimeInterval = 2
+    init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+        center.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.levelChanged() }
+        }
+        refresh()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                self?.tick()
+            }
+        }
+    }
 
-    func start() {
+    private var currentLevel: Int {
+        let raw = UIDevice.current.batteryLevel
+        return raw < 0 ? 0 : Int((raw * 100).rounded())
+    }
+
+    private func refresh() {
+        let batteryState = UIDevice.current.batteryState
+        let plugged = batteryState == .charging || batteryState == .full
+        state.level = currentLevel
+        if plugged && !isCharging {
+            isCharging = true
+            resetMeasure()
+            startActivity()
+        } else if !plugged && isCharging {
+            isCharging = false
+            endActivity()
+        }
+        message = isCharging ? "يشحن… ارجع للشاشة الرئيسية وشاهد الجزيرة" : "صِل الشاحن واترك التطبيق مفتوحًا"
+    }
+
+    private func resetMeasure() {
+        lastStep = nil
+        stepsSeen = 0
+        smoothed = nil
+        state.secondsPerPercent = nil
+        state.watts = nil
+        state.minutesLeft = nil
+    }
+
+    private func levelChanged() {
+        let level = currentLevel
+        let now = Date()
+        defer {
+            lastStep = (level, now)
+            state.level = level
+            push()
+        }
+        guard isCharging, let last = lastStep, level > last.level else { return }
+        stepsSeen += 1
+        // The first step after plugging in started mid-percent, so it is not a full step.
+        guard stepsSeen >= 2 else { return }
+        let perPercent = now.timeIntervalSince(last.time) / Double(level - last.level)
+        let value = smoothed.map { $0 * 0.6 + perPercent * 0.4 } ?? perPercent
+        smoothed = value
+        state.secondsPerPercent = Int(value.rounded())
+        state.watts = ChargeMath.watts(secondsPerPercent: value)
+        state.minutesLeft = ChargeMath.minutesLeft(level: level, secondsPerPercent: value)
+    }
+
+    private func tick() {
+        guard isCharging else { return }
+        state.angle += 90
+        push()
+    }
+
+    private func startActivity() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             message = "الأنشطة المباشرة مقفلة. فعّلها من الإعدادات ← ألفا"
             return
         }
-        stopNow()
-        angle = 0
-        do {
-            activity = try Activity.request(
-                attributes: AlphaAttributes(name: "ألفا"),
-                content: .init(state: nextState(), staleDate: nil)
-            )
-            isRunning = true
-            message = "الجزيرة تعمل الآن"
-            startTicker()
-        } catch {
-            message = "تعذّر التشغيل: \(error.localizedDescription)"
-        }
+        endActivity()
+        activity = try? Activity.request(
+            attributes: AlphaAttributes(name: "ألفا"),
+            content: .init(state: state, staleDate: nil)
+        )
     }
 
-    func stop() {
-        stopNow()
-        message = "توقّفت"
+    private func push() {
+        guard let activity else { return }
+        let snapshot = state
+        Task { await activity.update(.init(state: snapshot, staleDate: nil)) }
     }
 
-    private func stopNow() {
-        ticker?.cancel()
-        ticker = nil
-        isRunning = false
+    private func endActivity() {
         let running = Activity<AlphaAttributes>.activities
         activity = nil
         Task {
-            for item in running {
-                await item.end(nil, dismissalPolicy: .immediate)
-            }
+            for item in running { await item.end(nil, dismissalPolicy: .immediate) }
         }
-    }
-
-    private func startTicker() {
-        ticker = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                guard let self, let activity = self.activity else { return }
-                self.angle += 90
-                await activity.update(.init(state: self.nextState(), staleDate: nil))
-            }
-        }
-    }
-
-    private func nextState() -> AlphaAttributes.ContentState {
-        let now = Date()
-        return .init(angle: angle, status: "يعمل…", ringStart: now, ringEnd: now.addingTimeInterval(stepSeconds))
     }
 }
 
 struct ContentView: View {
-    @StateObject private var island = IslandController()
+    @StateObject private var monitor = ChargeMonitor()
 
     var body: some View {
         ZStack {
             AlphaColors.royal.ignoresSafeArea()
-            VStack(spacing: 28) {
+            VStack(spacing: 22) {
                 Spacer()
-                AlphaMark(size: 120, angle: 0, ring: Date()...Date().addingTimeInterval(1))
-                Text("ألفا")
-                    .font(.system(size: 34, weight: .semibold))
+                AlphaMark(size: 150, angle: monitor.state.angle, level: monitor.state.level)
+                    .animation(.spring(duration: 0.6), value: monitor.state.angle)
+                Text("\(monitor.state.level)%")
+                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(AlphaColors.gold)
-                Text(island.message)
+                if monitor.isCharging {
+                    VStack(spacing: 6) {
+                        Text(monitor.state.watts.map { "≈ \($0) واط" } ?? "يقيس سرعة الشحن…")
+                            .font(.title3.monospacedDigit())
+                        Text(stepText(monitor.state))
+                        Text(leftText(monitor.state))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .foregroundStyle(.white)
+                }
+                Text(monitor.message)
                     .font(.callout)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                 Spacer()
-                Button {
-                    island.isRunning ? island.stop() : island.start()
-                } label: {
-                    Text(island.isRunning ? "إيقاف" : "ابدأ")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .foregroundStyle(island.isRunning ? AlphaColors.gold : AlphaColors.royal)
-                        .background(island.isRunning ? Color.clear : AlphaColors.gold, in: .rect(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AlphaColors.gold, lineWidth: 1.5))
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+                Text("القيم تقديرية من سرعة ارتفاع النسبة")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.bottom, 16)
             }
         }
     }
