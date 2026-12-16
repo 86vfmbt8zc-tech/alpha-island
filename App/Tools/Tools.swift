@@ -1,0 +1,449 @@
+import ActivityKit
+import CoreMotion
+import CoreNFC
+import Foundation
+import Network
+import UIKit
+
+enum ToolID: String, CaseIterable, Identifiable {
+    case charge, guardian, network, noise, nfc, zapier
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .charge: return "الشحن"
+        case .guardian: return "حارس الهاتف"
+        case .network: return "الشبكة"
+        case .noise: return "مستوى الضجيج"
+        case .nfc: return "NFC"
+        case .zapier: return "أزرار Zapier"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .charge: return "bolt.fill"
+        case .guardian: return "lock.shield.fill"
+        case .network: return "antenna.radiowaves.left.and.right"
+        case .noise: return "ear.fill"
+        case .nfc: return "wave.3.right"
+        case .zapier: return "bolt.horizontal.fill"
+        }
+    }
+
+    var tint: String {
+        switch self {
+        case .charge: return "green"
+        case .guardian: return "indigo"
+        case .network: return "blue"
+        case .noise: return "pink"
+        case .nfc: return "teal"
+        case .zapier: return "orange"
+        }
+    }
+}
+
+@MainActor
+protocol IslandTool: AnyObject {
+    var island: AlphaAttributes.ContentState { get }
+    func tick()
+}
+
+extension ToolID {
+    func state(value: String, detail: String, since: Date, progress: Double? = nil, alert: Bool = false,
+               buttons: [ZapButtonRef] = []) -> AlphaAttributes.ContentState {
+        .init(symbol: symbol, title: title, value: value, detail: detail, tint: tint,
+              since: since, progress: progress, alert: alert, buttons: buttons)
+    }
+}
+
+// MARK: - Charge (IOKit, falls back to UIDevice)
+
+@MainActor
+final class ChargeTool: ObservableObject, IslandTool {
+    @Published private(set) var level = 0
+    @Published private(set) var isCharging = false
+    @Published private(set) var adapterWatts: Int?
+    @Published private(set) var minutesToFull: Int?
+    @Published private(set) var estimatedWatts: Int?
+    @Published private(set) var secondsPerPercent: Int?
+    @Published private(set) var precise = false
+    @Published private(set) var lastChange = Date()
+
+    private var lastStep: (level: Int, time: Date)?
+    private var steps = 0
+
+    init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        tick()
+    }
+
+    func tick() {
+        let reading = PowerSource.read()
+        let state = UIDevice.current.batteryState
+        let charging = reading.isCharging ?? (state == .charging || state == .full)
+        if charging != isCharging {
+            isCharging = charging
+            lastStep = nil; steps = 0; secondsPerPercent = nil; estimatedWatts = nil
+        }
+        adapterWatts = charging ? reading.adapterWatts : nil
+        minutesToFull = charging ? reading.minutesToFull : nil
+        precise = reading.level != nil
+        let raw = UIDevice.current.batteryLevel
+        let newLevel = reading.level ?? (raw < 0 ? 0 : Int((raw * 100).rounded()))
+        guard newLevel != level || lastStep == nil else { return }
+        let now = Date()
+        if charging, let last = lastStep, newLevel > last.level {
+            steps += 1
+            if steps >= 2 {
+                let per = now.timeIntervalSince(last.time) / Double(newLevel - last.level)
+                secondsPerPercent = Int(per.rounded())
+                // iPhone 16 Pro Max ≈ 18 Wh → 1% ≈ 648 watt-seconds.
+                estimatedWatts = Int((648 / per).rounded())
+            }
+        }
+        if newLevel != level { lastChange = now }
+        level = newLevel
+        lastStep = (newLevel, now)
+    }
+
+    var island: AlphaAttributes.ContentState {
+        var parts: [String] = []
+        if let w = adapterWatts { parts.append("الشاحن \(w)W") }
+        if let w = estimatedWatts { parts.append("≈\(w)W") }
+        if let m = minutesToFull { parts.append("الامتلاء بعد \(m) د") }
+        if parts.isEmpty { parts.append(isCharging ? "يشحن" : "غير موصول") }
+        return ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
+                                   since: lastChange, progress: Double(level) / 100)
+    }
+}
+
+// MARK: - Phone guard (CoreMotion + siren)
+
+@MainActor
+final class GuardTool: ObservableObject, IslandTool {
+    enum Mode { case off, arming, armed, triggered }
+
+    @Published private(set) var mode: Mode = .off
+    @Published private(set) var since = Date()
+    @Published var sensitivity: Double = 0.5
+
+    private let motion = CMMotionManager()
+    private let haptics = UINotificationFeedbackGenerator()
+
+    var isOn: Bool { mode != .off }
+
+    func arm() {
+        guard motion.isDeviceMotionAvailable else { return }
+        mode = .arming
+        since = Date()
+        AudioHub.shared.acquire("guard")
+        // 3 seconds to put the phone down before it starts watching.
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard mode == .arming else { return }
+            mode = .armed
+            since = Date()
+            startMotion()
+        }
+    }
+
+    func disarm() {
+        motion.stopDeviceMotionUpdates()
+        AudioHub.shared.stopSiren()
+        AudioHub.shared.release("guard")
+        mode = .off
+        since = Date()
+    }
+
+    private func startMotion() {
+        motion.deviceMotionUpdateInterval = 0.05
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let self, let data, self.mode == .armed else { return }
+            let a = data.userAcceleration
+            let r = data.rotationRate
+            let move = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+            let turn = sqrt(r.x * r.x + r.y * r.y + r.z * r.z)
+            // sensitivity 0 → needs a big shake, 1 → a light touch.
+            let threshold = 0.25 - 0.2 * self.sensitivity
+            if move > threshold || turn > threshold * 6 {
+                self.trigger()
+            }
+        }
+    }
+
+    private func trigger() {
+        mode = .triggered
+        since = Date()
+        AudioHub.shared.playSiren()
+        haptics.notificationOccurred(.error)
+    }
+
+    func tick() {
+        if mode == .triggered { haptics.notificationOccurred(.error) }
+    }
+
+    var island: AlphaAttributes.ContentState {
+        switch mode {
+        case .off: return ToolID.guardian.state(value: "متوقف", detail: "غير مفعّل", since: since)
+        case .arming: return ToolID.guardian.state(value: "٣…", detail: "ضع الهاتف الآن", since: since)
+        case .armed: return ToolID.guardian.state(value: "محمي", detail: "يراقب أي حركة", since: since)
+        case .triggered: return ToolID.guardian.state(value: "تحرّك!", detail: "تم تحريك الهاتف", since: since, alert: true)
+        }
+    }
+}
+
+// MARK: - Network (interface byte counters + NWPathMonitor)
+
+@MainActor
+final class NetworkTool: ObservableObject, IslandTool {
+    @Published private(set) var downBps: Double = 0
+    @Published private(set) var upBps: Double = 0
+    @Published private(set) var kind = "—"
+    @Published private(set) var vpn = false
+    @Published private(set) var online = true
+    @Published private(set) var since = Date()
+
+    private let monitor = NWPathMonitor()
+    private var last: (rx: UInt64, tx: UInt64, time: Date)?
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in self?.apply(path) }
+        }
+        monitor.start(queue: DispatchQueue(label: "alpha.network"))
+    }
+
+    private func apply(_ path: NWPath) {
+        let wasOnline = online
+        online = path.status == .satisfied
+        if path.usesInterfaceType(.wifi) { kind = "واي فاي" }
+        else if path.usesInterfaceType(.cellular) { kind = "خلوي" }
+        else if path.usesInterfaceType(.wiredEthernet) { kind = "سلكي" }
+        else { kind = online ? "أخرى" : "غير متصل" }
+        vpn = path.usesInterfaceType(.other) || Self.vpnInterfaceUp()
+        if wasOnline != online { since = Date() }
+    }
+
+    func tick() {
+        let now = Date()
+        let (rx, tx) = Self.counters()
+        if let last {
+            let dt = now.timeIntervalSince(last.time)
+            if dt > 0 {
+                // 32-bit counters wrap at 4 GB; treat a drop as a wrap.
+                let drx = rx >= last.rx ? rx - last.rx : rx + (UInt64(UInt32.max) - last.rx)
+                let dtx = tx >= last.tx ? tx - last.tx : tx + (UInt64(UInt32.max) - last.tx)
+                downBps = Double(drx) * 8 / dt
+                upBps = Double(dtx) * 8 / dt
+            }
+        }
+        last = (rx, tx, now)
+    }
+
+    /// Bytes in/out across Wi-Fi (en*) and cellular (pdp_ip*), read from the kernel.
+    private static func counters() -> (UInt64, UInt64) {
+        var rx: UInt64 = 0, tx: UInt64 = 0
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return (0, 0) }
+        defer { freeifaddrs(head) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let ifa = cursor {
+            defer { cursor = ifa.pointee.ifa_next }
+            guard let addr = ifa.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK),
+                  let data = ifa.pointee.ifa_data else { continue }
+            let name = String(cString: ifa.pointee.ifa_name)
+            guard name.hasPrefix("en") || name.hasPrefix("pdp_ip") else { continue }
+            let stats = data.assumingMemoryBound(to: if_data.self).pointee
+            rx += UInt64(stats.ifi_ibytes)
+            tx += UInt64(stats.ifi_obytes)
+        }
+        return (rx, tx)
+    }
+
+    private static func vpnInterfaceUp() -> Bool {
+        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+              let scoped = settings["__SCOPED__"] as? [String: Any] else { return false }
+        return scoped.keys.contains { $0.hasPrefix("utun") || $0.hasPrefix("ipsec") || $0.hasPrefix("ppp") || $0.hasPrefix("tap") || $0.hasPrefix("tun") }
+    }
+
+    static func format(_ bps: Double) -> String {
+        if bps >= 1_000_000 { return String(format: "%.1f Mb/s", bps / 1_000_000) }
+        if bps >= 1_000 { return String(format: "%.0f kb/s", bps / 1_000) }
+        return "0 kb/s"
+    }
+
+    var island: AlphaAttributes.ContentState {
+        ToolID.network.state(value: "↓" + Self.format(downBps),
+                             detail: "↑\(Self.format(upBps)) · \(kind)\(vpn ? " · VPN" : "")",
+                             since: since, alert: !online)
+    }
+}
+
+// MARK: - Noise meter (AVAudioEngine)
+
+@MainActor
+final class NoiseTool: ObservableObject, IslandTool {
+    @Published private(set) var running = false
+    @Published private(set) var peak: Double = 0
+    @Published private(set) var since = Date()
+    private var warned = false
+    private let haptics = UINotificationFeedbackGenerator()
+
+    var current: Double { AudioHub.shared.decibels }
+
+    func start() {
+        running = true
+        peak = 0
+        since = Date()
+        AudioHub.shared.acquire("noise")
+    }
+
+    func stop() {
+        running = false
+        AudioHub.shared.release("noise")
+    }
+
+    func tick() {
+        guard running else { return }
+        peak = max(peak, current)
+        if current >= 85, !warned {
+            warned = true
+            haptics.notificationOccurred(.warning)
+        } else if current < 80 {
+            warned = false
+        }
+        objectWillChange.send()
+    }
+
+    var island: AlphaAttributes.ContentState {
+        ToolID.noise.state(value: running ? "\(Int(current)) dB" : "متوقف",
+                           detail: running ? "الأعلى \(Int(peak)) dB" : "اضغط ابدأ في التطبيق",
+                           since: since, progress: running ? current / 120 : nil,
+                           alert: running && current >= 85)
+    }
+}
+
+// MARK: - NFC (Core NFC, NDEF read/write)
+
+@MainActor
+final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessionDelegate {
+    @Published private(set) var lastRead = "—"
+    @Published private(set) var status = ""
+    @Published private(set) var since = Date()
+
+    private var session: NFCNDEFReaderSession?
+    private var pendingWrite: NFCNDEFMessage?
+
+    var available: Bool { NFCNDEFReaderSession.readingAvailable }
+
+    func read() {
+        guard available else { status = "NFC غير متاح بهذه الشهادة أو هذا الجهاز"; return }
+        pendingWrite = nil
+        begin(message: "قرّب البطاقة من أعلى الهاتف")
+    }
+
+    func write(_ text: String) {
+        guard available else { status = "NFC غير متاح بهذه الشهادة أو هذا الجهاز"; return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { status = "اكتب نصًا أو رابطًا أولًا"; return }
+        let record: NFCNDEFPayload?
+        if let url = URL(string: trimmed), url.scheme != nil {
+            record = NFCNDEFPayload.wellKnownTypeURIPayload(url: url)
+        } else {
+            record = NFCNDEFPayload.wellKnownTypeTextPayload(string: trimmed, locale: Locale(identifier: "ar"))
+        }
+        guard let record else { status = "تعذّر تجهيز البيانات"; return }
+        pendingWrite = NFCNDEFMessage(records: [record])
+        begin(message: "قرّب البطاقة للكتابة عليها")
+    }
+
+    private func begin(message: String) {
+        session = NFCNDEFReaderSession(delegate: self, queue: nil, invalidateAfterFirstRead: false)
+        session?.alertMessage = message
+        session?.begin()
+    }
+
+    nonisolated func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
+        let code = (error as? NFCReaderError)?.code
+        Task { @MainActor in
+            if code != .readerSessionInvalidationErrorUserCanceled,
+               code != .readerSessionInvalidationErrorFirstNDEFTagRead {
+                self.status = error.localizedDescription
+            }
+            self.session = nil
+        }
+    }
+
+    nonisolated func readerSession(_ session: NFCNDEFReaderSession, didDetectNDEFs messages: [NFCNDEFMessage]) {}
+
+    nonisolated func readerSession(_ session: NFCNDEFReaderSession, didDetect tags: [NFCNDEFTag]) {
+        guard let tag = tags.first else { return }
+        session.connect(to: tag) { error in
+            if let error { session.invalidate(errorMessage: error.localizedDescription); return }
+            Task { @MainActor in
+                if let message = self.pendingWrite {
+                    tag.writeNDEF(message) { error in
+                        if let error { session.invalidate(errorMessage: error.localizedDescription) }
+                        else {
+                            session.alertMessage = "تمت الكتابة"
+                            session.invalidate()
+                            Task { @MainActor in self.status = "تمت الكتابة على البطاقة"; self.since = Date() }
+                        }
+                    }
+                } else {
+                    tag.readNDEF { message, error in
+                        let text = message.map(Self.describe) ?? (error?.localizedDescription ?? "بطاقة فارغة")
+                        session.alertMessage = "تمت القراءة"
+                        session.invalidate()
+                        Task { @MainActor in self.lastRead = text; self.status = ""; self.since = Date() }
+                    }
+                }
+            }
+        }
+    }
+
+    nonisolated private static func describe(_ message: NFCNDEFMessage) -> String {
+        message.records.map { record in
+            if let url = record.wellKnownTypeURIPayload() { return url.absoluteString }
+            let (text, _) = record.wellKnownTypeTextPayload()
+            if let text { return text }
+            return "\(record.payload.count) بايت"
+        }.joined(separator: "\n")
+    }
+
+    func tick() {}
+
+    var island: AlphaAttributes.ContentState {
+        ToolID.nfc.state(value: lastRead == "—" ? "جاهز" : "تمت القراءة",
+                         detail: lastRead, since: since)
+    }
+}
+
+// MARK: - Zapier buttons (App Intents in the Live Activity)
+
+@MainActor
+final class ZapierTool: ObservableObject, IslandTool {
+    @Published var buttons: [ZapButton] = ZapStore.load() {
+        didSet { ZapStore.save(buttons) }
+    }
+    @Published private(set) var lastResult = ""
+    @Published private(set) var since = Date()
+
+    func fire(_ button: ZapButton) {
+        Task {
+            let ok = await ZapStore.fire(button)
+            lastResult = ok ? "✓ \(button.label)" : "✗ فشل: \(button.label)"
+            since = Date()
+        }
+    }
+
+    func tick() {}
+
+    var island: AlphaAttributes.ContentState {
+        let refs = buttons.prefix(3).enumerated().map { ZapButtonRef(index: $0.offset, label: $0.element.label) }
+        return ToolID.zapier.state(value: "\(buttons.count) أزرار",
+                                   detail: lastResult.isEmpty ? "اضغط زرًا لتشغيله" : lastResult,
+                                   since: since, buttons: Array(refs))
+    }
+}

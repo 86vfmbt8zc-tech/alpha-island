@@ -1,84 +1,99 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 
+/// One Live Activity that shows whichever tool the user picked for the Dynamic Island.
 struct AlphaAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var angle: Double
-        var level: Int
-        /// nil until the first full 1% step has been timed.
-        var secondsPerPercent: Int?
-        var watts: Int?
-        var minutesLeft: Int?
-        /// When the level last changed; drives a live timer so the user sees it working.
-        var lastStepAt: Date = .now
-        /// Charger rating from iOS (IOKit), e.g. 20 W.
-        var adapterWatts: Int?
-        /// True when the level comes from IOKit at 1% precision.
-        var precise: Bool = false
+        var symbol: String
+        var title: String
+        var value: String
+        var detail: String
+        var tint: String
+        var since: Date
+        var progress: Double?
+        var alert: Bool = false
+        var buttons: [ZapButtonRef] = []
     }
 
     var name: String
 }
 
-enum AlphaColors {
-    static let gold = Color(red: 0.98, green: 0.78, blue: 0.46)
-    static let royal = Color(red: 0.06, green: 0.10, blue: 0.38)
+struct ZapButtonRef: Codable, Hashable {
+    var index: Int
+    var label: String
 }
 
-/// Charge estimate from how long one 1% step takes.
-/// iPhone 16 Pro Max battery ≈ 4685 mAh × 3.85 V ≈ 18 Wh, so 1% ≈ 648 watt-seconds.
-enum ChargeMath {
-    static let wattSecondsPerPercent = 648.0
-
-    static func watts(secondsPerPercent: Double) -> Int {
-        Int((wattSecondsPerPercent / secondsPerPercent).rounded())
-    }
-
-    /// Charging slows past 80%, so steps above 80 count roughly double.
-    static func minutesLeft(level: Int, secondsPerPercent: Double) -> Int {
-        let fast = Double(max(0, 80 - level))
-        let slow = Double(min(20, 100 - level))
-        let seconds = fast * secondsPerPercent + slow * secondsPerPercent * (level >= 80 ? 1 : 2)
-        return Int((seconds / 60).rounded(.up))
-    }
-}
-
-/// Gold "A" inside a ring that fills with the battery level.
-struct AlphaMark: View {
-    var size: CGFloat
-    var angle: Double
-    var level: Int
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(AlphaColors.gold.opacity(0.25), style: StrokeStyle(lineWidth: max(2, size * 0.08)))
-            Circle()
-                .trim(from: 0, to: CGFloat(level) / 100)
-                .stroke(AlphaColors.gold, style: StrokeStyle(lineWidth: max(2, size * 0.08), lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Text("A")
-                .font(.system(size: size * 0.48, weight: .semibold, design: .rounded))
-                .foregroundStyle(AlphaColors.gold)
-                .rotationEffect(.degrees(angle))
+enum Tint {
+    static func color(_ name: String) -> Color {
+        switch name {
+        case "green": return .green
+        case "red": return .red
+        case "blue": return .blue
+        case "orange": return .orange
+        case "purple": return .purple
+        case "teal": return .teal
+        case "indigo": return .indigo
+        case "pink": return .pink
+        default: return .gray
         }
-        .frame(width: size, height: size)
     }
 }
 
-func stepText(_ state: AlphaAttributes.ContentState) -> String {
-    if state.level >= 100 { return "اكتمل الشحن" }
-    guard let s = state.secondsPerPercent else { return "يقيس… ينتظر ارتفاع النسبة" }
-    return "1% كل \(s) ث"
+// MARK: - Zapier buttons (run from the Dynamic Island without opening the app)
+
+struct ZapButton: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var label: String
+    var url: String
 }
 
-func leftText(_ state: AlphaAttributes.ContentState) -> String {
-    guard state.level < 100, let m = state.minutesLeft else { return "" }
-    return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(m) د"
+enum ZapStore {
+    static let key = "zap.buttons"
+
+    static func load() -> [ZapButton] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let buttons = try? JSONDecoder().decode([ZapButton].self, from: data) else { return [] }
+        return buttons
+    }
+
+    static func save(_ buttons: [ZapButton]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(buttons), forKey: key)
+    }
+
+    /// Sends the button press to its Zapier "Catch Hook" URL.
+    @discardableResult
+    static func fire(_ button: ZapButton) async -> Bool {
+        guard let url = URL(string: button.url), url.scheme == "https" else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: String] = [
+            "button": button.label,
+            "time": ISO8601DateFormatter().string(from: .now),
+            "source": "ألفا"
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+    }
 }
 
-func wattsText(_ state: AlphaAttributes.ContentState) -> String {
-    if let w = state.watts { return "≈\(w) W" }
-    if let a = state.adapterWatts { return "\(a) W" }
-    return "— W"
+/// Runs inside the app process when a button in the Live Activity is tapped.
+struct RunZapIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "تشغيل زر Zapier"
+
+    @Parameter(title: "Index")
+    var index: Int
+
+    init() {}
+    init(index: Int) { self.index = index }
+
+    func perform() async throws -> some IntentResult {
+        let buttons = ZapStore.load()
+        if buttons.indices.contains(index) {
+            await ZapStore.fire(buttons[index])
+        }
+        return .result()
+    }
 }

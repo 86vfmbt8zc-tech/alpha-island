@@ -1,205 +1,370 @@
 import ActivityKit
 import SwiftUI
-import UIKit
 
 @main
 struct AlphaIslandApp: App {
+    @StateObject private var hub = Hub()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            HomeView()
+                .environmentObject(hub)
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))
         }
     }
 }
 
+/// Holds every tool, ticks them once a second, and mirrors the chosen one into the Dynamic Island.
 @MainActor
-final class ChargeMonitor: ObservableObject {
-    @Published private(set) var state = AlphaAttributes.ContentState(angle: 0, level: 0)
-    @Published private(set) var isCharging = false
-    @Published private(set) var message = "صِل الشاحن واترك التطبيق مفتوحًا"
+final class Hub: ObservableObject {
+    let charge = ChargeTool()
+    let guardian = GuardTool()
+    let network = NetworkTool()
+    let noise = NoiseTool()
+    let nfc = NFCTool()
+    let zapier = ZapierTool()
+
+    @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
+        didSet {
+            UserDefaults.standard.set(islandTool?.rawValue, forKey: "island.tool")
+            restartActivity()
+        }
+    }
+    @Published private(set) var islandMessage = ""
 
     private var activity: Activity<AlphaAttributes>?
+    private var lastPushed: AlphaAttributes.ContentState?
     private var ticker: Task<Void, Never>?
-    private var lastStep: (level: Int, time: Date)?
-    private var stepsSeen = 0
-    private var smoothed: Double?
 
     init() {
-        UIDevice.current.isBatteryMonitoringEnabled = true
-        let center = NotificationCenter.default
-        center.addObserver(forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-        center.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, !self.state.precise else { return }
-                self.levelChanged(to: self.systemLevel)
-            }
-        }
-        refresh()
+        restartActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(1))
                 self?.tick()
             }
         }
     }
 
-    private var systemLevel: Int {
-        let raw = UIDevice.current.batteryLevel
-        return raw < 0 ? 0 : Int((raw * 100).rounded())
-    }
-
-    private func refresh() {
-        let batteryState = UIDevice.current.batteryState
-        let plugged = batteryState == .charging || batteryState == .full
-        state.level = PowerSource.read().level ?? systemLevel
-        if plugged && !isCharging {
-            isCharging = true
-            resetMeasure()
-            startActivity()
-        } else if !plugged && isCharging {
-            isCharging = false
-            endActivity()
+    func tool(_ id: ToolID) -> IslandTool {
+        switch id {
+        case .charge: return charge
+        case .guardian: return guardian
+        case .network: return network
+        case .noise: return noise
+        case .nfc: return nfc
+        case .zapier: return zapier
         }
-        message = isCharging ? "يشحن… ارجع للشاشة الرئيسية وشاهد الجزيرة" : "صِل الشاحن واترك التطبيق مفتوحًا"
-    }
-
-    private func resetMeasure() {
-        lastStep = nil
-        stepsSeen = 0
-        smoothed = nil
-        state.secondsPerPercent = nil
-        state.watts = nil
-        state.minutesLeft = nil
-        state.lastStepAt = .now
-    }
-
-    private func levelChanged(to level: Int) {
-        let now = Date()
-        defer {
-            if level != state.level { state.lastStepAt = now }
-            lastStep = (level, now)
-            state.level = level
-            push()
-        }
-        guard isCharging, let last = lastStep, level > last.level else { return }
-        stepsSeen += 1
-        // The first step after plugging in started mid-percent, so it is not a full step.
-        guard stepsSeen >= 2 else { return }
-        let perPercent = now.timeIntervalSince(last.time) / Double(level - last.level)
-        let value = smoothed.map { $0 * 0.6 + perPercent * 0.4 } ?? perPercent
-        smoothed = value
-        state.secondsPerPercent = Int(value.rounded())
-        state.watts = ChargeMath.watts(secondsPerPercent: value)
-        state.minutesLeft = ChargeMath.minutesLeft(level: level, secondsPerPercent: value)
     }
 
     private func tick() {
-        let reading = PowerSource.read()
-        state.adapterWatts = reading.adapterWatts
-        if let level = reading.level {
-            state.precise = true
-            if level != state.level { levelChanged(to: level) }
-        }
-        guard isCharging else { return }
-        if let minutes = reading.minutesToFull { state.minutesLeft = minutes }
-        state.angle += 90
-        push()
+        charge.tick()
+        guardian.tick()
+        network.tick()
+        noise.tick()
+        pushIsland()
     }
 
-    private func startActivity() {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            message = "الأنشطة المباشرة مقفلة. فعّلها من الإعدادات ← ألفا"
+    private func restartActivity() {
+        let old = Activity<AlphaAttributes>.activities
+        activity = nil
+        lastPushed = nil
+        Task {
+            for item in old { await item.end(nil, dismissalPolicy: .immediate) }
+        }
+        guard let id = islandTool else {
+            AudioHub.shared.release("island")
+            islandMessage = ""
             return
         }
-        endActivity()
-        activity = try? Activity.request(
-            attributes: AlphaAttributes(name: "ألفا"),
-            content: .init(state: state, staleDate: nil)
-        )
-    }
-
-    private func push() {
-        guard let activity else { return }
-        let snapshot = state
-        Task { await activity.update(.init(state: snapshot, staleDate: nil)) }
-    }
-
-    private func endActivity() {
-        let running = Activity<AlphaAttributes>.activities
-        activity = nil
-        Task {
-            for item in running { await item.end(nil, dismissalPolicy: .immediate) }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            islandMessage = "الأنشطة المباشرة مقفلة: الإعدادات ← ألفا ← الأنشطة المباشرة"
+            return
         }
+        // Keeps the app running in the background so the island stays live.
+        AudioHub.shared.acquire("island")
+        let state = tool(id).island
+        do {
+            activity = try Activity.request(attributes: AlphaAttributes(name: "ألفا"),
+                                            content: .init(state: state, staleDate: nil))
+            lastPushed = state
+            islandMessage = ""
+        } catch {
+            islandMessage = "تعذّر تشغيل الجزيرة: \(error.localizedDescription)"
+        }
+    }
+
+    private func pushIsland() {
+        guard let id = islandTool, let activity else { return }
+        let state = tool(id).island
+        guard state != lastPushed else { return }
+        lastPushed = state
+        Task { await activity.update(.init(state: state, staleDate: nil)) }
     }
 }
 
-struct ContentView: View {
-    @StateObject private var monitor = ChargeMonitor()
+// MARK: - Screens
+
+struct HomeView: View {
+    @EnvironmentObject private var hub: Hub
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(spacing: 14) {
-                        Gauge(value: Double(monitor.state.level), in: 0...100) {
-                            Image(systemName: monitor.isCharging ? "bolt.fill" : "battery.100percent")
-                        } currentValueLabel: {
-                            Text("\(monitor.state.level)%").monospacedDigit()
+                    Picker(selection: $hub.islandTool) {
+                        Text("لا شيء").tag(ToolID?.none)
+                        ForEach(ToolID.allCases) { id in
+                            Label(id.title, systemImage: id.symbol).tag(ToolID?.some(id))
                         }
-                        .gaugeStyle(.accessoryCircularCapacity)
-                        .tint(.green)
-                        .scaleEffect(2.2)
-                        .frame(height: 140)
-                        Text(monitor.isCharging ? "يشحن" : "غير موصول بالشاحن")
-                            .font(.headline)
-                            .foregroundStyle(monitor.isCharging ? .green : .secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-                Section {
-                    row("الشاحن", "powerplug.fill", .green, monitor.state.adapterWatts.map { "\($0) واط" } ?? "—")
-                    row("القدرة التقديرية", "bolt.fill", .orange, monitor.state.watts.map { "\($0) واط" } ?? "—")
-                    row("سرعة الشحن", "speedometer", .blue, monitor.state.secondsPerPercent.map { "1% كل \($0) ث" } ?? "—")
-                    row("حتى الامتلاء", "clock.fill", .purple, leftText(monitor.state).isEmpty ? "—" : leftText(monitor.state))
-                    HStack {
-                        icon("timer", .gray)
-                        Text("منذ آخر تغيّر")
-                        Spacer()
-                        Text(monitor.state.lastStepAt, style: .timer)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                    } label: {
+                        SettingsRow(symbol: "capsule.fill", color: .black, title: "في الجزيرة")
                     }
                 } footer: {
-                    Text(monitor.state.precise
-                         ? "القراءة من نظام آيفون بدقة 1%. اترك التطبيق مفتوحًا أثناء القياس."
-                         : "النظام لم يسمح بالقراءة الدقيقة، فالنسبة بخطوات من 5% ويظهر أول رقم بعد خطوتين.")
+                    Text(hub.islandMessage.isEmpty
+                         ? "الأداة المختارة تظهر في Dynamic Island وتبقى تعمل في الخلفية (تظهر نقطة الميكروفون البرتقالية)."
+                         : hub.islandMessage)
+                }
+
+                Section("الأدوات") {
+                    NavigationLink { ChargeScreen(tool: hub.charge) } label: { ToolRow(id: .charge, value: LiveValue(tool: hub.charge)) }
+                    NavigationLink { GuardScreen(tool: hub.guardian) } label: { ToolRow(id: .guardian, value: LiveValue(tool: hub.guardian)) }
+                    NavigationLink { NetworkScreen(tool: hub.network) } label: { ToolRow(id: .network, value: LiveValue(tool: hub.network)) }
+                    NavigationLink { NoiseScreen(tool: hub.noise) } label: { ToolRow(id: .noise, value: LiveValue(tool: hub.noise)) }
+                    NavigationLink { NFCScreen(tool: hub.nfc) } label: { ToolRow(id: .nfc, value: LiveValue(tool: hub.nfc)) }
+                    NavigationLink { ZapierScreen(tool: hub.zapier) } label: { ToolRow(id: .zapier, value: LiveValue(tool: hub.zapier)) }
                 }
             }
             .navigationTitle("ألفا")
         }
     }
+}
 
-    private func row(_ title: String, _ symbol: String, _ color: Color, _ value: String) -> some View {
+struct LiveValue<T: ObservableObject & IslandTool>: View {
+    @ObservedObject var tool: T
+    var body: some View { Text(tool.island.value).monospacedDigit() }
+}
+
+struct ToolRow<V: View>: View {
+    var id: ToolID
+    var value: V
+    var body: some View {
         HStack {
-            icon(symbol, color)
-            Text(title)
+            SettingsRow(symbol: id.symbol, color: Tint.color(id.tint), title: id.title)
             Spacer()
-            Text(value)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            value.foregroundStyle(.secondary)
         }
     }
+}
 
-    private func icon(_ symbol: String, _ color: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 16, weight: .medium))
-            .symbolRenderingMode(.monochrome)
-            .foregroundStyle(.white)
-            .frame(width: 29, height: 29)
-            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+/// The coloured rounded-square icon + title used across iOS Settings.
+struct SettingsRow: View {
+    var symbol: String
+    var color: Color
+    var title: String
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+    }
+}
+
+struct IslandToggle: View {
+    @EnvironmentObject private var hub: Hub
+    var id: ToolID
+    var body: some View {
+        Toggle(isOn: Binding(get: { hub.islandTool == id }, set: { hub.islandTool = $0 ? id : nil })) {
+            SettingsRow(symbol: "capsule.fill", color: .black, title: "اعرضها في الجزيرة")
+        }
+    }
+}
+
+struct ValueRow: View {
+    var title: String
+    var value: String
+    var body: some View {
+        LabeledContent(title) { Text(value).monospacedDigit() }
+    }
+}
+
+struct ChargeScreen: View {
+    @ObservedObject var tool: ChargeTool
+    var body: some View {
+        List {
+            Section {
+                Gauge(value: Double(tool.level), in: 0...100) {
+                    Image(systemName: "bolt.fill")
+                } currentValueLabel: {
+                    Text("\(tool.level)%").monospacedDigit()
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(.green)
+                .scaleEffect(2)
+                .frame(maxWidth: .infinity, minHeight: 130)
+            }
+            Section {
+                ValueRow(title: "الحالة", value: tool.isCharging ? "يشحن" : "غير موصول")
+                ValueRow(title: "قدرة الشاحن", value: tool.adapterWatts.map { "\($0) واط" } ?? "—")
+                ValueRow(title: "القدرة المقدّرة", value: tool.estimatedWatts.map { "≈ \($0) واط" } ?? "—")
+                ValueRow(title: "سرعة الشحن", value: tool.secondsPerPercent.map { "1% كل \($0) ث" } ?? "—")
+                ValueRow(title: "حتى الامتلاء", value: tool.minutesToFull.map { "\($0) دقيقة" } ?? "—")
+                LabeledContent("منذ آخر تغيّر") { Text(tool.lastChange, style: .timer).monospacedDigit() }
+            } footer: {
+                Text(tool.precise ? "القراءة من نظام iOS بدقة 1%." : "النظام لم يسمح بالقراءة الدقيقة، النسبة بخطوات 5%.")
+            }
+            Section { IslandToggle(id: .charge) }
+        }
+        .navigationTitle(ToolID.charge.title)
+    }
+}
+
+struct GuardScreen: View {
+    @ObservedObject var tool: GuardTool
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 12) {
+                    Image(systemName: tool.mode == .triggered ? "exclamationmark.shield.fill" : "lock.shield.fill")
+                        .font(.system(size: 64))
+                        .foregroundStyle(tool.mode == .triggered ? .red : (tool.isOn ? .indigo : .secondary))
+                        .symbolEffect(.pulse, isActive: tool.mode == .armed || tool.mode == .triggered)
+                    Text(tool.island.value).font(.title2.weight(.semibold))
+                    Text(tool.island.detail).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+            Section {
+                Button(tool.isOn ? "إيقاف الحارس" : "تفعيل الحارس") {
+                    tool.isOn ? tool.disarm() : tool.arm()
+                }
+                .foregroundStyle(tool.isOn ? .red : .accentColor)
+                VStack(alignment: .leading) {
+                    Text("الحساسية")
+                    Slider(value: $tool.sensitivity, in: 0...1)
+                }
+            } footer: {
+                Text("بعد التفعيل لديك 3 ثوانٍ لوضع الهاتف. أي حركة بعدها تشغّل صفارة عالية واهتزازًا حتى توقفه.")
+            }
+            Section { IslandToggle(id: .guardian) }
+        }
+        .navigationTitle(ToolID.guardian.title)
+    }
+}
+
+struct NetworkScreen: View {
+    @ObservedObject var tool: NetworkTool
+    var body: some View {
+        List {
+            Section {
+                ValueRow(title: "التنزيل", value: NetworkTool.format(tool.downBps))
+                ValueRow(title: "الرفع", value: NetworkTool.format(tool.upBps))
+                ValueRow(title: "نوع الاتصال", value: tool.kind)
+                ValueRow(title: "VPN", value: tool.vpn ? "مفعّل" : "غير مفعّل")
+                ValueRow(title: "الحالة", value: tool.online ? "متصل" : "غير متصل")
+            } footer: {
+                Text("السرعة الفعلية لكل ما يمر في الهاتف الآن، مقروءة من عدّادات واجهة الشبكة، دون استهلاك بيانات إضافية.")
+            }
+            Section { IslandToggle(id: .network) }
+        }
+        .navigationTitle(ToolID.network.title)
+    }
+}
+
+struct NoiseScreen: View {
+    @ObservedObject var tool: NoiseTool
+    @ObservedObject private var audio = AudioHub.shared
+    var body: some View {
+        List {
+            Section {
+                Gauge(value: min(audio.decibels, 120), in: 0...120) {
+                    Image(systemName: "ear.fill")
+                } currentValueLabel: {
+                    Text("\(Int(audio.decibels))").monospacedDigit()
+                }
+                .gaugeStyle(.accessoryCircular)
+                .tint(Gradient(colors: [.green, .yellow, .red]))
+                .scaleEffect(2)
+                .frame(maxWidth: .infinity, minHeight: 130)
+            }
+            Section {
+                Button(tool.running ? "إيقاف" : "ابدأ القياس") {
+                    tool.running ? tool.stop() : tool.start()
+                }
+                ValueRow(title: "الأعلى", value: "\(Int(tool.peak)) dB")
+            } footer: {
+                Text(audio.micDenied
+                     ? "اسمح بالميكروفون من الإعدادات ← ألفا."
+                     : "قياس تقريبي من ميكروفون الهاتف. يهتز الهاتف فوق 85 dB، وهو الحد الذي يبدأ عنده ضرر السمع مع الوقت.")
+            }
+            Section { IslandToggle(id: .noise) }
+        }
+        .navigationTitle(ToolID.noise.title)
+    }
+}
+
+struct NFCScreen: View {
+    @ObservedObject var tool: NFCTool
+    @State private var text = ""
+    var body: some View {
+        List {
+            Section("آخر قراءة") {
+                Text(tool.lastRead).textSelection(.enabled)
+            }
+            Section {
+                Button("قراءة بطاقة") { tool.read() }
+                TextField("نص أو رابط للكتابة", text: $text)
+                Button("كتابة على بطاقة") { tool.write(text) }
+            } footer: {
+                Text(tool.status.isEmpty ? "يقرأ ويكتب بطاقات NDEF (ستيكرات NFC، بطاقات الفندق القابلة للكتابة)." : tool.status)
+            }
+            Section { IslandToggle(id: .nfc) }
+        }
+        .navigationTitle(ToolID.nfc.title)
+    }
+}
+
+struct ZapierScreen: View {
+    @ObservedObject var tool: ZapierTool
+    @State private var label = ""
+    @State private var url = ""
+    var body: some View {
+        List {
+            Section {
+                ForEach(tool.buttons) { button in
+                    Button { tool.fire(button) } label: {
+                        SettingsRow(symbol: "bolt.horizontal.fill", color: .orange, title: button.label)
+                    }
+                }
+                .onDelete { tool.buttons.remove(atOffsets: $0) }
+            } header: {
+                Text("الأزرار")
+            } footer: {
+                Text(tool.lastResult.isEmpty ? "أول 3 أزرار تظهر في الجزيرة ويمكن الضغط عليها من هناك." : tool.lastResult)
+            }
+            Section {
+                TextField("اسم الزر", text: $label)
+                TextField("رابط Catch Hook من Zapier", text: $url)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("إضافة") {
+                    tool.buttons.append(ZapButton(label: label, url: url))
+                    label = ""; url = ""
+                }
+                .disabled(label.isEmpty || !url.hasPrefix("https://"))
+            } header: {
+                Text("زر جديد")
+            }
+            Section { IslandToggle(id: .zapier) }
+        }
+        .navigationTitle(ToolID.zapier.title)
     }
 }
