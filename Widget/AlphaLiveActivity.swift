@@ -13,50 +13,54 @@ struct AlphaLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlphaAttributes.self) { context in
             LockScreenView(state: context.state)
-                .activityBackgroundTint(AlphaColors.royal)
-                .activitySystemActionForegroundColor(AlphaColors.gold)
+                .activityBackgroundTint(Color.black.opacity(0.6))
+                .activitySystemActionForegroundColor(.green)
         } dynamicIsland: { context in
             let state = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Label("\(state.level)%", systemImage: "bolt.fill")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(AlphaColors.gold)
-                        .padding(.leading, 6)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.green)
+                        .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(state.watts.map { "≈\($0)W" } ?? "يقيس…")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.trailing, 6)
+                    Text(state.watts.map { "\($0) W" } ?? "— W")
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 14) {
-                        AlphaMark(size: 46, angle: state.angle, level: state.level)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(stepText(state))
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.white)
-                            Text(leftText(state))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                    VStack(spacing: 8) {
+                        ProgressView(value: Double(state.level), total: 100)
+                            .tint(.green)
+                        HStack {
+                            Label(stepText(state), systemImage: "speedometer")
+                            Spacer()
+                            if state.level < 100 {
+                                Label {
+                                    Text(state.lastStepAt, style: .timer)
+                                } icon: {
+                                    Image(systemName: "timer")
+                                }
+                            }
                         }
-                        Spacer(minLength: 0)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.top, 4)
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 Image(systemName: "bolt.fill")
-                    .foregroundStyle(AlphaColors.gold)
+                    .foregroundStyle(.green)
             } compactTrailing: {
                 Text("\(state.level)%")
                     .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(AlphaColors.gold)
+                    .foregroundStyle(.green)
             } minimal: {
-                AlphaMark(size: 22, angle: state.angle, level: state.level)
+                Image(systemName: "bolt.fill")
+                    .foregroundStyle(.green)
             }
-            .keylineTint(AlphaColors.gold)
+            .keylineTint(.green)
         }
     }
 }
@@ -65,20 +69,24 @@ private struct LockScreenView: View {
     var state: AlphaAttributes.ContentState
 
     var body: some View {
-        HStack(spacing: 14) {
-            AlphaMark(size: 48, angle: state.angle, level: state.level)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(state.level)%  ·  \(state.watts.map { "≈\($0)W" } ?? "يقيس…")")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(AlphaColors.gold)
-                Text(stepText(state))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.8))
-                Text(leftText(state))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("\(state.level)%", systemImage: "bolt.fill")
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.green)
+                Spacer()
+                Text(state.watts.map { "\($0) W" } ?? "— W")
+                    .font(.title2.weight(.semibold).monospacedDigit())
             }
-            Spacer()
+            ProgressView(value: Double(state.level), total: 100)
+                .tint(.green)
+            HStack {
+                Text(stepText(state))
+                Spacer()
+                Text(leftText(state))
+            }
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(.secondary)
         }
         .padding(16)
     }

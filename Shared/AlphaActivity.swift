@@ -9,6 +9,8 @@ struct AlphaAttributes: ActivityAttributes {
         var secondsPerPercent: Int?
         var watts: Int?
         var minutesLeft: Int?
+        /// When the level last changed; drives a live timer so the user sees it working.
+        var lastStepAt: Date = .now
     }
 
     var name: String
@@ -62,7 +64,7 @@ struct AlphaMark: View {
 
 func stepText(_ state: AlphaAttributes.ContentState) -> String {
     if state.level >= 100 { return "اكتمل الشحن" }
-    guard let s = state.secondsPerPercent else { return "يقيس سرعة الشحن…" }
+    guard let s = state.secondsPerPercent else { return "يقيس… ينتظر تغيّر النسبة" }
     return "1% كل \(s) ث"
 }
 

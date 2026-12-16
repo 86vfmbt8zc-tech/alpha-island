@@ -7,7 +7,6 @@ struct AlphaIslandApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environment(\.layoutDirection, .rightToLeft)
         }
     }
 }
@@ -69,12 +68,14 @@ final class ChargeMonitor: ObservableObject {
         state.secondsPerPercent = nil
         state.watts = nil
         state.minutesLeft = nil
+        state.lastStepAt = .now
     }
 
     private func levelChanged() {
         let level = currentLevel
         let now = Date()
         defer {
+            if level != state.level { state.lastStepAt = now }
             lastStep = (level, now)
             state.level = level
             push()
@@ -128,36 +129,62 @@ struct ContentView: View {
     @StateObject private var monitor = ChargeMonitor()
 
     var body: some View {
-        ZStack {
-            AlphaColors.royal.ignoresSafeArea()
-            VStack(spacing: 22) {
-                Spacer()
-                AlphaMark(size: 150, angle: monitor.state.angle, level: monitor.state.level)
-                    .animation(.spring(duration: 0.6), value: monitor.state.angle)
-                Text("\(monitor.state.level)%")
-                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(AlphaColors.gold)
-                if monitor.isCharging {
-                    VStack(spacing: 6) {
-                        Text(monitor.state.watts.map { "≈ \($0) واط" } ?? "يقيس سرعة الشحن…")
-                            .font(.title3.monospacedDigit())
-                        Text(stepText(monitor.state))
-                        Text(leftText(monitor.state))
-                            .foregroundStyle(.white.opacity(0.6))
+        NavigationStack {
+            List {
+                Section {
+                    VStack(spacing: 14) {
+                        Gauge(value: Double(monitor.state.level), in: 0...100) {
+                            Image(systemName: monitor.isCharging ? "bolt.fill" : "battery.100percent")
+                        } currentValueLabel: {
+                            Text("\(monitor.state.level)%").monospacedDigit()
+                        }
+                        .gaugeStyle(.accessoryCircularCapacity)
+                        .tint(.green)
+                        .scaleEffect(2.2)
+                        .frame(height: 140)
+                        Text(monitor.isCharging ? "يشحن" : "غير موصول بالشاحن")
+                            .font(.headline)
+                            .foregroundStyle(monitor.isCharging ? .green : .secondary)
                     }
-                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
                 }
-                Text(monitor.message)
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                Spacer()
-                Text("القيم تقديرية من سرعة ارتفاع النسبة")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.bottom, 16)
+                Section {
+                    row("القدرة التقديرية", "bolt.fill", .orange, monitor.state.watts.map { "\($0) واط" } ?? "—")
+                    row("سرعة الشحن", "speedometer", .blue, monitor.state.secondsPerPercent.map { "1% كل \($0) ث" } ?? "—")
+                    row("حتى الامتلاء", "clock.fill", .purple, leftText(monitor.state).isEmpty ? "—" : leftText(monitor.state))
+                    HStack {
+                        icon("timer", .gray)
+                        Text("منذ آخر تغيّر")
+                        Spacer()
+                        Text(monitor.state.lastStepAt, style: .timer)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text("آيفون يعطي التطبيقات نسبة البطارية بخطوات من 5%، لذلك يظهر أول رقم بعد خطوتين. اترك التطبيق مفتوحًا أثناء القياس.")
+                }
             }
+            .navigationTitle("ألفا")
         }
+    }
+
+    private func row(_ title: String, _ symbol: String, _ color: Color, _ value: String) -> some View {
+        HStack {
+            icon(symbol, color)
+            Text(title)
+            Spacer()
+            Text(value)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func icon(_ symbol: String, _ color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background(color, in: .rect(cornerRadius: 7))
     }
 }
