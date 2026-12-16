@@ -9,7 +9,7 @@
   XcodeGen ← xcodebuild بدون توقيع ← `AlphaIsland.ipa` ← Release باسم `build-N`.
 - رابط التحميل: `https://github.com/86vfmbt8zc-tech/alpha-island/releases/download/build-N/AlphaIsland.ipa`
 - أمين يحمّل الـ IPA ويوقّعه ويثبّته بـ eSign على هاتفه. لا يوجد حساب Apple Developer.
-- إذا فشل البناء بـ «The job was not acquired by Runner» فهو ضغط على أجهزة GitHub: أعد التشغيل فقط.
+- البناء يشتغل على ماكين بالتوازي (macos-latest و macos-15-intel)، أول واحد يكمّل ينشر الـ Release والثاني يتخطى. إذا فشل الاثنان بـ «not acquired by Runner» أعد التشغيل.
 - لتعديل لا يحتاج بناء أضف `[skip ci]` في رسالة الـ commit.
 
 ## الملفات

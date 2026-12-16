@@ -8,9 +8,20 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    runs-on: macos-latest
+    # GitHub's Apple-silicon Macs are often busy; an Intel Mac runs in parallel as a backup.
+    # Whichever finishes first publishes the release; the other just skips publishing.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +55,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AlphaIsland-ipa
+          name: AlphaIsland-ipa-${{ matrix.runner }}
           path: AlphaIsland.ipa
 
       - name: Publish release
@@ -52,4 +63,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already published by the other Mac; skipping."
+            exit 0
+          fi
           gh release create "$TAG" AlphaIsland.ipa --title "ألفا $TAG" --notes "IPA غير موقّع. وقّعه بـ eSign."
