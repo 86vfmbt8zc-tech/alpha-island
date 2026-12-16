@@ -897,23 +897,52 @@ struct NoiseScreen: View {
 struct NFCScreen: View {
     @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: NFCTool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
+    private var tint: Color { tool.phase.success ? .green : tool.phase == .failed ? .red : .teal }
     var body: some View {
         List {
+            Section {
+                VStack(spacing:12) {
+                    Image(systemName:tool.phase.symbol)
+                        .font(.system(size:54,weight:.regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(tint)
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(reduceMotion ? nil : .default,value:tool.phase)
+                        .accessibilityHidden(true)
+                    Text(tool.phase.title).font(.title3.weight(.semibold))
+                    Text(tool.status.isEmpty ? "واجهة NFC الأصلية من iOS" : tool.status)
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button {
+                        hub.activateIsland(.nfc)
+                        tool.read()
+                    } label: {
+                        Label("قراءة بطاقة",systemImage:"wave.3.right")
+                            .frame(maxWidth:.infinity)
+                    }.buttonStyle(.borderedProminent).tint(.teal)
+                        .disabled(tool.scanning || !tool.available)
+                }.frame(maxWidth:.infinity).padding(.vertical,14)
+            } footer: {
+                Text("لقراءة بطاقات NDEF المتوافقة. قراءة بطاقة لا تعني فتح قفل أو نسخ مفتاح سيارة.")
+            }
             Section("آخر قراءة") {
                 Text(tool.lastRead).textSelection(.enabled)
             }
-            Section {
-                Button("قراءة بطاقة") { hub.activateIsland(.nfc); tool.read() }
-                TextField("نص أو رابط للكتابة", text: $text)
-                Button("كتابة على بطاقة") { hub.activateIsland(.nfc); tool.write(text) }
-            } footer: {
-                Text(tool.status.isEmpty ? "يقرأ ويكتب بطاقات NDEF (ستيكرات NFC، بطاقات الفندق القابلة للكتابة)." : tool.status)
+            Section("الكتابة") {
+                TextField("نص أو رابط للكتابة",text:$text)
+                    .autocorrectionDisabled()
+                Button {
+                    hub.activateIsland(.nfc)
+                    tool.write(text)
+                } label: { Label("كتابة على بطاقة",systemImage:"square.and.pencil") }
+                    .disabled(tool.scanning || !tool.available || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-            Section { IslandToggle(id: .nfc) }
+            Section { IslandToggle(id:.nfc) }
         }
+        .sensoryFeedback(.success,trigger:tool.successID)
         .scrollContentBackground(.hidden)
-        .background(AlphaBackdrop(accent: Tint.color(ToolID.nfc.tint)))
+        .background(AlphaBackdrop(accent:Tint.color(ToolID.nfc.tint)))
         .navigationTitle(ToolID.nfc.title)
     }
 }

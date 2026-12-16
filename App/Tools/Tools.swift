@@ -461,75 +461,167 @@ final class NoiseTool: ObservableObject, IslandTool {
 
 @MainActor
 final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessionDelegate {
+    enum Phase: Equatable {
+        case ready, scanning, read, written, cancelled, failed
+        var symbol: String {
+            switch self {
+            case .ready: return "wave.3.right"
+            case .scanning: return "wave.3.right.circle"
+            case .read, .written: return "checkmark.circle.fill"
+            case .cancelled: return "xmark.circle"
+            case .failed: return "exclamationmark.circle.fill"
+            }
+        }
+        var title: String {
+            switch self {
+            case .ready: return "جاهز للقراءة"
+            case .scanning: return "قرّب البطاقة"
+            case .read: return "تمت القراءة"
+            case .written: return "تمت الكتابة"
+            case .cancelled: return "أُلغي الفحص"
+            case .failed: return "تعذّر الفحص"
+            }
+        }
+        var success: Bool { self == .read || self == .written }
+    }
+    @Published private(set) var phase: Phase = .ready
     @Published private(set) var lastRead = "—"
     @Published private(set) var status = ""
     @Published private(set) var since = Date()
+    @Published private(set) var successID = UUID()
 
     private var session: NFCNDEFReaderSession?
     private var pendingWrite: NFCNDEFMessage?
-
+    private var busy = false
+    var scanning: Bool { phase == .scanning || session != nil }
     var available: Bool { NFCNDEFReaderSession.readingAvailable }
 
     func read() {
-        guard available else { status = "NFC غير متاح بهذه الشهادة أو هذا الجهاز"; return }
+        guard session == nil else { return }
+        guard available else { failLocally("NFC غير متاح على هذا الجهاز"); return }
         pendingWrite = nil
-        begin(message: "قرّب البطاقة من أعلى الهاتف")
+        begin(message: "قرّب بطاقة NFC من أعلى iPhone")
     }
 
     func write(_ text: String) {
-        guard available else { status = "NFC غير متاح بهذه الشهادة أو هذا الجهاز"; return }
+        guard session == nil else { return }
+        guard available else { failLocally("NFC غير متاح على هذا الجهاز"); return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { status = "اكتب نصًا أو رابطًا أولًا"; return }
+        guard !trimmed.isEmpty else { failLocally("اكتب نصًا أو رابطًا أولًا"); return }
         let record: NFCNDEFPayload?
         if let url = URL(string: trimmed), url.scheme != nil {
             record = NFCNDEFPayload.wellKnownTypeURIPayload(url: url)
         } else {
             record = NFCNDEFPayload.wellKnownTypeTextPayload(string: trimmed, locale: Locale(identifier: "ar"))
         }
-        guard let record else { status = "تعذّر تجهيز البيانات"; return }
+        guard let record else { failLocally("تعذّر تجهيز البيانات"); return }
         pendingWrite = NFCNDEFMessage(records: [record])
-        begin(message: "قرّب البطاقة للكتابة عليها")
+        begin(message: "قرّب بطاقة NFC قابلة للكتابة")
     }
 
     private func begin(message: String) {
-        session = NFCNDEFReaderSession(delegate: self, queue: nil, invalidateAfterFirstRead: false)
-        session?.alertMessage = message
-        session?.begin()
+        busy = false
+        status = ""
+        since = Date()
+        phase = .scanning
+        let reader = NFCNDEFReaderSession(delegate: self, queue: nil, invalidateAfterFirstRead: false)
+        session = reader
+        reader.alertMessage = message
+        reader.begin() // iOS presents its own Core NFC system interface.
+    }
+
+    private func failLocally(_ text: String) {
+        phase = .failed; status = text; since = Date()
+    }
+
+    private func finish(_ reader: NFCNDEFReaderSession, text: String? = nil, written: Bool = false) {
+        guard session === reader, phase == .scanning else { return }
+        if let text { lastRead = text }
+        phase = written ? .written : .read
+        status = written ? "تمت الكتابة على بطاقة NDEF" : "تمت قراءة بطاقة NDEF"
+        since = Date(); successID = UUID()
+        reader.alertMessage = phase.title
+        reader.invalidate()
+    }
+
+    private func fail(_ reader: NFCNDEFReaderSession, message: String) {
+        guard session === reader, phase == .scanning else { return }
+        failLocally(message)
+        reader.invalidate(errorMessage: message)
     }
 
     nonisolated func readerSession(_ session: NFCNDEFReaderSession, didInvalidateWithError error: Error) {
         let code = (error as? NFCReaderError)?.code
+        let message = error.localizedDescription
         Task { @MainActor in
-            if code != .readerSessionInvalidationErrorUserCanceled,
-               code != .readerSessionInvalidationErrorFirstNDEFTagRead {
-                self.status = error.localizedDescription
+            guard self.session === session else { return }
+            if self.phase == .scanning {
+                if code == .readerSessionInvalidationErrorUserCanceled {
+                    self.phase = .cancelled
+                    self.status = "ألغيت قراءة البطاقة"
+                } else {
+                    self.phase = .failed
+                    self.status = message
+                }
+                self.since = Date()
             }
+            self.pendingWrite = nil
+            self.busy = false
             self.session = nil
         }
     }
 
-    nonisolated func readerSession(_ session: NFCNDEFReaderSession, didDetectNDEFs messages: [NFCNDEFMessage]) {}
+    nonisolated func readerSession(_ session: NFCNDEFReaderSession, didDetectNDEFs messages: [NFCNDEFMessage]) {
+        guard let message = messages.first else { return }
+        let text = Self.describe(message)
+        Task { @MainActor in
+            guard self.session === session, self.pendingWrite == nil, !self.busy else { return }
+            self.finish(session, text: text)
+        }
+    }
 
     nonisolated func readerSession(_ session: NFCNDEFReaderSession, didDetect tags: [NFCNDEFTag]) {
-        guard let tag = tags.first else { return }
-        session.connect(to: tag) { error in
-            if let error { session.invalidate(errorMessage: error.localizedDescription); return }
-            Task { @MainActor in
-                if let message = self.pendingWrite {
-                    tag.writeNDEF(message) { error in
-                        if let error { session.invalidate(errorMessage: error.localizedDescription) }
-                        else {
-                            session.alertMessage = "تمت الكتابة"
-                            session.invalidate()
-                            Task { @MainActor in self.status = "تمت الكتابة على البطاقة"; self.since = Date() }
+        Task { @MainActor in
+            guard self.session === session, self.phase == .scanning, !self.busy else { return }
+            guard tags.count == 1, let tag = tags.first else {
+                session.alertMessage = "قرّب بطاقة واحدة فقط"
+                session.restartPolling()
+                return
+            }
+            self.busy = true
+            session.connect(to: tag) { error in
+                Task { @MainActor in
+                    guard self.session === session, self.phase == .scanning else { return }
+                    if let error { self.fail(session, message: error.localizedDescription); return }
+                    if let message = self.pendingWrite {
+                        tag.queryNDEFStatus { state, capacity, error in
+                            Task { @MainActor in
+                                guard self.session === session, self.phase == .scanning else { return }
+                                if let error { self.fail(session, message: error.localizedDescription); return }
+                                guard state == .readWrite else {
+                                    self.fail(session, message: "البطاقة لا تدعم كتابة NDEF أو محمية من الكتابة")
+                                    return
+                                }
+                                guard message.length <= capacity else {
+                                    self.fail(session, message: "مساحة البطاقة غير كافية")
+                                    return
+                                }
+                                tag.writeNDEF(message) { error in
+                                    Task { @MainActor in
+                                        if let error { self.fail(session, message: error.localizedDescription) }
+                                        else { self.finish(session, written: true) }
+                                    }
+                                }
+                            }
                         }
-                    }
-                } else {
-                    tag.readNDEF { message, error in
-                        let text = message.map(Self.describe) ?? (error?.localizedDescription ?? "بطاقة فارغة")
-                        session.alertMessage = "تمت القراءة"
-                        session.invalidate()
-                        Task { @MainActor in self.lastRead = text; self.status = ""; self.since = Date() }
+                    } else {
+                        tag.readNDEF { message, error in
+                            Task { @MainActor in
+                                if let error { self.fail(session, message: error.localizedDescription) }
+                                else if let message { self.finish(session, text: Self.describe(message)) }
+                                else { self.fail(session, message: "لم يتم الحصول على بيانات NDEF") }
+                            }
+                        }
                     }
                 }
             }
@@ -537,7 +629,8 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     }
 
     nonisolated private static func describe(_ message: NFCNDEFMessage) -> String {
-        message.records.map { record in
+        if message.records.isEmpty { return "بطاقة NDEF فارغة" }
+        return message.records.map { record in
             if let url = record.wellKnownTypeURIPayload() { return url.absoluteString }
             let (text, _) = record.wellKnownTypeTextPayload()
             if let text { return text }
@@ -548,8 +641,8 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     func tick() {}
 
     var island: AlphaAttributes.ContentState {
-        ToolID.nfc.state(value: lastRead == "—" ? "جاهز" : "تمت القراءة",
-                         detail: lastRead, since: since)
+        // Never expose card data, credentials or a claim that a lock opened.
+        ToolID.nfc.state(value: phase.title, detail: "قراءة NFC داخل التطبيق", since: since)
     }
 }
 
