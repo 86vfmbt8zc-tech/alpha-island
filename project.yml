@@ -31,7 +31,9 @@ targets:
         NSSupportsLiveActivitiesFrequentUpdates: true
         UIBackgroundModes: [audio, location]
         NSMicrophoneUsageDescription: يستخدم الميكروفون لقياس الضجيج ولإبقاء الجزيرة تعمل في الخلفية.
-        NSMotionUsageDescription: يستخدم حساسات الحركة لحارس الهاتف وقياس ميل الهاتف أثناء القيادة.
+        NSMotionUsageDescription: يستخدم حساسات الحركة لقياس الميل والتسارع والاهتزاز والخطوات.
+        NSBluetoothAlwaysUsageDescription: لعرض أجهزة البلوتوث التي تبث إشارات قريبة عند تشغيل الرادار.
+        NSCameraUsageDescription: لقياس عمق الأجسام باستخدام الكاميرا وحساس العمق.
         NSLocationWhenInUseUsageDescription: لعرض الاتجاه والإحداثيات وسرعة القيادة والارتفاع من الموقع.
         NFCReaderUsageDescription: لقراءة بطاقات NFC والكتابة عليها.
         UILaunchScreen: {}

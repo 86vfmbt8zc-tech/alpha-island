@@ -242,3 +242,110 @@ struct DriveInstrument: View {
         }
     }
 }
+
+
+// Shared compact instruments: real values from the selected sensor, no simulated samples.
+struct SensorInstrument: View {
+    var state: AlphaAttributes.ContentState
+    var compact = false
+
+    private var tint: Color { Tint.color(state.tint) }
+    private var ready: Bool { state.value != "—" }
+    var body: some View {
+        HStack(spacing: compact ? 10 : 16) {
+            dial
+                .frame(width: compact ? 58 : 104, height: compact ? 58 : 104)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(state.value)
+                        .font(.system(size: compact ? 23 : 36, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText())
+                        .foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    Spacer(minLength: 0)
+                    Text(state.detail)
+                        .font(.system(size: compact ? 9 : 12, weight: .medium))
+                        .foregroundStyle(tint)
+                        .lineLimit(1).minimumScaleFactor(0.55)
+                }
+                HStack(spacing: 7) {
+                    Text(state.label1.isEmpty ? "بانتظار القياس" : state.label1)
+                    Spacer(minLength: 2)
+                    Text(state.label2)
+                }
+                .font(.system(size: compact ? 9 : 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                if state.kind == "thermal" {
+                    HStack(spacing: 3) {
+                        ForEach(0..<4) { i in
+                            Capsule()
+                                .fill(ready && i <= Int(state.number) ? tint : Color.white.opacity(0.10))
+                                .frame(height: compact ? 7 : 12)
+                        }
+                    }
+                } else if state.kind != "steps" {
+                    trace.frame(height: compact ? 17 : 32)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var dial: some View {
+        ZStack {
+            Circle().fill(RadialGradient(colors: [tint.opacity(0.22), Color.clear], center: .center, startRadius: 0, endRadius: compact ? 30 : 53))
+            Circle().strokeBorder(tint.opacity(0.25), lineWidth: 1)
+            Circle().strokeBorder(tint.opacity(0.12), lineWidth: 1).padding(compact ? 6 : 12)
+            if state.kind == "bluetooth" {
+                ForEach(0..<3) { i in
+                    Circle().strokeBorder(tint.opacity(0.15), lineWidth: 1)
+                        .padding(CGFloat(i+1) * (compact ? 5 : 9))
+                }
+            } else if state.kind == "force" || state.kind == "vibration" {
+                Circle().trim(from: 0, to: CGFloat(min(max(state.number / (state.kind == "force" ? 2 : 0.5), 0), 1)))
+                    .stroke(tint, style: StrokeStyle(lineWidth: compact ? 3 : 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(3)
+            }
+            Image(systemName: state.symbol)
+                .font(.system(size: compact ? 22 : 38, weight: .medium))
+                .foregroundStyle(tint)
+                .shadow(color: tint.opacity(0.42), radius: 5)
+        }
+    }
+
+    private var trace: some View {
+        Canvas { context, size in
+            let count = max(state.series.count, 1)
+            let dx = size.width / CGFloat(max(count - 1, 1))
+            var grid = Path()
+            for i in 0...12 {
+                let x = size.width * CGFloat(i) / 12
+                grid.move(to: CGPoint(x: x, y: 0))
+                grid.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            context.stroke(grid, with: .color(.white.opacity(0.09)), lineWidth: 0.6)
+            if state.kind == "bluetooth" || state.kind == "vibration" || state.kind == "force" {
+                let step = size.width / CGFloat(max(count, 12))
+                for (i, v) in state.series.enumerated() {
+                    let h = max(1, CGFloat(v) * size.height)
+                    let rect = CGRect(x: CGFloat(i) * step, y: size.height-h, width: max(1, step-2), height: h)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(tint))
+                }
+            } else {
+                var line = Path()
+                for (i, v) in state.series.enumerated() {
+                    let y = 2 + (1-CGFloat(v)) * max(0, size.height-4)
+                    let point = CGPoint(x: CGFloat(i)*dx, y: y)
+                    if i == 0 { line.move(to: point) } else { line.addLine(to: point) }
+                    context.fill(Path(ellipseIn: CGRect(x: point.x-1, y: point.y-1, width: 2, height: 2)), with: .color(tint))
+                }
+                context.stroke(line, with: .color(tint), lineWidth: 1.4)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+}

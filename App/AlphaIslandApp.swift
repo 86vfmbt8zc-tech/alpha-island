@@ -26,6 +26,14 @@ final class Hub: ObservableObject {
     let nfc = NFCTool()
     let zapier = ZapierTool()
     let drive = DriveTool()
+    let force = SensorTool(id: .force)
+    let thermal = SensorTool(id: .thermal)
+    let bluetooth = SensorTool(id: .bluetooth)
+    let barometer = SensorTool(id: .barometer)
+    let magnetic = SensorTool(id: .magnetic)
+    let lidar = SensorTool(id: .lidar)
+    let steps = SensorTool(id: .steps)
+    let vibration = SensorTool(id: .vibration)
 
     @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
         didSet {
@@ -35,6 +43,8 @@ final class Hub: ObservableObject {
             if islandTool == .noise, !noise.running { noise.start() }
             if islandTool == .drive, !drive.running { drive.start() }
             if oldValue == .drive, islandTool != .drive { drive.stop() }
+            if let old = oldValue, old != islandTool, let sensor = sensor(old) { sensor.stop() }
+            if let id = islandTool, let sensor = sensor(id), id != .lidar { sensor.start() }
             restartActivity()
         }
     }
@@ -46,6 +56,7 @@ final class Hub: ObservableObject {
 
     init() {
         if islandTool == .drive { drive.start() }
+        if let id = islandTool, id != .lidar { sensor(id)?.start() }
         restartActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -65,6 +76,28 @@ final class Hub: ObservableObject {
         case .nfc: return nfc
         case .zapier: return zapier
         case .drive: return drive
+        case .force: return force
+        case .thermal: return thermal
+        case .bluetooth: return bluetooth
+        case .barometer: return barometer
+        case .magnetic: return magnetic
+        case .lidar: return lidar
+        case .steps: return steps
+        case .vibration: return vibration
+        }
+    }
+
+    func sensor(_ id: ToolID) -> SensorTool? {
+        switch id {
+        case .force: return force
+        case .thermal: return thermal
+        case .bluetooth: return bluetooth
+        case .barometer: return barometer
+        case .magnetic: return magnetic
+        case .lidar: return lidar
+        case .steps: return steps
+        case .vibration: return vibration
+        default: return nil
         }
     }
 
@@ -74,6 +107,14 @@ final class Hub: ObservableObject {
         network.tick()
         noise.tick()
         drive.tick()
+        force.tick()
+        thermal.tick()
+        bluetooth.tick()
+        barometer.tick()
+        magnetic.tick()
+        lidar.tick()
+        steps.tick()
+        vibration.tick()
         pushIsland()
     }
 
@@ -119,6 +160,7 @@ final class Hub: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject private var hub: Hub
+    @Environment(\.scenePhase) private var scenePhase
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -180,6 +222,17 @@ struct HomeView: View {
                         tile(.nfc, hub.nfc) { NFCScreen(tool: hub.nfc) }
                         tile(.zapier, hub.zapier) { ZapierScreen(tool: hub.zapier) }
                     }
+                    Text("حساسات الهاتف").font(.title2.weight(.bold))
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        tile(.force, hub.force) { SensorScreen(tool: hub.force) }
+                        tile(.thermal, hub.thermal) { SensorScreen(tool: hub.thermal) }
+                        tile(.bluetooth, hub.bluetooth) { SensorScreen(tool: hub.bluetooth) }
+                        tile(.barometer, hub.barometer) { SensorScreen(tool: hub.barometer) }
+                        tile(.magnetic, hub.magnetic) { SensorScreen(tool: hub.magnetic) }
+                        tile(.lidar, hub.lidar) { SensorScreen(tool: hub.lidar) }
+                        tile(.steps, hub.steps) { SensorScreen(tool: hub.steps) }
+                        tile(.vibration, hub.vibration) { SensorScreen(tool: hub.vibration) }
+                    }
                     Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -192,6 +245,10 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { hub.lidar.stop(); hub.bluetooth.stop() }
+            if phase == .active, hub.islandTool == .bluetooth { hub.bluetooth.start() }
+        }
     }
 
     private func tile<T: ObservableObject & IslandTool, Destination: View>(_ id: ToolID, _ tool: T, @ViewBuilder destination: () -> Destination) -> some View {
@@ -552,8 +609,8 @@ struct DriveScreen: View {
                 } label: {
                     Label("معايرة الميل إلى الصفر", systemImage: "scope")
                 }
-                .disabled(!tool.running || tool.roll == nil)
-                ValueRow(title: "المعايرة", value: tool.calibrated ? "تمت" : "لم تتم")
+                .disabled(!tool.running || !tool.canCalibrate)
+                ValueRow(title: "المعايرة", value: tool.calibrated ? "تمت" : "ثبّت الهاتف وعايره")
                 ValueRow(title: "السرعة من الموقع", value: tool.speed.map { "\(Int($0.rounded())) كم/س" } ?? "—")
                 ValueRow(title: "الارتفاع", value: tool.island.label1)
                 ValueRow(title: "الميل الجانبي", value: tool.roll.map { "\(Int($0.rounded()))°" } ?? "—")

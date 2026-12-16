@@ -78,6 +78,7 @@ struct ExpandedCard: View {
         case "compass": CompassCard(s: state)
         case "nfc": NFCCard(s: state)
         case "drive": DriveCard(s: state)
+        case "force", "thermal", "bluetooth", "barometer", "magnetic", "lidar", "steps", "vibration": SensorCard(s: state)
         default: GenericCard(s: state)
         }
     }
@@ -86,7 +87,7 @@ struct ExpandedCard: View {
 // MARK: - Shared visual system
 
 private func hasCustomLayout(_ kind: String) -> Bool {
-    ["network", "charge", "noise", "guardian", "compass", "nfc", "drive"].contains(kind)
+    ["network", "charge", "noise", "guardian", "compass", "nfc", "drive", "force", "thermal", "bluetooth", "barometer", "magnetic", "lidar", "steps", "vibration"].contains(kind)
 }
 
 private func shortTitle(_ s: AlphaAttributes.ContentState) -> String {
@@ -94,6 +95,14 @@ private func shortTitle(_ s: AlphaAttributes.ContentState) -> String {
     case "guardian": return "الحارس"
     case "nfc": return "البطاقات"
     case "drive": return "القيادة"
+    case "bluetooth": return "الرادار"
+    case "barometer": return "الضغط"
+    case "magnetic": return "المغناطيس"
+    case "thermal": return "الحرارة"
+    case "force": return "التسارع"
+    case "steps": return "النشاط"
+    case "vibration": return "الاهتزاز"
+    case "lidar": return "العمق"
     default: return s.title
     }
 }
@@ -592,5 +601,20 @@ private struct GenericCard: View {
                 }
             }
         }
+    }
+}
+
+
+private struct SensorCard: View {
+    @Environment(\.isIslandExpanded) private var expanded
+    var s: AlphaAttributes.ContentState
+    var body: some View {
+        VStack(spacing: 4) {
+            if !expanded {
+                IslandHeader(title: s.title, symbol: s.symbol, detail: "", tint: Tint.color(s.tint))
+            }
+            SensorInstrument(state: s, compact: expanded)
+        }
+        .modifier(IslandPanel(tint: Tint.color(s.tint)))
     }
 }

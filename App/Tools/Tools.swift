@@ -5,9 +5,11 @@ import CoreNFC
 import Foundation
 import Network
 import UIKit
+import simd
 
 enum ToolID: String, CaseIterable, Identifiable {
     case charge, guardian, network, noise, compass, nfc, zapier, drive
+    case force, thermal, bluetooth, barometer, magnetic, lidar, steps, vibration
     var id: String { rawValue }
 
     var title: String {
@@ -20,6 +22,14 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .nfc: return "قارئ البطاقات"
         case .zapier: return "أزرار الأتمتة"
         case .drive: return "القيادة"
+        case .force: return "قوة التسارع"
+        case .thermal: return "حرارة النظام"
+        case .bluetooth: return "رادار البلوتوث"
+        case .barometer: return "الضغط الجوي"
+        case .magnetic: return "المجال المغناطيسي"
+        case .lidar: return "ماسح العمق"
+        case .steps: return "النشاط والخطوات"
+        case .vibration: return "الاهتزازات"
         }
     }
 
@@ -33,6 +43,14 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .nfc: return "wave.3.right"
         case .zapier: return "bolt.horizontal.fill"
         case .drive: return "car.fill"
+        case .force: return "speedometer"
+        case .thermal: return "thermometer.medium"
+        case .bluetooth: return "antenna.radiowaves.left.and.right"
+        case .barometer: return "barometer"
+        case .magnetic: return "location.north.circle"
+        case .lidar: return "viewfinder"
+        case .steps: return "figure.walk"
+        case .vibration: return "waveform.path"
         }
     }
 
@@ -46,6 +64,14 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .nfc: return "teal"
         case .zapier: return "orange"
         case .drive: return "orange"
+        case .force: return "orange"
+        case .thermal: return "red"
+        case .bluetooth: return "blue"
+        case .barometer: return "teal"
+        case .magnetic: return "purple"
+        case .lidar: return "teal"
+        case .steps: return "green"
+        case .vibration: return "pink"
         }
     }
 }
@@ -605,8 +631,10 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
     private let location = CLLocationManager()
     private let motion = CMMotionManager()
     private var lastFix: Date?
-    private var zeroRoll = 0.0
-    private var zeroPitch = 0.0
+    private var referenceDown: SIMD3<Double>?
+    private var referenceRight: SIMD3<Double>?
+    private var referenceForward: SIMD3<Double>?
+    @Published private(set) var canCalibrate = false
 
     override init() {
         super.init()
@@ -623,8 +651,12 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
         since = Date()
         status = "بانتظار الموقع"
         calibrated = false
-        zeroRoll = 0
-        zeroPitch = 0
+        referenceDown = nil
+        referenceRight = nil
+        referenceForward = nil
+        roll = nil
+        pitch = nil
+        canCalibrate = false
         if motion.isDeviceMotionAvailable {
             motion.deviceMotionUpdateInterval = 0.1
             motion.startDeviceMotionUpdates()
@@ -660,29 +692,52 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
         roll = nil
         pitch = nil
         lastFix = nil
+        calibrated = false
+        canCalibrate = false
+        referenceDown = nil
+        referenceRight = nil
+        referenceForward = nil
         status = "متوقف"
     }
 
     func calibrate() {
-        guard running, let attitude = motion.deviceMotion?.attitude else { return }
-        zeroRoll = attitude.roll
-        zeroPitch = attitude.pitch
+        guard running, let data = motion.deviceMotion else { return }
+        let g = SIMD3<Double>(data.gravity.x, data.gravity.y, data.gravity.z)
+        guard simd_length(g) > 0.8 else { return }
+        let down = simd_normalize(g)
+        let x = SIMD3<Double>(1, 0, 0)
+        let right = x - simd_dot(x, down) * down
+        guard simd_length(right) > 0.2 else { return }
+        let lateral = simd_normalize(right)
+        var forward = simd_normalize(simd_cross(down, lateral))
+        // In a portrait mount with the screen facing the driver, the back points forward.
+        if simd_dot(forward, SIMD3<Double>(0, 0, -1)) < 0 { forward = -forward }
+        referenceDown = down
+        referenceRight = lateral
+        referenceForward = forward
         calibrated = true
-        tick()
-    }
-
-    private func degrees(_ radians: Double) -> Double {
-        var angle = radians * 180 / .pi
-        while angle > 180 { angle -= 360 }
-        while angle < -180 { angle += 360 }
-        return angle
+        roll = 0
+        pitch = 0
     }
 
     func tick() {
         guard running else { return }
-        if let attitude = motion.deviceMotion?.attitude {
-            roll = degrees(attitude.roll - zeroRoll)
-            pitch = degrees(attitude.pitch - zeroPitch)
+        canCalibrate = motion.deviceMotion != nil
+        if let data = motion.deviceMotion, let down = referenceDown,
+           let right = referenceRight, let forward = referenceForward {
+            let g = SIMD3<Double>(data.gravity.x, data.gravity.y, data.gravity.z)
+            let z = simd_dot(g, down)
+            let x = simd_dot(g, right)
+            let y = simd_dot(g, forward)
+            let newRoll = atan2(x, z) * 180 / .pi
+            let newPitch = atan2(y, hypot(x, z)) * 180 / .pi
+            let r = (roll ?? newRoll) * 0.65 + newRoll * 0.35
+            let p = (pitch ?? newPitch) * 0.65 + newPitch * 0.35
+            roll = abs(r) < 0.3 ? 0 : r
+            pitch = abs(p) < 0.3 ? 0 : p
+        } else {
+            roll = nil
+            pitch = nil
         }
         if let lastFix, Date().timeIntervalSince(lastFix) > 12 {
             speed = nil
@@ -722,7 +777,7 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
 
     var island: AlphaAttributes.ContentState {
         let v = speed.map { "\(Int($0.rounded()))" } ?? "—"
-        var st = ToolID.drive.state(value: v, detail: status, since: since)
+        var st = ToolID.drive.state(value: v, detail: running && !calibrated ? "عاير الهاتف أولًا" : status, since: since)
         st.number = speed ?? 0
         st.number2 = roll ?? 0
         st.label1 = altitude.map { "\(Int($0.rounded())) م" } ?? "—"
