@@ -24,6 +24,10 @@ targets:
       - path: App/Resources/AlphaWebUI.html
         buildPhase: resources
     scheme: {}
+    entitlements:
+      path: App/AlphaIsland.entitlements
+      properties:
+        com.apple.developer.nfc.readersession.formats: [NDEF, TAG]
     info:
       path: App/Info.plist
       properties:
@@ -44,7 +48,8 @@ targets:
         NSCameraUsageDescription: لقياس العمق وتحليل المشهد وإظهار سهم الملاحة على الكاميرا.
         NSNearbyInteractionUsageDescription: لقياس المسافة والاتجاه إلى جهاز متوافق يوافق على تبادل رمز الجلسة.
         NSLocationWhenInUseUsageDescription: لعرض الاتجاه والسرعة والارتفاع والملاحة وتسجيل مسار الرحلة عند تشغيلها.
-        NFCReaderUsageDescription: لقراءة بطاقات NFC والكتابة عليها.
+        NFCReaderUsageDescription: لفحص بطاقات NFC وقراءة أو كتابة بيانات NDEF المسموح بها.
+        com.apple.developer.nfc.readersession.iso7816.select-identifiers: ["D2760000850101"]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:

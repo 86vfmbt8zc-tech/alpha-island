@@ -463,6 +463,7 @@ struct HomeView: View {
     @State private var query = ""
     @State private var onlyFavorites = false
     @State private var lastOpened: ToolID?
+    @State private var nfcRequest:UUID?
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
 
     var body: some View {
@@ -548,6 +549,7 @@ struct HomeView: View {
             guard url.scheme == "alphaisland",url.host == "tool",
                   let raw=url.pathComponents.last,let id=ToolID(rawValue:raw) else { return }
             lastOpened=id;route=[raw]
+            nfcRequest = id == .nfc && URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.contains(where:{ $0.name == "action" && $0.value == "scan" }) == true ? UUID() : nil
         }
         .preferredColorScheme(.dark)
         .onAppear { hub.handleScene(scenePhase) }
@@ -579,7 +581,7 @@ struct HomeView: View {
         case .guardian: GuardScreen(tool: hub.guardian)
         case .noise: NoiseScreen(tool: hub.noise)
         case .compass: CompassScreen(tool: hub.compass)
-        case .nfc: NFCScreen(tool: hub.nfc)
+        case .nfc: NFCScreen(tool:hub.nfc,scanRequest:$nfcRequest)
         case .zapier: ZapierScreen(tool: hub.zapier)
         case .force, .thermal, .bluetooth, .barometer, .magnetic, .lidar, .steps, .vibration:
             if let sensor = hub.sensor(id) { SensorScreen(tool: sensor) }
@@ -899,6 +901,9 @@ struct NoiseScreen: View {
 struct NFCScreen: View {
     @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: NFCTool
+    @Binding var scanRequest:UUID?
+    @Environment(\.scenePhase) private var phase
+    @State private var confirmWrite=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     private var tint: Color { tool.phase.success ? .green : tool.phase == .failed ? .red : .teal }
@@ -920,27 +925,46 @@ struct NFCScreen: View {
                         hub.activateIsland(.nfc)
                         tool.read()
                     } label: {
-                        Label("قراءة بطاقة",systemImage:"wave.3.right")
+                        Label("فحص البطاقة",systemImage:"wave.3.right")
                             .frame(maxWidth:.infinity)
                     }.buttonStyle(.borderedProminent).tint(.teal)
                         .disabled(tool.scanning || !tool.available)
+                    Button("قراءة NDEF فقط") { hub.activateIsland(.nfc);tool.readNDEF() }
+                        .font(.subheadline).disabled(tool.scanning || !tool.available)
                 }.frame(maxWidth:.infinity).padding(.vertical,14)
             } footer: {
-                Text("لقراءة بطاقات NDEF المتوافقة. قراءة بطاقة لا تعني فتح قفل أو نسخ مفتاح سيارة.")
+                Text("يفحص نوع البطاقة وحالة NDEF. بطاقات الدخول والدفع والمفاتيح المحمية قد لا تعرض محتوى قابلًا للتعديل.")
+            }
+            Section("معلومات البطاقة") {
+                ValueRow(title:"النوع",value:tool.cardType)
+                ValueRow(title:"NDEF",value:tool.ndefState)
+                ValueRow(title:"السعة",value:tool.capacity.map { "\($0) بايت" } ?? "—")
             }
             Section("آخر قراءة") {
                 Text(tool.lastRead).textSelection(.enabled)
+                if let original=tool.editableText {
+                    Button { text=original } label: { Label("تحميل النص أو الرابط للتعديل",systemImage:"square.and.pencil") }
+                }
             }
             Section("الكتابة") {
                 TextField("نص أو رابط للكتابة",text:$text)
                     .autocorrectionDisabled()
                 Button {
-                    hub.activateIsland(.nfc)
-                    tool.write(text)
+                    confirmWrite=true
                 } label: { Label("كتابة على بطاقة",systemImage:"square.and.pencil") }
                     .disabled(tool.scanning || !tool.available || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
             Section { IslandToggle(id:.nfc) }
+        }
+        .confirmationDialog("استبدال محتوى NDEF؟",isPresented:$confirmWrite,titleVisibility:.visible) {
+            Button("كتابة النص الجديد",role:.destructive) { hub.activateIsland(.nfc);tool.write(text) }
+            Button("إلغاء",role:.cancel) {}
+        } message: { Text("ستستبدل رسالة NDEF على بطاقة متوافقة تملكها ويُسمح بالكتابة عليها. لا تغيّر معرّف البطاقة أو مفاتيح الدخول.") }
+        .task(id:phase == .active ? scanRequest : nil) {
+            guard phase == .active,scanRequest != nil else { return }
+            try? await Task.sleep(for:.milliseconds(350))
+            guard !Task.isCancelled,phase == .active,scanRequest != nil else { return }
+            scanRequest=nil;hub.activateIsland(.nfc);tool.read()
         }
         .sensoryFeedback(.success,trigger:tool.successID)
         .alphaConfirmationCard(trigger:tool.successID,enabled:tool.phase.success,title:tool.phase.title,subtitle:"بطاقة NFC",symbol:"wave.3.right",tint:.teal)

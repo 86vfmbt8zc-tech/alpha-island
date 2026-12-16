@@ -115,7 +115,9 @@ private struct IslandBody: View {
     var mode:IslandMode
     var body:some View {
         Group {
-            if state.kind == "zapier" {
+            if state.kind == "nfc" {
+                IslandNFCControls()
+            } else if state.kind == "zapier" {
                 IslandActions(state:state)
             } else if NativePrimary.kinds.contains(state.kind) && NativePrimary.value(state) != "—" && (mode == .live || mode == .snapshot) {
                 NativeIslandPrimary(state:state,mode:mode)
@@ -180,6 +182,26 @@ private struct IslandStatusBody: View {
             }
         }
         .accessibilityElement(children:.combine)
+    }
+}
+
+private struct IslandNFCControls: View {
+    var body:some View {
+        VStack(spacing:6) {
+            HStack(spacing:8) {
+                Link(destination:URL(string:"alphaisland://tool/nfc?action=scan")!) {
+                    Label("فحص",systemImage:"wave.3.right").font(.caption.weight(.semibold))
+                        .frame(maxWidth:.infinity,minHeight:36)
+                        .foregroundStyle(.teal).background(.teal.opacity(0.17),in:Capsule())
+                }
+                Link(destination:URL(string:"alphaisland://tool/nfc?action=edit")!) {
+                    Label("تعديل",systemImage:"square.and.pencil").font(.caption.weight(.semibold))
+                        .frame(maxWidth:.infinity,minHeight:36)
+                        .foregroundStyle(.white).background(.white.opacity(0.13),in:Capsule())
+                }
+            }
+            Text("يفتح التطبيق لبدء جلسة NFC").font(.system(size:9)).foregroundStyle(.secondary)
+        }.padding(.vertical,3)
     }
 }
 

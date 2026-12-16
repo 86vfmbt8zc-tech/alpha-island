@@ -460,13 +460,14 @@ final class NoiseTool: ObservableObject, IslandTool {
 // MARK: - NFC (Core NFC, NDEF read/write)
 
 @MainActor
-final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessionDelegate {
+final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessionDelegate, NFCTagReaderSessionDelegate {
     enum Phase: Equatable {
-        case ready, scanning, read, written, cancelled, failed
+        case ready, scanning, detected, read, written, cancelled, failed
         var symbol: String {
             switch self {
             case .ready: return "wave.3.right"
             case .scanning: return "wave.3.right.circle"
+            case .detected: return "wave.3.right.circle.fill"
             case .read, .written: return "checkmark.circle.fill"
             case .cancelled: return "xmark.circle"
             case .failed: return "exclamationmark.circle.fill"
@@ -476,6 +477,7 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
             switch self {
             case .ready: return "جاهز للقراءة"
             case .scanning: return "قرّب البطاقة"
+            case .detected: return "تم اكتشاف البطاقة"
             case .read: return "تمت القراءة"
             case .written: return "تمت الكتابة"
             case .cancelled: return "أُلغي الفحص"
@@ -490,21 +492,29 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
     @Published private(set) var since = Date()
     @Published private(set) var successID = UUID()
 
+    @Published private(set) var cardType = "—"
+    @Published private(set) var ndefState = "—"
+    @Published private(set) var capacity: Int?
+    @Published private(set) var editableText: String?
+    private var tagSession: NFCTagReaderSession?
     private var session: NFCNDEFReaderSession?
     private var pendingWrite: NFCNDEFMessage?
     private var busy = false
-    var scanning: Bool { phase == .scanning || session != nil }
+    var scanning: Bool { phase == .scanning || session != nil || tagSession != nil }
     var available: Bool { NFCNDEFReaderSession.readingAvailable }
 
-    func read() {
-        guard session == nil else { return }
+    func read() { inspect() }
+
+    func readNDEF() {
+        guard !scanning else { return }
+        clearInspection()
         guard available else { failLocally("NFC غير متاح على هذا الجهاز"); return }
         pendingWrite = nil
         begin(message: "قرّب بطاقة NFC من أعلى iPhone")
     }
 
     func write(_ text: String) {
-        guard session == nil else { return }
+        guard !scanning else { return }
         guard available else { failLocally("NFC غير متاح على هذا الجهاز"); return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { failLocally("اكتب نصًا أو رابطًا أولًا"); return }
@@ -576,6 +586,8 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
         let text = Self.describe(message)
         Task { @MainActor in
             guard self.session === session, self.pendingWrite == nil, !self.busy else { return }
+            self.ndefState = "NDEF متاح"
+            self.editableText = Self.singleText(message)
             self.finish(session, text: text)
         }
     }
@@ -618,7 +630,11 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
                         tag.readNDEF { message, error in
                             Task { @MainActor in
                                 if let error { self.fail(session, message: error.localizedDescription) }
-                                else if let message { self.finish(session, text: Self.describe(message)) }
+                                else if let message {
+                                    self.ndefState = "NDEF متاح"
+                                    self.editableText = Self.singleText(message)
+                                    self.finish(session, text: Self.describe(message))
+                                }
                                 else { self.fail(session, message: "لم يتم الحصول على بيانات NDEF") }
                             }
                         }
@@ -626,6 +642,123 @@ final class NFCTool: NSObject, ObservableObject, IslandTool, NFCNDEFReaderSessio
                 }
             }
         }
+    }
+
+    private func clearInspection() {
+        cardType = "—"; ndefState = "—"; capacity=nil; editableText=nil; lastRead="—"
+    }
+
+    private func inspect() {
+        guard !scanning else { return }
+        guard NFCTagReaderSession.readingAvailable else { failLocally("فحص NFC غير متاح على هذا الجهاز"); return }
+        clearInspection()
+        pendingWrite=nil;busy=false;status="";since=Date();phase = .scanning
+        let candidate: NFCTagReaderSession? = NFCTagReaderSession(pollingOption:[.iso14443,.iso15693],delegate:self,queue:nil)
+        guard let reader=candidate else {
+            failLocally("تعذّر بدء جلسة TAG. تحقق من صلاحيات NFC في شهادة التوقيع أو جرّب قراءة NDEF.")
+            return
+        }
+        tagSession=reader
+        reader.alertMessage="قرّب بطاقة NFC واحدة من أعلى iPhone"
+        reader.begin()
+    }
+
+    nonisolated func tagReaderSessionDidBecomeActive(_ session:NFCTagReaderSession) {}
+
+    nonisolated func tagReaderSession(_ session:NFCTagReaderSession,didInvalidateWithError error:Error) {
+        let cancelled=(error as? NFCReaderError)?.code == .readerSessionInvalidationErrorUserCanceled
+        let detail=error.localizedDescription
+        Task { @MainActor in
+            guard self.tagSession === session else { return }
+            if self.phase == .scanning {
+                self.phase=cancelled ? .cancelled : .failed
+                self.status=cancelled ? "أُلغي الفحص" : detail + " — تحقق من دعم البطاقة وصلاحية TAG في التوقيع."
+                self.since=Date()
+            }
+            self.tagSession=nil;self.busy=false
+        }
+    }
+
+    nonisolated func tagReaderSession(_ session:NFCTagReaderSession,didDetect tags:[NFCTag]) {
+        Task { @MainActor in
+            guard self.tagSession === session,self.phase == .scanning,!self.busy else { return }
+            guard tags.count == 1,let tag=tags.first else {
+                session.alertMessage="أبعد البطاقات الأخرى ثم قرّب بطاقة واحدة"
+                session.restartPolling()
+                return
+            }
+            self.busy=true
+            let ndef: NFCNDEFTag
+            switch tag {
+            case .miFare(let card): self.cardType="MIFARE / ISO 14443";ndef=card
+            case .iso15693(let card): self.cardType="ISO 15693";ndef=card
+            case .iso7816(let card): self.cardType="ISO 7816 / NFC Type 4";ndef=card
+            case .feliCa(let card): self.cardType="FeliCa";ndef=card
+            @unknown default:
+                self.cardType="نوع غير معروف"
+                self.completeInspection(session,detail:"اكتُشفت بطاقة غير مدعومة",read:false)
+                return
+            }
+            session.connect(to:tag) { error in
+                Task { @MainActor in
+                    guard self.tagSession === session,self.phase == .scanning else { return }
+                    if let error {
+                        self.completeInspection(session,detail:"اكتُشفت البطاقة، لكن الاتصال تعذّر: \(error.localizedDescription)",read:false)
+                        return
+                    }
+                    ndef.queryNDEFStatus { state,size,error in
+                        Task { @MainActor in
+                            guard self.tagSession === session,self.phase == .scanning else { return }
+                            if error != nil {
+                                self.ndefState="تعذّر تحديد NDEF"
+                                self.completeInspection(session,detail:"تم اكتشاف نوع البطاقة، لكن محتواها غير متاح عبر NDEF.",read:false)
+                                return
+                            }
+                            switch state {
+                            case .notSupported:
+                                self.ndefState="غير مدعوم"
+                                self.completeInspection(session,detail:"البطاقة موجودة لكنها لا تعرض بيانات NDEF. لا يمكن تعديلها بهذه الأداة.",read:false)
+                                return
+                            case .readOnly: self.ndefState="قراءة فقط"
+                            case .readWrite: self.ndefState="قراءة وكتابة"
+                            @unknown default:
+                                self.ndefState="غير معروف"
+                                self.completeInspection(session,detail:"حالة NDEF غير معروفة.",read:false)
+                                return
+                            }
+                            self.capacity=size
+                            ndef.readNDEF { message,error in
+                                Task { @MainActor in
+                                    guard self.tagSession === session,self.phase == .scanning else { return }
+                                    if let message,error == nil {
+                                        self.lastRead=Self.describe(message)
+                                        self.editableText=Self.singleText(message)
+                                        self.completeInspection(session,detail:"تمت قراءة بيانات NDEF",read:true)
+                                    } else {
+                                        self.completeInspection(session,detail:"تم اكتشاف البطاقة وحالة NDEF، لكن لم تُقرأ رسالة.",read:false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func completeInspection(_ reader:NFCTagReaderSession,detail:String,read:Bool) {
+        guard tagSession === reader,phase == .scanning else { return }
+        phase=read ? .read : .detected
+        status=detail;since=Date()
+        if read { successID=UUID() }
+        reader.alertMessage=phase.title
+        reader.invalidate()
+    }
+
+    nonisolated private static func singleText(_ message:NFCNDEFMessage)->String? {
+        guard message.records.count == 1,let record=message.records.first else { return nil }
+        if let url=record.wellKnownTypeURIPayload() { return url.absoluteString }
+        return record.wellKnownTypeTextPayload().0
     }
 
     nonisolated private static func describe(_ message: NFCNDEFMessage) -> String {
