@@ -88,7 +88,7 @@ struct AlphaLiveActivity: Widget {
                     .font(.system(size:13,weight:.semibold))
                     .foregroundStyle(tint)
             }
-            .keylineTint(tint)
+            .keylineTint(.black)
             .widgetURL(URL(string:"alphaisland://tool/\(state.kind)"))
         }
     }

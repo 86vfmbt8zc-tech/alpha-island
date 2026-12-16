@@ -96,13 +96,13 @@ struct IslandCompactReadout: View {
                 Image(systemName:"clock").font(.system(size:9,weight:.medium))
             }
             Text(value)
-                .font(.system(size:12,weight:.semibold,design:.rounded).monospacedDigit())
+                .font(.system(size:12,weight:.semibold).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:value)
         }
         .foregroundStyle(IslandDisplay.color(state,mode))
-        .frame(maxWidth:79)
+        .frame(maxWidth:70)
         .accessibilityLabel(mode.title+"، "+value)
     }
 }

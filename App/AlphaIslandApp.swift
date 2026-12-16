@@ -569,19 +569,14 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
         VStack(alignment:.leading,spacing:9) {
             HStack(spacing:5) {
                 Image(systemName:state.symbol)
-                    .font(.system(size:13,weight:.semibold))
+                    .font(.system(size:24,weight:.medium))
+                    .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(tint)
+                    .frame(width:30,height:32)
                 Text(id.title).font(.system(size:12,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength:0)
                 if favorite { Image(systemName:"star.fill").font(.system(size:9)).foregroundStyle(holdingsGold) }
                 if selected { Circle().fill(tint).frame(width:6,height:6).shadow(color:tint.opacity(0.7),radius:4) }
-            }
-            if NativePrimary.kinds.contains(state.kind) {
-                NativeInstrumentGraphic(state:state,valid:valid,compact:true,animate:selected)
-                    .frame(width:72,height:72).frame(maxWidth:.infinity)
-            } else {
-                Image(systemName:state.symbol).font(.system(size:37,weight:.medium))
-                    .foregroundStyle(tint).frame(maxWidth:.infinity).frame(height:72)
             }
             HStack(alignment:.firstTextBaseline,spacing:4) {
                 Text(valid ? (NativePrimary.kinds.contains(state.kind) ? NativePrimary.value(state) : state.value) : "—")
@@ -590,21 +585,21 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                     .contentTransition(.numericText())
                     .animation(reduceMotion || !selected ? nil : .easeOut(duration:0.3),value:state.value)
                 Spacer(minLength:0)
-                Image(systemName:"arrow.up.left").font(.system(size:10,weight:.semibold)).foregroundStyle(.white.opacity(0.35))
+                Image(systemName:"chevron.left").font(.system(size:10,weight:.semibold)).foregroundStyle(.tertiary)
             }
             Text(!valid ? "افتح للقياس" : (NativePrimary.kinds.contains(state.kind) ? NativePrimary.unit(state) : state.detail))
                 .font(.system(size:10,weight:.medium))
-                .foregroundStyle(.white.opacity(0.52))
+                .foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
         .padding(11)
-        .frame(maxWidth:.infinity,minHeight:152,alignment:.leading)
+        .frame(maxWidth:.infinity,minHeight:102,alignment:.leading)
         .background {
             RoundedRectangle(cornerRadius:20)
                 .fill(Color(uiColor:.secondarySystemGroupedBackground))
         }
         .overlay {
-            RoundedRectangle(cornerRadius:20).strokeBorder(selected ? NativePrimary.color(state).opacity(0.65) : .white.opacity(0.055),lineWidth:1)
+            RoundedRectangle(cornerRadius:20).strokeBorder(selected ? NativePrimary.color(state).opacity(0.50) : .clear,lineWidth:1)
         }
         .accessibilityElement(children:.combine)
     }

@@ -59,196 +59,94 @@ enum NativePrimary {
     }
 }
 
-struct NativeInstrumentGraphic:View {
-    let state:AlphaAttributes.ContentState
-    let valid:Bool
-    var compact=false
-    var animate=true
+// Apple system symbols and SwiftUI's own gauge styles; no imported Apple app screenshots.
+struct NativeInstrumentGraphic: View {
+    let state: AlphaAttributes.ContentState
+    let valid: Bool
+    var compact = false
+    var animate = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var color:Color { NativePrimary.color(state) }
-    private var fraction:Double? {
+    private var color: Color { NativePrimary.color(state) }
+    private var fraction: Double? {
         guard valid else { return nil }
         switch state.kind {
-        case "charge":return state.number/100
-        case "steps":return state.progress
-        case "noise":return state.number/120
-        default:return nil
+        case "charge": return state.number / 100
+        case "steps": return state.progress
+        case "noise": return state.number / 120
+        default: return nil
         }
     }
-    var body:some View {
+    private var batterySymbol: String {
+        guard valid else { return "battery.0percent" }
+        if state.number2 > 0 { return "battery.100percent.bolt" }
+        switch state.number {
+        case 0..<12.5: return "battery.0percent"
+        case 12.5..<37.5: return "battery.25percent"
+        case 37.5..<62.5: return "battery.50percent"
+        case 62.5..<87.5: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+    var body: some View {
         Group {
             switch state.kind {
-            case "drive":drive
-            case "bluetooth":radar
-            case "network","magnetic":trace
-            case "charge":battery
-            case "steps","noise":ring
-            case "trip":trip
-            default:ring
+            case "drive":
+                let pitch = valid ? NativePrimary.pitch(state) : nil
+                VStack(spacing: compact ? 3 : 9) {
+                    Image(systemName: "car.side.fill")
+                        .font(.system(size: compact ? 30 : 83, weight: .regular))
+                        .rotationEffect(.degrees(pitch ?? 0))
+                        .foregroundStyle(pitch != nil ? Color.primary : Color.secondary)
+                    if let pitch {
+                        Text(String(format: "%.0f°", pitch))
+                            .font(compact ? .caption2.weight(.medium) : .title2.weight(.medium))
+                            .foregroundStyle(color)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                }
+            case "charge":
+                Image(systemName: batterySymbol)
+                    .font(.system(size: compact ? 40 : 102, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(valid ? color : .secondary)
+            case "steps", "noise":
+                if let fraction, fraction.isFinite {
+                    Gauge(value: min(max(fraction, 0), 1)) {
+                        Image(systemName: state.kind == "noise" ? "ear" : "figure.walk")
+                    } currentValueLabel: {
+                        Image(systemName: state.kind == "noise" ? "ear" : "figure.walk")
+                            .font(.system(size: compact ? 18 : 24, weight: .medium))
+                    }
+                    .gaugeStyle(.accessoryCircularCapacity)
+                    .tint(color)
+                    .scaleEffect(compact ? 1 : 2.25)
+                } else {
+                    systemSymbol(state.kind == "noise" ? "ear" : "figure.walk")
+                }
+            case "bluetooth":
+                // Symbol indicates scanning, never a measured direction or distance.
+                systemSymbol("antenna.radiowaves.left.and.right")
+            case "network":
+                systemSymbol("arrow.up.arrow.down")
+            case "magnetic":
+                systemSymbol("waveform.path")
+            case "trip":
+                systemSymbol("location.fill")
+            default:
+                systemSymbol(state.symbol)
             }
         }
-        .aspectRatio(1,contentMode:.fit)
-        .animation(reduceMotion || !animate ? nil : .spring(response:0.35,dampingFraction:0.82),value:state.number)
-        .animation(reduceMotion || !animate ? nil : .spring(response:0.35,dampingFraction:0.82),value:state.label2)
-        .animation(reduceMotion || !animate ? nil : .easeInOut(duration:0.28),value:state.progress)
-        .animation(reduceMotion || !animate ? nil : .easeInOut(duration:0.28),value:state.series)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion || !animate ? nil : .easeInOut(duration: 0.25), value: state.label2)
+        .animation(reduceMotion || !animate ? nil : .easeInOut(duration: 0.25), value: state.progress)
         .accessibilityHidden(true)
     }
-    private var drive:some View {
-        let pitch=NativePrimary.pitch(state)
-        let angle=valid ? pitch ?? 0 : 0
-        return ZStack {
-            NativeTicks(tint:color,fraction:nil,angle:angle,showValue:valid && pitch != nil)
-            Image(systemName:"car.side.fill")
-                .resizable().scaledToFit().frame(maxWidth:compact ? 36 : 105,maxHeight:compact ? 22 : 61)
-                .foregroundStyle(valid && pitch != nil ? Color.white : Color.white.opacity(0.35))
-                .rotationEffect(.degrees(angle))
-                .shadow(color:valid && pitch != nil ? color.opacity(0.28) : .clear,radius:compact ? 3 : 12)
-        }
-    }
-    private var radar:some View {
-        // RSSI magnitude only. A Bluetooth scan cannot determine a bearing.
-        ZStack {
-            Circle().strokeBorder(.white.opacity(0.10),lineWidth:compact ? 3 : 8)
-            Circle().strokeBorder(color.opacity(0.11),lineWidth:1).padding(compact ? 9 : 26)
-            Circle().strokeBorder(color.opacity(0.10),lineWidth:1).padding(compact ? 16 : 51)
-            if valid && !state.series.isEmpty {
-                NativeBars(values:Array(state.series.prefix(8)),tint:color)
-                    .padding(.horizontal,compact ? 10 : 34)
-                    .padding(.vertical,compact ? 15 : 49)
-            } else {
-                Image(systemName:"antenna.radiowaves.left.and.right")
-                    .font(.system(size:compact ? 21 : 47,weight:.medium))
-                    .foregroundStyle(color.opacity(valid ? 0.8 : 0.40))
-            }
-        }
-    }
-    private var ring:some View {
-        ZStack {
-            Circle().strokeBorder(color.opacity(0.13),lineWidth:compact ? 5 : 13)
-            if let fraction,fraction.isFinite {
-                Circle().trim(from:0,to:CGFloat(min(max(fraction,0),1)))
-                    .stroke(AngularGradient(colors:[color.opacity(0.65),color,color],center:.center,startAngle:.degrees(0),endAngle:.degrees(360)),style:StrokeStyle(lineWidth:compact ? 5 : 13,lineCap:.round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(compact ? 2.5 : 6.5)
-                    .shadow(color:color.opacity(0.35),radius:compact ? 3 : 10)
-            }
-            Image(systemName:state.kind == "noise" ? "waveform" : state.symbol)
-                .font(.system(size:compact ? 22 : 55,weight:.medium))
-                .foregroundStyle(color.opacity(valid ? 1 : 0.38))
-        }
-    }
-    private var battery:some View {
-        GeometryReader { g in
-            let width=g.size.width*0.84
-            let height=g.size.height*0.47
-            let fraction=valid ? CGFloat(min(max(state.number/100,0),1)) : 0
-            ZStack {
-                HStack(spacing:3) {
-                    ZStack(alignment:.leading) {
-                        RoundedRectangle(cornerRadius:compact ? 6 : 14).strokeBorder(color.opacity(0.45),lineWidth:compact ? 1.5 : 3)
-                        RoundedRectangle(cornerRadius:compact ? 3 : 8)
-                            .fill(LinearGradient(colors:[color.opacity(0.55),color],startPoint:.bottomLeading,endPoint:.topTrailing))
-                            .frame(width:max(0,(width-8)*fraction))
-                            .padding(4)
-                    }.frame(width:width,height:height)
-                    Capsule().fill(color.opacity(0.45)).frame(width:compact ? 3 : 6,height:height*0.38)
-                }
-                if valid && state.number2>0 {
-                    Image(systemName:"bolt.fill").font(.system(size:compact ? 18 : 48,weight:.bold))
-                        .foregroundStyle(.white).shadow(color:.black.opacity(0.3),radius:2)
-                }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-        }.environment(\.layoutDirection,.leftToRight)
-    }
-    private var trace:some View {
-        ZStack {
-            RoundedRectangle(cornerRadius:compact ? 13 : 30).fill(color.opacity(0.065))
-            if valid && !state.series.isEmpty {
-                NativeTrace(values:state.series,tint:color)
-                    .padding(compact ? 8 : 23)
-            } else {
-                Image(systemName:state.symbol).font(.system(size:compact ? 24 : 56,weight:.medium))
-                    .foregroundStyle(color.opacity(valid ? 1 : 0.4))
-            }
-        }
-    }
-    private var trip:some View {
-        ZStack {
-            RoundedRectangle(cornerRadius:compact ? 13 : 30).fill(color.opacity(0.08))
-            if valid && state.series.count>1 {
-                NativeTrace(values:state.series,tint:color).padding(compact ? 8 : 25)
-            } else {
-                Image(systemName:"map.fill").font(.system(size:compact ? 25 : 55,weight:.medium))
-                    .foregroundStyle(color.opacity(valid ? 1 : 0.4))
-            }
-        }
-    }
-}
-
-private struct NativeTicks:View {
-    let tint:Color
-    let fraction:Double?
-    let angle:Double
-    let showValue:Bool
-    var body:some View {
-        Canvas { context,size in
-            let center=CGPoint(x:size.width/2,y:size.height/2)
-            let r=min(size.width,size.height)*0.43
-            let step=Double.pi/15
-            for i in 0..<30 {
-                let a=Double(i)*step-Double.pi/2
-                let degrees=Double(i)*12-90
-                let rad=Double.pi/180
-                let active=showValue && sin((degrees-angle)*rad)>=0
-                let major=i%5==0
-                let len=r*(major ? 0.21 : 0.14)
-                let dx=CGFloat(cos(a)),dy=CGFloat(sin(a))
-                var p=Path()
-                p.move(to:CGPoint(x:center.x+dx*(r-len),y:center.y+dy*(r-len)))
-                p.addLine(to:CGPoint(x:center.x+dx*r,y:center.y+dy*r))
-                context.stroke(p,with:.color(active ? tint : Color.white.opacity(0.17)),style:StrokeStyle(lineWidth:max(1.3,r*0.055),lineCap:.round))
-            }
-        }
-    }
-}
-
-private struct NativeBars:View {
-    let values:[Double]
-    let tint:Color
-    var body:some View {
-        GeometryReader { g in
-            HStack(alignment:.bottom,spacing:3) {
-                ForEach(Array(values.enumerated()),id:\.offset) { _,v in
-                    let h=g.size.height*CGFloat(v.isFinite ? min(max(v,0.06),1) : 0.06)
-                    Capsule().fill(LinearGradient(colors:[tint.opacity(0.5),tint],startPoint:.bottom,endPoint:.top))
-                        .frame(height:max(2,h)).frame(maxWidth:.infinity)
-                }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
-        }.environment(\.layoutDirection,.leftToRight)
-    }
-}
-
-private struct NativeTrace:View {
-    let values:[Double]
-    let tint:Color
-    var body:some View {
-        Canvas { context,size in
-            guard values.count>1 else { return }
-            let step=size.width/CGFloat(values.count-1)
-            var p=Path()
-            for (i,v) in values.enumerated() {
-                let safe=v.isFinite ? min(max(v,0),1) : 0
-                let y=2+(size.height-4)*(1-CGFloat(safe))
-                let pt=CGPoint(x:CGFloat(i)*step,y:y)
-                if i==0 { p.move(to:pt) } else { p.addLine(to:pt) }
-            }
-            var fill=p
-            fill.addLine(to:CGPoint(x:size.width,y:size.height))
-            fill.addLine(to:CGPoint(x:0,y:size.height));fill.closeSubpath()
-            context.fill(fill,with:.linearGradient(Gradient(colors:[tint.opacity(0.3),.clear]),startPoint:CGPoint(x:0,y:0),endPoint:CGPoint(x:0,y:size.height)))
-            context.stroke(p,with:.color(tint),style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
-        }
+    private func systemSymbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: compact ? 31 : 78, weight: .regular))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(valid ? color : .secondary)
     }
 }
 
@@ -259,9 +157,6 @@ struct NativeHero:View {
         VStack(spacing:11) {
             NativeInstrumentGraphic(state:state,valid:valid)
                 .frame(width:172,height:172).padding(.top,7)
-            if state.kind == "trip",valid,state.series.count > 1 {
-                Text("تغيّر السرعة").font(.caption2).foregroundStyle(.secondary)
-            }
             Text(valid ? NativePrimary.value(state) : "—")
                 .font(.system(size:48,weight:.semibold,design:.rounded).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.45)
@@ -284,32 +179,48 @@ struct NativeHero:View {
     }
 }
 
-struct NativeIslandPrimary:View {
-    let state:AlphaAttributes.ContentState
-    let mode:IslandMode
-    var body:some View {
-        let color=NativePrimary.color(state)
-        HStack(spacing:10) {
-            NativeInstrumentGraphic(state:state,valid:true,compact:true,animate:mode == .live)
-                .frame(width:66,height:66)
-                .opacity(mode == .snapshot ? 0.62 : 1)
-            VStack(alignment:.leading,spacing:4) {
-                Text(NativePrimary.value(state))
-                    .font(.system(size:28,weight:.semibold,design:.rounded).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.45)
-                    .contentTransition(.numericText())
-                Text(NativePrimary.unit(state)).font(.system(size:10,weight:.medium))
-                    .foregroundStyle(.white.opacity(0.64)).lineLimit(1)
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            VStack(alignment:.trailing,spacing:6) {
-                ForEach(Array(NativePrimary.secondary(state).prefix(2).enumerated()),id:\.offset) { _,item in
-                    VStack(alignment:.trailing,spacing:1) {
-                        Text(item.1.isEmpty ? "—" : item.1).font(.system(size:12,weight:.semibold,design:.rounded).monospacedDigit())
-                            .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(mode == .snapshot ? .white.opacity(0.65) : color)
-                        Text(item.0).font(.system(size:9,weight:.medium)).foregroundStyle(.white.opacity(0.5))
+struct NativeIslandPrimary: View {
+    let state: AlphaAttributes.ContentState
+    let mode: IslandMode
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        let details = NativePrimary.secondary(state).filter { !$0.1.isEmpty && $0.1 != "—" }
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(NativePrimary.value(state))
+                        .font(.system(size: 30, weight: .semibold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.55)
+                        .contentTransition(.numericText())
+                    if state.kind != "charge" && state.kind != "trip" {
+                        Text(NativePrimary.unit(state))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.65)
                     }
                 }
-            }.frame(maxWidth:.infinity,alignment:.trailing)
-        }.frame(maxWidth:.infinity).padding(.vertical,2)
+                if !details.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(details.prefix(2).enumerated()), id: \.offset) { _, item in
+                                Text(item.0 + " " + item.1)
+                                    .font(.caption2.weight(.medium)).lineLimit(1).fixedSize()
+                            }
+                        }
+                        Text(details[0].0 + " " + details[0].1)
+                            .font(.caption2.weight(.medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(NativePrimary.unit(state)).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            NativeInstrumentGraphic(state: state, valid: true, compact: true, animate: mode == .live)
+                .frame(width: 58, height: 58)
+                .opacity(mode == .snapshot ? 0.55 : 1)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, minHeight: 62)
+        .animation(reduceMotion || mode != .live ? nil : .easeInOut(duration: 0.25), value: NativePrimary.value(state))
     }
 }

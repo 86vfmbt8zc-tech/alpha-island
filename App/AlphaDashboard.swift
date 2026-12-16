@@ -116,7 +116,7 @@ struct AlphaFocusCard<Selection:View>: View {
                         }
                         .padding(.horizontal,10).frame(width:132,height:35)
                         .background(.black,in:Capsule())
-                        .overlay { Capsule().strokeBorder(IslandDisplay.color(state,mode).opacity(0.35),lineWidth:1) }
+
                         VStack(alignment:.leading,spacing:3) {
                             Text(id.title).font(.caption.weight(.medium)).foregroundStyle(Tint.color(state.tint))
                             Text(mode.title).font(.system(size:18,weight:.semibold,design:.rounded))
