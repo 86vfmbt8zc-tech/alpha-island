@@ -10,9 +10,7 @@ struct AdvancedInstrument: View {
                 HStack(spacing: 10) {
                     artwork.frame(width: 62, height: 58)
                     readout.frame(maxWidth: .infinity, alignment: .leading)
-                    if state.kind != "horizon" && state.kind != "navigation" && state.kind != "uwb" {
-                        miniDetails.frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    miniDetails.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(height: 65)
             } else {
                 VStack(spacing: 13) {

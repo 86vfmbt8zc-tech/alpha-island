@@ -71,8 +71,14 @@ final class AlphaAudioAnalysis: NSObject, SNResultsObserving {
         guard n > 16, rate > 0 else { return }
         lastSpectrum = now
         // Goertzel filters with a Hann window: relative power at selected frequencies, not calibrated SPL.
-        let data = (0..<n).map { i in
-            Double(samples[i]) * (0.5 - 0.5 * cos(2 * .pi * Double(i) / Double(n - 1)))
+        let denominator = Double(n - 1)
+        let factor = 2.0 * Double.pi / denominator
+        var data = [Double]()
+        data.reserveCapacity(n)
+        for i in 0..<n {
+            let phase = factor * Double(i)
+            let window = 0.5 - 0.5 * cos(phase)
+            data.append(Double(samples[i]) * window)
         }
         let powers = Self.frequencies.map { frequency -> Double in
             guard frequency < rate / 2 else { return 0 }

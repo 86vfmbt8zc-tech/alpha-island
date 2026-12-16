@@ -56,7 +56,8 @@ struct AlphaLiveActivity: Widget {
                     .foregroundStyle(tint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .frame(maxWidth: 64)
+                    .frame(maxWidth: 70)
+                    .contentTransition(.numericText())
             } minimal: {
                 Image(systemName: s.symbol)
                     .foregroundStyle(tint)

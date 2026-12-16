@@ -75,6 +75,7 @@ final class Hub: ObservableObject {
         }
     }
     @Published private(set) var islandMessage = ""
+    let focus = AlphaFocusModel()
 
     private var activity: Activity<AlphaAttributes>?
     private var lastPushed: AlphaAttributes.ContentState?
@@ -182,6 +183,7 @@ final class Hub: ObservableObject {
         let old = Activity<AlphaAttributes>.activities
         activity = nil
         lastPushed = nil
+        focus.state = nil
         Task {
             for item in old { await item.end(nil, dismissalPolicy: .immediate) }
         }
@@ -190,6 +192,7 @@ final class Hub: ObservableObject {
             islandMessage = ""
             return
         }
+        focus.state = tool(id).island
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             islandMessage = "الأنشطة المباشرة مقفلة: الإعدادات ← ألفا ← الأنشطة المباشرة"
             return
@@ -197,6 +200,7 @@ final class Hub: ObservableObject {
         // Keeps the app running in the background so the island stays live.
         AudioHub.shared.acquire("island")
         let state = tool(id).island
+        focus.state = state
         do {
             activity = try Activity.request(attributes: AlphaAttributes(name: "ألفا"),
                                             content: .init(state: state, staleDate: nil))
@@ -208,9 +212,10 @@ final class Hub: ObservableObject {
     }
 
     private func pushIsland() {
-        guard let id = islandTool, let activity else { return }
+        guard let id = islandTool else { return }
         let state = tool(id).island
-        guard state != lastPushed else { return }
+        if focus.state != state { focus.state = state }
+        guard let activity, state != lastPushed else { return }
         lastPushed = state
         Task { await activity.update(.init(state: state, staleDate: nil)) }
     }
@@ -222,6 +227,10 @@ struct HomeView: View {
     @EnvironmentObject private var hub: Hub
     @Environment(\.scenePhase) private var scenePhase
     @State private var route: [String] = []
+    @State private var category: AlphaCategory = .all
+    @State private var query = ""
+    @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
@@ -229,61 +238,63 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     HoldingsHeader()
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Label("في الجزيرة الآن", systemImage: "capsule.fill")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Circle().fill(hub.islandTool == nil ? Color.gray : Color.green)
-                                .frame(width: 7, height: 7)
-                        }
-                        Picker("الأداة المختارة", selection: $hub.islandTool) {
+                    AlphaFocusCard(model:hub.focus,selected:hub.islandTool,onOpen:{ id in route.append(id) }) {
+                        Picker("الأداة المختارة",selection:$hub.islandTool) {
                             Text("لا شيء").tag(ToolID?.none)
                             ForEach(ToolID.allCases) { id in
-                                Label(id.title, systemImage: id.symbol).tag(ToolID?.some(id))
+                                Label(id.title,systemImage:id.symbol).tag(ToolID?.some(id))
                             }
+                        }.pickerStyle(.menu).tint(holdingsGold)
+                    }
+                    if !hub.islandMessage.isEmpty {
+                        Text(hub.islandMessage).font(.caption).foregroundStyle(.orange)
+                    }
+                    AlphaSearchBar(query:$query)
+                    AlphaCategoryRail(selection:$category)
+                        .sensoryFeedback(.selection,trigger:category)
+                    if visibleCount == 0 {
+                        ContentUnavailableView("لا توجد أدوات",systemImage:category == .favorites ? "star" : "magnifyingglass",description:Text(category == .favorites ? "اضغط مطولًا على أي بطاقة لإضافتها للمفضلة." : "جرّب البحث باسم أداة أخرى."))
+                            .padding(.vertical,20)
+                    }
+                    if [ToolID.charge, ToolID.drive, ToolID.network, ToolID.guardian, ToolID.noise, ToolID.compass, ToolID.nfc, ToolID.zapier].contains(where: { visible($0,group:.control) }) {
+                        AlphaSectionHeading(title:"التحكم",count:[ToolID.charge, ToolID.drive, ToolID.network, ToolID.guardian, ToolID.noise, ToolID.compass, ToolID.nfc, ToolID.zapier].filter { visible($0,group:.control) }.count)
+                        LazyVGrid(columns:columns,spacing:10) {
+                            if visible(.charge,group:.control) { tile(.charge,hub.charge) }
+                            if visible(.drive,group:.control) { tile(.drive,hub.drive) }
+                            if visible(.network,group:.control) { tile(.network,hub.network) }
+                            if visible(.guardian,group:.control) { tile(.guardian,hub.guardian) }
+                            if visible(.noise,group:.control) { tile(.noise,hub.noise) }
+                            if visible(.compass,group:.control) { tile(.compass,hub.compass) }
+                            if visible(.nfc,group:.control) { tile(.nfc,hub.nfc) }
+                            if visible(.zapier,group:.control) { tile(.zapier,hub.zapier) }
                         }
-                        .pickerStyle(.menu)
-                        .tint(.white)
-                        Text(hub.islandMessage.isEmpty ? "اضغط على الجزيرة لفتح الأداة مباشرة." : hub.islandMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
-                    .padding(16)
-                    .alphaPanel(holdingsGold)
-                    Text("الأدوات").font(.title2.weight(.bold))
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        tile(.charge, hub.charge)
-                        tile(.drive, hub.drive)
-                        tile(.network, hub.network)
-                        tile(.guardian, hub.guardian)
-                        tile(.noise, hub.noise)
-                        tile(.compass, hub.compass)
-                        tile(.nfc, hub.nfc)
-                        tile(.zapier, hub.zapier)
+                    if [ToolID.force, ToolID.thermal, ToolID.bluetooth, ToolID.barometer, ToolID.magnetic, ToolID.lidar, ToolID.steps, ToolID.vibration].contains(where: { visible($0,group:.sensors) }) {
+                        AlphaSectionHeading(title:"الحساسات",count:[ToolID.force, ToolID.thermal, ToolID.bluetooth, ToolID.barometer, ToolID.magnetic, ToolID.lidar, ToolID.steps, ToolID.vibration].filter { visible($0,group:.sensors) }.count)
+                        LazyVGrid(columns:columns,spacing:10) {
+                            if visible(.force,group:.sensors) { tile(.force,hub.force) }
+                            if visible(.thermal,group:.sensors) { tile(.thermal,hub.thermal) }
+                            if visible(.bluetooth,group:.sensors) { tile(.bluetooth,hub.bluetooth) }
+                            if visible(.barometer,group:.sensors) { tile(.barometer,hub.barometer) }
+                            if visible(.magnetic,group:.sensors) { tile(.magnetic,hub.magnetic) }
+                            if visible(.lidar,group:.sensors) { tile(.lidar,hub.lidar) }
+                            if visible(.steps,group:.sensors) { tile(.steps,hub.steps) }
+                            if visible(.vibration,group:.sensors) { tile(.vibration,hub.vibration) }
+                        }
                     }
-                    Text("حساسات الهاتف").font(.title2.weight(.bold))
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        tile(.force, hub.force)
-                        tile(.thermal, hub.thermal)
-                        tile(.bluetooth, hub.bluetooth)
-                        tile(.barometer, hub.barometer)
-                        tile(.magnetic, hub.magnetic)
-                        tile(.lidar, hub.lidar)
-                        tile(.steps, hub.steps)
-                        tile(.vibration, hub.vibration)
-                    }
-                    Text("ألفا برو").font(.title2.weight(.bold)).foregroundStyle(holdingsGold)
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        tile(.soundAI, hub.soundAI)
-                        tile(.navigation, hub.navigation)
-                        tile(.vision, hub.vision)
-                        tile(.uwb, hub.uwb)
-                        tile(.systemMonitor, hub.systemMonitor)
-                        tile(.horizon, hub.horizon)
-                        tile(.internetPro, hub.internetPro)
-                        tile(.spectrum, hub.spectrum)
-                        tile(.trip, hub.trip)
+                    if [ToolID.soundAI, ToolID.navigation, ToolID.vision, ToolID.uwb, ToolID.systemMonitor, ToolID.horizon, ToolID.internetPro, ToolID.spectrum, ToolID.trip].contains(where: { visible($0,group:.pro) }) {
+                        AlphaSectionHeading(title:"ألفا برو",count:[ToolID.soundAI, ToolID.navigation, ToolID.vision, ToolID.uwb, ToolID.systemMonitor, ToolID.horizon, ToolID.internetPro, ToolID.spectrum, ToolID.trip].filter { visible($0,group:.pro) }.count)
+                        LazyVGrid(columns:columns,spacing:10) {
+                            if visible(.soundAI,group:.pro) { tile(.soundAI,hub.soundAI) }
+                            if visible(.navigation,group:.pro) { tile(.navigation,hub.navigation) }
+                            if visible(.vision,group:.pro) { tile(.vision,hub.vision) }
+                            if visible(.uwb,group:.pro) { tile(.uwb,hub.uwb) }
+                            if visible(.systemMonitor,group:.pro) { tile(.systemMonitor,hub.systemMonitor) }
+                            if visible(.horizon,group:.pro) { tile(.horizon,hub.horizon) }
+                            if visible(.internetPro,group:.pro) { tile(.internetPro,hub.internetPro) }
+                            if visible(.spectrum,group:.pro) { tile(.spectrum,hub.spectrum) }
+                            if visible(.trip,group:.pro) { tile(.trip,hub.trip) }
+                        }
                     }
                     Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
                         .font(.caption2)
@@ -295,8 +306,9 @@ struct HomeView: View {
              .background(AlphaBackdrop(accent: holdingsGold))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.topBarTrailing) { Text("ALPHA").font(.system(size:11,weight:.semibold,design:.monospaced)).tracking(2).foregroundStyle(holdingsGold) } }
             .navigationDestination(for: String.self) { raw in
-                if let id = ToolID(rawValue: raw) { destination(id) }
+                if let id = ToolID(rawValue: raw) { destination(id).alphaReveal() }
             }
         }
         .onOpenURL { url in
@@ -314,11 +326,37 @@ struct HomeView: View {
         }
     }
 
+    private var favorites:Set<String> { Set(favoriteTools.split(separator:",").map(String.init)) }
+    private func visible(_ id:ToolID,group:AlphaCategory)->Bool {
+        let matches = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || id.title.localizedCaseInsensitiveContains(query) || id.rawValue.localizedCaseInsensitiveContains(query)
+        return matches && (category == .all || category == group || (category == .favorites && favorites.contains(id.rawValue)))
+    }
+    private var visibleCount:Int {
+        ToolID.allCases.filter { id in
+            let group:AlphaCategory
+            switch id {
+            case .charge,.drive,.network,.guardian,.noise,.compass,.nfc,.zapier: group = .control
+            case .force,.thermal,.bluetooth,.barometer,.magnetic,.lidar,.steps,.vibration: group = .sensors
+            default: group = .pro
+            }
+            return visible(id,group:group)
+        }.count
+    }
+    private func toggleFavorite(_ id:ToolID) {
+        var next=favorites
+        if next.contains(id.rawValue) { next.remove(id.rawValue) } else { next.insert(id.rawValue) }
+        withAnimation(reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.8)) { favoriteTools=next.sorted().joined(separator:",") }
+    }
+
     private func tile<T: ObservableObject & IslandTool>(_ id: ToolID, _ tool: T) -> some View {
         NavigationLink(value: id.rawValue) {
-            DashboardTile(id: id, tool: tool, selected: hub.islandTool == id)
+            DashboardTile(id:id,tool:tool,selected:hub.islandTool == id,favorite:favorites.contains(id.rawValue))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AlphaPressStyle())
+        .contextMenu {
+            Button { toggleFavorite(id) } label: { Label(favorites.contains(id.rawValue) ? "إزالة من المفضلة" : "إضافة للمفضلة",systemImage:favorites.contains(id.rawValue) ? "star.slash" : "star") }
+            Button { hub.islandTool = hub.islandTool == id ? nil : id } label: { Label(hub.islandTool == id ? "إخفاء من الجزيرة" : "إظهار في الجزيرة",systemImage:"capsule") }
+        }
     }
 
     @ViewBuilder private func destination(_ id: ToolID) -> some View {
@@ -341,53 +379,50 @@ struct HomeView: View {
 
 private struct DashboardTile<T: ObservableObject & IslandTool>: View {
     let id: ToolID
-    @ObservedObject var tool: T
-    let selected: Bool
+    @ObservedObject var tool:T
+    let selected:Bool
+    let favorite:Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        let tint = Tint.color(tool.island.tint)
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Image(systemName: tool.island.symbol)
-                    .font(.system(size: 20, weight: .semibold))
+    var body:some View {
+        let state=tool.island
+        let tint=Tint.color(state.tint)
+        VStack(alignment:.leading,spacing:9) {
+            HStack(spacing:5) {
+                Image(systemName:state.symbol)
+                    .font(.system(size:13,weight:.semibold))
                     .foregroundStyle(tint)
-                    .frame(width: 40, height: 40)
-                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
-                Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : "chevron.left")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(selected ? tint : .white.opacity(0.28))
+                Text(id.title).font(.system(size:12,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength:0)
+                if favorite { Image(systemName:"star.fill").font(.system(size:9)).foregroundStyle(holdingsGold) }
+                if selected { Circle().fill(tint).frame(width:6,height:6).shadow(color:tint.opacity(0.7),radius:4) }
             }
-            DashboardArtwork(state: tool.island)
-                .frame(height: 60)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tool.island.value)
-                    .font(.system(size: 23, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+            AlphaSceneArtwork(kind:state.kind,tint:tint,valueAvailable:state.value != "—",samples:state.series)
+                .frame(height:83)
+            HStack(alignment:.firstTextBaseline,spacing:4) {
+                Text(state.value)
+                    .font(.system(size:22,weight:.semibold,design:.rounded).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.43)
                     .contentTransition(.numericText())
-                Text(id.title).font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
-                if SensorGuide.supports(id.rawValue), tool.island.value != "—" {
-                    Text(SensorGuide.read(tool.island).title)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(SensorGuide.read(tool.island).color)
-                        .lineLimit(1)
-                }
+                    .animation(reduceMotion || !selected ? nil : .easeOut(duration:0.3),value:state.value)
+                Spacer(minLength:0)
+                Image(systemName:"arrow.up.left").font(.system(size:10,weight:.semibold)).foregroundStyle(.white.opacity(0.35))
             }
+            Text(state.value == "—" ? "بانتظار القياس" : (SensorGuide.supports(id.rawValue) ? SensorGuide.read(state).title : state.detail))
+                .font(.system(size:10,weight:.medium))
+                .foregroundStyle(.white.opacity(0.52))
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
-        .padding(13)
-        .frame(maxWidth: .infinity, minHeight: 177, alignment: .leading)
+        .padding(11)
+        .frame(maxWidth:.infinity,minHeight:169,alignment:.leading)
         .background {
-            RoundedRectangle(cornerRadius: 20)
-                .fill(LinearGradient(colors: [tint.opacity(0.12), Color.white.opacity(0.045)], startPoint: .topTrailing, endPoint: .bottomLeading))
+            RoundedRectangle(cornerRadius:20)
+                .fill(LinearGradient(colors:[Color(red:0.08,green:0.085,blue:0.10),Color(red:0.026,green:0.029,blue:0.036)],startPoint:.topTrailing,endPoint:.bottomLeading))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? holdingsGold.opacity(0.75) : holdingsGold.opacity(0.12), lineWidth: 1)
+            RoundedRectangle(cornerRadius:20).strokeBorder(LinearGradient(colors:[selected ? tint.opacity(0.75) : holdingsGold.opacity(0.17),.white.opacity(0.055)],startPoint:.topTrailing,endPoint:.bottomLeading),lineWidth:1)
         }
+        .accessibilityElement(children:.combine)
     }
 }
 

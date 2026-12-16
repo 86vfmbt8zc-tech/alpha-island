@@ -90,43 +90,105 @@ struct HoldingsHorizon: View {
         }.accessibilityHidden(true)
     }
 }
+
+struct AlphaOrbitalMark: View {
+    var animated = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    var body:some View {
+        ZStack {
+            TimelineView(.animation(minimumInterval:1.0/30.0,paused:reduceMotion || !animated || phase != .active)) { timeline in
+                let t=reduceMotion || !animated ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:14)/14
+                ZStack {
+                    Circle().strokeBorder(holdingsGold.opacity(0.1),lineWidth:1)
+                    Circle().trim(from:0.06,to:0.28)
+                        .stroke(LinearGradient(colors:[holdingsGold.opacity(0.08),holdingsGold,Color.white.opacity(0.8)],startPoint:.leading,endPoint:.trailing),style:StrokeStyle(lineWidth:2,lineCap:.round))
+                        .rotationEffect(.degrees(t*360))
+                        .shadow(color:holdingsGold.opacity(0.6),radius:4)
+                    Circle().strokeBorder(holdingsGold.opacity(0.1),style:StrokeStyle(lineWidth:1,dash:[2,5])).padding(7)
+                    Circle().trim(from:0.58,to:0.74)
+                        .stroke(holdingsGold.opacity(0.46),lineWidth:1.2)
+                        .rotationEffect(.degrees(-t*360)).padding(7)
+                }.accessibilityHidden(true)
+            }
+            AlphaMark()
+                .scaleEffect(0.81)
+        }.frame(width:110,height:110)
+    }
+}
+
 struct HoldingsHeader: View {
-    var body: some View {
-        VStack(spacing:5) {
-            AlphaMark().scaleEffect(0.82).frame(height:76)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body:some View {
+        VStack(spacing:7) {
+            HStack {
+                Text("ALPHA / STUDIO")
+                    .font(.system(size:10,weight:.semibold,design:.monospaced)).tracking(1.7)
+                    .foregroundStyle(holdingsGold.opacity(0.9))
+                    .environment(\.layoutDirection,.leftToRight)
+                Spacer()
+                Image(systemName:"sparkle").font(.caption).foregroundStyle(holdingsGold)
+            }
+            AlphaOrbitalMark().frame(height:103)
             Text("DHAHRI HOLDINGS")
-                .font(.system(size:19,weight:.medium,design:.serif)).tracking(3)
-                .foregroundStyle(holdingsGold).minimumScaleFactor(0.55).lineLimit(1)
+                .font(.system(size:21,weight:.medium,design:.serif)).tracking(3.2)
+                .foregroundStyle(LinearGradient(colors:[.white,holdingsGold,Color(red:0.64,green:0.45,blue:0.22)],startPoint:.top,endPoint:.bottom))
+                .minimumScaleFactor(0.55).lineLimit(1)
                 .environment(\.layoutDirection,.leftToRight)
-            Text("الجزيرة • مركز الحساسات").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
-            Link(destination:URL(string:"https://dhahriholdings.com")!) {
-                Label("موقع الشركة",systemImage:"arrow.up.right")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(holdingsGold)
-                    .padding(.horizontal,12).padding(.vertical,7)
-                    .background(.black.opacity(0.66),in:Capsule())
+            Text("مركز الجزيرة").font(.system(size:29,weight:.bold)).foregroundStyle(.white)
+            Text("25 أداة للتحكم والقياس").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.62))
+            HStack(spacing:7) {
+                Text("ALPHA PRO").font(.system(size:10,weight:.semibold,design:.monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal,11).padding(.vertical,7)
+                    .background(holdingsGold,in:Capsule())
+                Link(destination:URL(string:"https://dhahriholdings.com")!) {
+                    Label("موقع الشركة",systemImage:"arrow.up.right")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(holdingsGold)
+                        .padding(.horizontal,11).padding(.vertical,7)
+                        .background(.black.opacity(0.66),in:Capsule())
+                }
             }.padding(.top,5)
-        }.padding(.vertical,15).padding(.horizontal,12).frame(maxWidth:.infinity)
-        .background(alignment:.bottom) { HoldingsHorizon().frame(height:105).clipped() }
-        .background(Color.black,in:RoundedRectangle(cornerRadius:22))
-        .clipShape(RoundedRectangle(cornerRadius:22))
-        .overlay { RoundedRectangle(cornerRadius:22).strokeBorder(holdingsGold.opacity(0.28),lineWidth:1) }
+        }.padding(17).frame(maxWidth:.infinity)
+        .background {
+            ZStack(alignment:.bottom) {
+                LinearGradient(colors:[Color(red:0.12,green:0.105,blue:0.075),Color.black],startPoint:.topTrailing,endPoint:.bottomLeading)
+                HoldingsHorizon().frame(height:134).opacity(0.85)
+                RadialGradient(colors:[holdingsGold.opacity(0.08),.clear],center:.top,startRadius:0,endRadius:220)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius:25))
+        .overlay {
+            RoundedRectangle(cornerRadius:25).strokeBorder(LinearGradient(colors:[holdingsGold.opacity(0.48),.white.opacity(0.05),holdingsGold.opacity(0.2)],startPoint:.topTrailing,endPoint:.bottomLeading),lineWidth:1)
+        }
     }
 }
 struct AlphaIntro: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible=false
-    var body: some View {
+    @State private var entered=false
+    @State private var titleVisible=false
+    var body:some View {
         ZStack {
             AlphaBackdrop(accent:holdingsGold)
-            VStack { Spacer(); HoldingsHorizon().frame(height:180) }.ignoresSafeArea()
-            VStack(spacing:14) {
-                AlphaMark()
-                Text("DHAHRI HOLDINGS").font(.system(size:22,weight:.medium,design:.serif)).tracking(3)
-                    .foregroundStyle(holdingsGold).environment(\.layoutDirection,.leftToRight)
-                Text("الجزيرة").font(.system(size:42,weight:.heavy)).foregroundStyle(.white)
-                Text("مركز الحساسات").font(.caption).foregroundStyle(.secondary)
-                Capsule().fill(holdingsGold.opacity(0.6)).frame(width:42,height:2)
-            }.opacity(visible ? 1 : 0).scaleEffect(visible || reduceMotion ? 1 : 0.90)
-        }.onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.7)) { visible=true } }
+            VStack { Spacer(); HoldingsHorizon().frame(height:230) }.ignoresSafeArea()
+            VStack(spacing:18) {
+                AlphaOrbitalMark()
+                    .scaleEffect(entered || reduceMotion ? 1.33 : 0.78)
+                    .opacity(entered || reduceMotion ? 1 : 0)
+                    .frame(height:146)
+                VStack(spacing:8) {
+                    Text("DHAHRI HOLDINGS").font(.system(size:22,weight:.medium,design:.serif)).tracking(3)
+                        .foregroundStyle(holdingsGold).environment(\.layoutDirection,.leftToRight)
+                    Text("الجزيرة").font(.system(size:46,weight:.heavy)).foregroundStyle(.white)
+                    Text("ALPHA STUDIO").font(.system(size:11,weight:.semibold,design:.monospaced)).tracking(4).foregroundStyle(.secondary)
+                }.opacity(titleVisible || reduceMotion ? 1 : 0)
+                    .offset(y:titleVisible || reduceMotion ? 0 : 14)
+                Capsule().fill(holdingsGold.opacity(0.75)).frame(width:entered ? 64 : 8,height:2)
+            }
+        }
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .spring(response:0.65,dampingFraction:0.78)) { entered=true }
+            withAnimation(reduceMotion ? nil : .easeOut(duration:0.45).delay(0.18)) { titleVisible=true }
+        }
     }
 }

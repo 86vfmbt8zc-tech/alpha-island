@@ -42,7 +42,12 @@ struct AdvancedScreen: View {
                         Label(tool.running ? "مباشر" : "جاهز",systemImage:"circle.fill")
                             .font(.caption).foregroundStyle(tool.running ? .green : .secondary)
                     }
+                    if !tool.cameraOn {
+                        AlphaSceneArtwork(kind:tool.island.kind,tint:Tint.color(tool.id.tint),valueAvailable:tool.value != "—",samples:tool.series)
+                            .frame(height:102)
+                    }
                     AdvancedInstrument(state:tool.island)
+                        .alphaReveal()
                     if tool.id == .spectrum && !tool.series.isEmpty {
                         HStack {
                             Text("80 هرتز"); Spacer(); Text("12000 هرتز")
@@ -86,7 +91,8 @@ struct AdvancedScreen: View {
                             .frame(maxWidth:.infinity).padding(14)
                             .foregroundStyle(tool.running ? Color.red : Color.white)
                             .background((tool.running ? Color.red : Tint.color(tool.id.tint)).opacity(0.18),in:RoundedRectangle(cornerRadius:13))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(AlphaPressStyle())
+                    .sensoryFeedback(.selection,trigger:tool.running)
                     IslandToggle(id:tool.id)
                     Text(tool.explanation).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal:false,vertical:true)

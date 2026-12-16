@@ -422,7 +422,10 @@ struct SensorScreen: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(tool.running ? .green : .gray)
                     }
+                    AlphaSceneArtwork(kind:state.kind,tint:Tint.color(state.tint),valueAvailable:state.value != "—",samples:state.series)
+                        .frame(height:100)
                     SensorInstrument(state: state, compact: false)
+                        .alphaReveal()
                     if tool.id == .steps {
                         Text("هدف العرض: 6000 خطوة").font(.caption).foregroundStyle(.secondary)
                     }
