@@ -201,6 +201,9 @@ struct DashboardArtwork: View {
                     Circle().trim(from:0,to:CGFloat(state.progress ?? 0)).stroke(.green,style:StrokeStyle(lineWidth:5,lineCap:.round)).rotationEffect(.degrees(-90))
                     Image(systemName:"figure.walk").foregroundStyle(.green)
                 }.frame(width:48,height:48)
+            } else if ["soundAI","navigation","vision","uwb","systemMonitor","horizon","internetPro","spectrum","trip"].contains(state.kind) {
+                AdvancedInstrument(state:state,compact:true)
+                    .scaleEffect(0.85)
             } else if SensorGuide.supports(state.kind) {
                 SensorGeometry(state:state).frame(width:85,height:59)
             } else if state.kind == "network" || state.kind == "noise" || state.kind == "guardian" {

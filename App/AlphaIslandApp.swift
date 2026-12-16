@@ -49,6 +49,15 @@ final class Hub: ObservableObject {
     let lidar = SensorTool(id: .lidar)
     let steps = SensorTool(id: .steps)
     let vibration = SensorTool(id: .vibration)
+    let soundAI = AdvancedTool(id: .soundAI)
+    let navigation = AdvancedTool(id: .navigation)
+    let vision = AdvancedTool(id: .vision)
+    let uwb = AdvancedTool(id: .uwb)
+    let systemMonitor = AdvancedTool(id: .systemMonitor)
+    let horizon = AdvancedTool(id: .horizon)
+    let internetPro = AdvancedTool(id: .internetPro)
+    let spectrum = AdvancedTool(id: .spectrum)
+    let trip = AdvancedTool(id: .trip)
 
     @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
         didSet {
@@ -60,6 +69,8 @@ final class Hub: ObservableObject {
             if oldValue == .drive, islandTool != .drive { drive.stop() }
             if let old = oldValue, old != islandTool, let sensor = sensor(old) { sensor.stop() }
             if let id = islandTool, let sensor = sensor(id), id != .lidar { sensor.start() }
+            if let old = oldValue, old != islandTool, old != .trip { advanced(old)?.stop() }
+            if let id = islandTool, let tool = advanced(id), tool.canAutoStart { tool.start() }
             restartActivity()
         }
     }
@@ -72,6 +83,7 @@ final class Hub: ObservableObject {
     init() {
         if islandTool == .drive { drive.start() }
         if let id = islandTool, id != .lidar { sensor(id)?.start() }
+        if let id = islandTool, let tool = advanced(id), tool.canAutoStart { tool.start() }
         restartActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -99,6 +111,15 @@ final class Hub: ObservableObject {
         case .lidar: return lidar
         case .steps: return steps
         case .vibration: return vibration
+        case .soundAI: return soundAI
+        case .navigation: return navigation
+        case .vision: return vision
+        case .uwb: return uwb
+        case .systemMonitor: return systemMonitor
+        case .horizon: return horizon
+        case .internetPro: return internetPro
+        case .spectrum: return spectrum
+        case .trip: return trip
         }
     }
 
@@ -112,6 +133,21 @@ final class Hub: ObservableObject {
         case .lidar: return lidar
         case .steps: return steps
         case .vibration: return vibration
+        default: return nil
+        }
+    }
+
+    func advanced(_ id: ToolID) -> AdvancedTool? {
+        switch id {
+        case .soundAI: return soundAI
+        case .navigation: return navigation
+        case .vision: return vision
+        case .uwb: return uwb
+        case .systemMonitor: return systemMonitor
+        case .horizon: return horizon
+        case .internetPro: return internetPro
+        case .spectrum: return spectrum
+        case .trip: return trip
         default: return nil
         }
     }
@@ -130,6 +166,15 @@ final class Hub: ObservableObject {
         lidar.tick()
         steps.tick()
         vibration.tick()
+        soundAI.tick()
+        navigation.tick()
+        vision.tick()
+        uwb.tick()
+        systemMonitor.tick()
+        horizon.tick()
+        internetPro.tick()
+        spectrum.tick()
+        trip.tick()
         pushIsland()
     }
 
@@ -228,6 +273,18 @@ struct HomeView: View {
                         tile(.steps, hub.steps)
                         tile(.vibration, hub.vibration)
                     }
+                    Text("ألفا برو").font(.title2.weight(.bold)).foregroundStyle(holdingsGold)
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        tile(.soundAI, hub.soundAI)
+                        tile(.navigation, hub.navigation)
+                        tile(.vision, hub.vision)
+                        tile(.uwb, hub.uwb)
+                        tile(.systemMonitor, hub.systemMonitor)
+                        tile(.horizon, hub.horizon)
+                        tile(.internetPro, hub.internetPro)
+                        tile(.spectrum, hub.spectrum)
+                        tile(.trip, hub.trip)
+                    }
                     Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -249,7 +306,10 @@ struct HomeView: View {
         }
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { hub.lidar.stop(); hub.bluetooth.stop() }
+            if phase == .background {
+                hub.lidar.stop(); hub.bluetooth.stop()
+                hub.vision.stop(); hub.navigation.stopCamera(); hub.uwb.stop()
+            }
             if phase == .active, hub.islandTool == .bluetooth { hub.bluetooth.start() }
         }
     }
@@ -273,6 +333,8 @@ struct HomeView: View {
         case .zapier: ZapierScreen(tool: hub.zapier)
         case .force, .thermal, .bluetooth, .barometer, .magnetic, .lidar, .steps, .vibration:
             if let sensor = hub.sensor(id) { SensorScreen(tool: sensor) }
+        case .soundAI, .navigation, .vision, .uwb, .systemMonitor, .horizon, .internetPro, .spectrum, .trip:
+            if let tool = hub.advanced(id) { AdvancedScreen(tool: tool) }
         }
     }
 }

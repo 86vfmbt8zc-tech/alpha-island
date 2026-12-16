@@ -36,8 +36,9 @@ targets:
         NSMicrophoneUsageDescription: يستخدم الميكروفون لقياس الضجيج ولإبقاء الجزيرة تعمل في الخلفية.
         NSMotionUsageDescription: يستخدم حساسات الحركة لقياس الميل والتسارع والاهتزاز والخطوات.
         NSBluetoothAlwaysUsageDescription: لعرض أجهزة البلوتوث التي تبث إشارات قريبة عند تشغيل الرادار.
-        NSCameraUsageDescription: لقياس عمق الأجسام باستخدام الكاميرا وحساس العمق.
-        NSLocationWhenInUseUsageDescription: لعرض الاتجاه والإحداثيات وسرعة القيادة والارتفاع من الموقع.
+        NSCameraUsageDescription: لقياس العمق وتحليل المشهد وإظهار سهم الملاحة على الكاميرا.
+        NSNearbyInteractionUsageDescription: لقياس المسافة والاتجاه إلى جهاز متوافق يوافق على تبادل رمز الجلسة.
+        NSLocationWhenInUseUsageDescription: لعرض الاتجاه والسرعة والارتفاع والملاحة وتسجيل مسار الرحلة عند تشغيلها.
         NFCReaderUsageDescription: لقراءة بطاقات NFC والكتابة عليها.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

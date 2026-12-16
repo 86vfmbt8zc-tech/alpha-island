@@ -12,6 +12,7 @@ final class AudioHub: ObservableObject {
     @Published private(set) var isListening = false
     @Published private(set) var micDenied = false
 
+    let analysis = AlphaAudioAnalysis()
     private let engine = AVAudioEngine()
     private var siren: AVAudioPlayer?
     private var users = Set<String>()
@@ -46,7 +47,9 @@ final class AudioHub: ObservableObject {
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
+            let analysis = self.analysis
+            input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, time in
+                analysis.process(buffer, position: time.sampleTime)
                 guard let channel = buffer.floatChannelData?[0] else { return }
                 let count = Int(buffer.frameLength)
                 guard count > 0 else { return }

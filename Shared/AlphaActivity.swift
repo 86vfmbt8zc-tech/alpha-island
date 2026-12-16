@@ -43,6 +43,7 @@ enum Tint {
         case "orange": return .orange
         case "purple": return .purple
         case "teal": return .teal
+        case "cyan": return .cyan
         case "indigo": return .indigo
         case "pink": return .pink
         default: return .gray

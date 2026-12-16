@@ -10,6 +10,7 @@ import simd
 enum ToolID: String, CaseIterable, Identifiable {
     case charge, guardian, network, noise, compass, nfc, zapier, drive
     case force, thermal, bluetooth, barometer, magnetic, lidar, steps, vibration
+    case soundAI, navigation, vision, uwb, systemMonitor, horizon, internetPro, spectrum, trip
     var id: String { rawValue }
 
     var title: String {
@@ -30,6 +31,15 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .lidar: return "ماسح العمق"
         case .steps: return "النشاط والخطوات"
         case .vibration: return "الاهتزازات"
+        case .soundAI: return "ألفا ساوند"
+        case .navigation: return "ألفا ملاحة"
+        case .vision: return "ألفا فيجن"
+        case .uwb: return "ألفا UWB"
+        case .systemMonitor: return "مراقبة النظام"
+        case .horizon: return "الأفق الاصطناعي"
+        case .internetPro: return "فحص الإنترنت برو"
+        case .spectrum: return "محلل الصوت"
+        case .trip: return "مسجل الرحلات"
         }
     }
 
@@ -51,6 +61,15 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .lidar: return "viewfinder"
         case .steps: return "figure.walk"
         case .vibration: return "waveform.path"
+        case .soundAI: return "waveform.badge.magnifyingglass"
+        case .navigation: return "location.fill.viewfinder"
+        case .vision: return "eye.fill"
+        case .uwb: return "scope"
+        case .systemMonitor: return "cpu"
+        case .horizon: return "level.fill"
+        case .internetPro: return "network"
+        case .spectrum: return "waveform.path"
+        case .trip: return "map.fill"
         }
     }
 
@@ -72,6 +91,15 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .lidar: return "teal"
         case .steps: return "green"
         case .vibration: return "pink"
+        case .soundAI: return "purple"
+        case .navigation: return "blue"
+        case .vision: return "teal"
+        case .uwb: return "green"
+        case .systemMonitor: return "orange"
+        case .horizon: return "cyan"
+        case .internetPro: return "blue"
+        case .spectrum: return "pink"
+        case .trip: return "green"
         }
     }
 }

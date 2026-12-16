@@ -81,6 +81,7 @@ struct ExpandedCard: View {
         case "nfc": NFCCard(s: state)
         case "drive": DriveCard(s: state)
         case "force", "thermal", "bluetooth", "barometer", "magnetic", "lidar", "steps", "vibration": SensorCard(s: state)
+        case "soundAI", "navigation", "vision", "uwb", "systemMonitor", "horizon", "internetPro", "spectrum", "trip": AdvancedInstrument(state: state, compact: true)
         default: GenericCard(s: state)
         }
     }
@@ -89,7 +90,7 @@ struct ExpandedCard: View {
 // MARK: - Shared visual system
 
 private func hasCustomLayout(_ kind: String) -> Bool {
-    ["network", "charge", "noise", "guardian", "compass", "nfc", "drive", "force", "thermal", "bluetooth", "barometer", "magnetic", "lidar", "steps", "vibration"].contains(kind)
+    ["network", "charge", "noise", "guardian", "compass", "nfc", "drive", "force", "thermal", "bluetooth", "barometer", "magnetic", "lidar", "steps", "vibration", "soundAI", "navigation", "vision", "uwb", "systemMonitor", "horizon", "internetPro", "spectrum", "trip"].contains(kind)
 }
 
 private func shortTitle(_ s: AlphaAttributes.ContentState) -> String {
@@ -105,6 +106,15 @@ private func shortTitle(_ s: AlphaAttributes.ContentState) -> String {
     case "steps": return "النشاط"
     case "vibration": return "الاهتزاز"
     case "lidar": return "العمق"
+    case "soundAI": return "الصوت"
+    case "navigation": return "الملاحة"
+    case "vision": return "الرؤية"
+    case "uwb": return "UWB"
+    case "systemMonitor": return "النظام"
+    case "horizon": return "الأفق"
+    case "internetPro": return "الإنترنت"
+    case "spectrum": return "الترددات"
+    case "trip": return "الرحلة"
     default: return s.title
     }
 }
