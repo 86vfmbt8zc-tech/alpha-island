@@ -25,6 +25,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Test Dynamic Island state policy
+        run: |
+          swiftc Shared/IslandPolicy.swift Tests/IslandPolicyTests.swift -o /tmp/alpha-island-policy-tests
+          /tmp/alpha-island-policy-tests
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

@@ -138,6 +138,7 @@ extension ToolID {
 @MainActor
 final class ChargeTool: ObservableObject, IslandTool {
     @Published private(set) var level = 0
+    @Published private(set) var hasReading = false
     @Published private(set) var isCharging = false
     @Published private(set) var adapterWatts: Int?
     @Published private(set) var minutesToFull: Int?
@@ -166,16 +167,20 @@ final class ChargeTool: ObservableObject, IslandTool {
         minutesToFull = charging ? reading.minutesToFull : nil
         precise = reading.level != nil
         let raw = UIDevice.current.batteryLevel
-        let newLevel = reading.level ?? (raw < 0 ? 0 : Int((raw * 100).rounded()))
+        guard let measured = reading.level ?? (raw >= 0 ? Int((raw * 100).rounded()) : nil) else { hasReading = false; return }
+        hasReading = true
+        let newLevel = min(max(measured,0),100)
         guard newLevel != level || lastStep == nil else { return }
         let now = Date()
         if charging, let last = lastStep, newLevel > last.level {
             steps += 1
             if steps >= 2 {
                 let per = now.timeIntervalSince(last.time) / Double(newLevel - last.level)
-                secondsPerPercent = Int(per.rounded())
-                // iPhone 16 Pro Max ≈ 18 Wh → 1% ≈ 648 watt-seconds.
-                estimatedWatts = Int((648 / per).rounded())
+                if per.isFinite && per >= 1 && per < 3600 {
+                    secondsPerPercent = Int(per.rounded())
+                    // iPhone 16 Pro Max ≈ 18 Wh; approximate battery input power.
+                    estimatedWatts = Int((648 / per).rounded())
+                }
             }
         }
         if newLevel != level { lastChange = now }
@@ -189,7 +194,7 @@ final class ChargeTool: ObservableObject, IslandTool {
         if let w = estimatedWatts { parts.append("≈\(w) واط") }
         if let m = minutesToFull { parts.append("الامتلاء بعد \(m) د") }
         if parts.isEmpty { parts.append(isCharging ? "يشحن" : "غير موصول") }
-        var st = ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
+        var st = ToolID.charge.state(value: hasReading ? "\(level)%" : "—", detail: parts.joined(separator: " · "),
                                      since: lastChange, progress: Double(level) / 100)
         st.number = Double(level)
         st.tint = level <= 20 ? "red" : "green"
@@ -212,18 +217,21 @@ final class GuardTool: ObservableObject, IslandTool {
 
     private let motion = CMMotionManager()
     private let haptics = UINotificationFeedbackGenerator()
+    private var armToken=UUID()
 
     var isOn: Bool { mode != .off }
 
     func arm() {
         guard motion.isDeviceMotionAvailable else { return }
+        guard mode == .off else { return }
         mode = .arming
         since = Date()
-        AudioHub.shared.acquire("guard")
+        armToken=UUID()
+        let token=armToken
         // 3 seconds to put the phone down before it starts watching.
         Task {
             try? await Task.sleep(for: .seconds(3))
-            guard mode == .arming else { return }
+            guard mode == .arming,armToken == token else { return }
             mode = .armed
             since = Date()
             startMotion()
@@ -231,9 +239,9 @@ final class GuardTool: ObservableObject, IslandTool {
     }
 
     func disarm() {
+        armToken=UUID()
         motion.stopDeviceMotionUpdates()
         AudioHub.shared.stopSiren()
-        AudioHub.shared.release("guard")
         mode = .off
         since = Date()
     }
@@ -284,7 +292,7 @@ final class GuardTool: ObservableObject, IslandTool {
         switch mode {
         case .off: return ToolID.guardian.state(value: "متوقف", detail: "غير مفعّل", since: since)
         case .arming: return ToolID.guardian.state(value: "٣…", detail: "ضع الهاتف الآن", since: since)
-        case .armed: return ToolID.guardian.state(value: "محمي", detail: "يراقب أي حركة", since: since)
+        case .armed: return ToolID.guardian.state(value: "مفعّل", detail: "مراقبة أثناء فتح التطبيق", since: since)
         case .triggered: return ToolID.guardian.state(value: "تحرّك!", detail: "تم تحريك الهاتف", since: since, alert: true)
         }
     }
@@ -299,6 +307,7 @@ final class NetworkTool: ObservableObject, IslandTool {
     @Published private(set) var kind = "—"
     @Published private(set) var vpn = false
     @Published private(set) var online = true
+    @Published private(set) var hasReading = false
     @Published private(set) var since = Date()
 
     private var downHistory = History(size: 30)
@@ -326,27 +335,26 @@ final class NetworkTool: ObservableObject, IslandTool {
 
     func tick() {
         let now = Date()
-        let (rx, tx) = Self.counters()
+        guard let (rx, tx) = Self.counters() else { hasReading = false; last = nil; return }
         if let last {
             let dt = now.timeIntervalSince(last.time)
-            if dt > 0 {
-                // 32-bit counters wrap at 4 GB; treat a drop as a wrap.
-                let drx = rx >= last.rx ? rx - last.rx : rx + (UInt64(UInt32.max) - last.rx)
-                let dtx = tx >= last.tx ? tx - last.tx : tx + (UInt64(UInt32.max) - last.tx)
-                downBps = Double(drx) * 8 / dt
-                upBps = Double(dtx) * 8 / dt
-            }
+            // A counter reset or long suspension is not a measured network spike.
+            if dt >= 0.3 && dt < 6 && rx >= last.rx && tx >= last.tx {
+                downBps = Double(rx - last.rx) * 8 / dt
+                upBps = Double(tx - last.tx) * 8 / dt
+                hasReading = kind != "—"
+            } else { hasReading = false }
+        } else { hasReading = false
         }
-        downHistory.add(downBps)
-        upHistory.add(upBps)
+        if hasReading { downHistory.add(downBps); upHistory.add(upBps) }
         last = (rx, tx, now)
     }
 
     /// Bytes in/out across Wi-Fi (en*) and cellular (pdp_ip*), read from the kernel.
-    private static func counters() -> (UInt64, UInt64) {
+    private static func counters() -> (UInt64, UInt64)? {
         var rx: UInt64 = 0, tx: UInt64 = 0
         var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return (0, 0) }
+        guard getifaddrs(&head) == 0, let first = head else { return nil }
         defer { freeifaddrs(head) }
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let ifa = cursor {
@@ -375,15 +383,15 @@ final class NetworkTool: ObservableObject, IslandTool {
     }
 
     var island: AlphaAttributes.ContentState {
-        var st = ToolID.network.state(value: "↓" + Self.format(downBps),
+        var st = ToolID.network.state(value: hasReading ? "↓" + Self.format(downBps) : "—",
                                       detail: "\(kind)\(vpn ? " · VPN" : "")",
                                       since: since, alert: !online)
         st.symbol = kind == "واي فاي" ? "wifi" : (kind == "خلوي" ? "cellularbars" : "network")
         let top = max(downHistory.values.max() ?? 0, upHistory.values.max() ?? 0, 1)
         st.series = downHistory.scaled(max: top)
         st.series2 = upHistory.scaled(max: top)
-        st.label1 = Self.format(downBps)
-        st.label2 = Self.format(upBps)
+        st.label1 = hasReading ? Self.format(downBps) : "—"
+        st.label2 = hasReading ? Self.format(upBps) : "—"
         return st
     }
 }
@@ -402,7 +410,9 @@ final class NoiseTool: ObservableObject, IslandTool {
     var current: Double { AudioHub.shared.decibels }
 
     func start() {
+        guard !running else { return }
         running = true
+        history = History(size:28)
         peak = 0
         since = Date()
         AudioHub.shared.acquire("noise")
@@ -414,7 +424,7 @@ final class NoiseTool: ObservableObject, IslandTool {
     }
 
     func tick() {
-        guard running else { return }
+        guard running, AudioHub.shared.hasFreshSample else { return }
         peak = max(peak, current)
         history.add(current)
         if current >= 85, !warned {
@@ -427,12 +437,12 @@ final class NoiseTool: ObservableObject, IslandTool {
     }
 
     var island: AlphaAttributes.ContentState {
-        var st = ToolID.noise.state(value: running ? "\(Int(current)) ديسيبل" : "متوقف",
-                                    detail: running ? "الأعلى \(Int(peak)) ديسيبل" : "اضغط ابدأ في التطبيق",
-                                    since: since, alert: running && current >= 85)
+        let valid = running && AudioHub.shared.hasFreshSample
+        let detail = AudioHub.shared.micDenied ? "الميكروفون غير مسموح" : (AudioHub.shared.audioFailed ? "تعذّر تشغيل الميكروفون" : (valid ? "الأعلى \(Int(peak)) ديسيبل" : (running ? "بانتظار الصوت" : "اضغط ابدأ في التطبيق")))
+        var st = ToolID.noise.state(value: valid ? "\(Int(current)) ديسيبل" : "—",detail: detail,since: since,alert: valid && current >= 85)
         st.series = history.values.map { min(max($0 / 120, 0), 1) }
-        st.number = running ? current : 0
-        st.label1 = running ? Self.level(current) : ""
+        st.number = valid ? current : 0
+        st.label1 = valid ? Self.level(current) : ""
         return st
     }
 
@@ -564,7 +574,7 @@ final class ZapierTool: ObservableObject, IslandTool {
     func tick() {}
 
     var island: AlphaAttributes.ContentState {
-        let refs = buttons.prefix(3).enumerated().map { ZapButtonRef(index: $0.offset, label: $0.element.label) }
+        let refs = buttons.prefix(3).enumerated().map { ZapButtonRef(index:$0.offset,label:$0.element.label,buttonID:$0.element.id.uuidString) }
         return ToolID.zapier.state(value: "\(buttons.count) أزرار",
                                    detail: lastResult.isEmpty ? "اضغط زرًا لتشغيله" : lastResult,
                                    since: since, buttons: Array(refs))
@@ -577,6 +587,8 @@ final class ZapierTool: ObservableObject, IslandTool {
 @MainActor
 final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManagerDelegate {
     @Published private(set) var heading: Double = 0
+    @Published private(set) var lastHeadingAt: Date?
+    var hasReading: Bool { running && lastHeadingAt.map { Date().timeIntervalSince($0) < 8 } == true }
     @Published private(set) var coordinate: CLLocationCoordinate2D?
     @Published private(set) var altitude: Double?
     @Published private(set) var running = false
@@ -591,6 +603,9 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
     }
 
     func start() {
+        guard !running else { return }
+        lastHeadingAt = nil
+        coordinate = nil; altitude = nil
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingHeading()
         manager.startUpdatingLocation()
@@ -602,16 +617,20 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
         manager.stopUpdatingHeading()
         manager.stopUpdatingLocation()
         running = false
+        lastHeadingAt = nil
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let value = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        Task { @MainActor in self.heading = value }
+        guard newHeading.headingAccuracy >= 0,value.isFinite,value >= 0,abs(newHeading.timestamp.timeIntervalSinceNow)<8 else { return }
+        let date = newHeading.timestamp
+        Task { @MainActor in if self.running { self.heading = value.truncatingRemainder(dividingBy:360); self.lastHeadingAt = date } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last else { return }
+        guard let last = locations.last,last.horizontalAccuracy >= 0,abs(last.timestamp.timeIntervalSinceNow)<15 else { return }
         Task { @MainActor in
+            guard self.running else { return }
             self.coordinate = last.coordinate
             self.altitude = last.verticalAccuracy >= 0 ? last.altitude : nil
         }
@@ -621,7 +640,9 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
 
     static func direction(_ deg: Double) -> String {
         let names = ["ش", "ش ق", "ق", "ج ق", "ج", "ج غ", "غ", "ش غ"]
-        return names[Int((deg + 22.5) / 45) % 8]
+        guard deg.isFinite else { return "—" }
+        let normalized = (deg.truncatingRemainder(dividingBy:360)+360).truncatingRemainder(dividingBy:360)
+        return names[Int((normalized + 22.5) / 45) % 8]
     }
 
     static func dms(_ value: Double, pos: String, neg: String) -> String {
@@ -631,7 +652,7 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
     }
 
     var island: AlphaAttributes.ContentState {
-        var st = ToolID.compass.state(value: running ? "\(Int(heading))° \(Self.direction(heading))" : "متوقفة",
+        var st = ToolID.compass.state(value: hasReading ? "\(Int(heading))° \(Self.direction(heading))" : "—",
                                       detail: altitude.map { "الارتفاع \(Int($0)) م" } ?? "",
                                       since: since)
         st.number = heading
@@ -729,7 +750,7 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
     }
 
     func calibrate() {
-        guard running, let data = motion.deviceMotion else { return }
+        guard running, let data = motion.deviceMotion,abs(ProcessInfo.processInfo.systemUptime-data.timestamp)<3 else { return }
         let g = SIMD3<Double>(data.gravity.x, data.gravity.y, data.gravity.z)
         guard simd_length(g) > 0.8 else { return }
         let down = simd_normalize(g)
@@ -750,8 +771,9 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
 
     func tick() {
         guard running else { return }
-        canCalibrate = motion.deviceMotion != nil
-        if let data = motion.deviceMotion, let down = referenceDown,
+        let recentMotion = motion.deviceMotion.flatMap { abs(ProcessInfo.processInfo.systemUptime-$0.timestamp)<3 ? $0 : nil }
+        canCalibrate = recentMotion != nil
+        if let data = recentMotion, let down = referenceDown,
            let right = referenceRight, let forward = referenceForward {
             let g = SIMD3<Double>(data.gravity.x, data.gravity.y, data.gravity.z)
             let z = simd_dot(g, down)
@@ -779,7 +801,7 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let fix = locations.last, fix.horizontalAccuracy >= 0,
+        guard let fix = locations.last, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 50,
               abs(fix.timestamp.timeIntervalSinceNow) < 12 else { return }
         let measuredSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
         let measuredAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil

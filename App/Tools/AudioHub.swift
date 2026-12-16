@@ -2,8 +2,7 @@ import AVFoundation
 import Foundation
 
 /// Owns the microphone engine and the siren.
-/// A running mic keeps the app alive in the background (UIBackgroundModes: audio),
-/// which is what lets the Dynamic Island keep updating after the app is closed.
+/// The microphone is used only by explicitly enabled sound tools.
 @MainActor
 final class AudioHub: ObservableObject {
     static let shared = AudioHub()
@@ -11,19 +10,24 @@ final class AudioHub: ObservableObject {
     @Published private(set) var decibels: Double = 0
     @Published private(set) var isListening = false
     @Published private(set) var micDenied = false
+    @Published private(set) var lastSampleAt: Date?
+    @Published private(set) var audioFailed = false
+    var hasFreshSample: Bool { isListening && engine.isRunning && lastSampleAt.map { Date().timeIntervalSince($0) < 3 } == true }
 
     let analysis = AlphaAudioAnalysis()
     private let engine = AVAudioEngine()
     private var siren: AVAudioPlayer?
     private var users = Set<String>()
 
-    /// Each tool that needs the mic (noise meter, background keep-alive) registers by name.
+    /// Only actual audio measurement tools register here.
     func acquire(_ user: String) {
         users.insert(user)
         guard !isListening else { return }
+        micDenied = false; audioFailed = false; lastSampleAt = nil
         AVAudioApplication.requestRecordPermission { granted in
             Task { @MainActor in
                 guard granted else { self.micDenied = true; return }
+                self.micDenied = false
                 if !self.users.isEmpty { self.startEngine() }
             }
         }
@@ -46,6 +50,7 @@ final class AudioHub: ObservableObject {
             try configureSession()
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { audioFailed = true; return }
             input.removeTap(onBus: 0)
             let analysis = self.analysis
             input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, time in
@@ -59,22 +64,27 @@ final class AudioHub: ObservableObject {
                 // dBFS → rough dB SPL. iPhone mics clip near 0 dBFS ≈ 100-110 dB SPL.
                 let db = Double(max(0, min(130, 20 * log10(max(rms, 1e-7)) + 100)))
                 Task { @MainActor in
-                    self.decibels = self.decibels * 0.7 + db * 0.3
+                    guard self.isListening, !self.users.isEmpty else { return }
+                    self.decibels = self.lastSampleAt == nil ? db : self.decibels * 0.7 + db * 0.3
+                    self.lastSampleAt = Date()
                 }
             }
             try engine.start()
             isListening = true
+            audioFailed = false
         } catch {
+            engine.inputNode.removeTap(onBus: 0)
             isListening = false
+            audioFailed = true
         }
     }
 
     private func stopEngine() {
-        guard isListening else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        if isListening { engine.inputNode.removeTap(onBus:0); engine.stop() }
         isListening = false
         decibels = 0
+        lastSampleAt = nil
+        if siren?.isPlaying != true { try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation) }
     }
 
     // MARK: Siren
@@ -92,6 +102,7 @@ final class AudioHub: ObservableObject {
     func stopSiren() {
         siren?.stop()
         siren?.currentTime = 0
+        if users.isEmpty { try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation) }
     }
 
     /// A one-second rising/falling tone, generated in memory as 16-bit PCM WAV.

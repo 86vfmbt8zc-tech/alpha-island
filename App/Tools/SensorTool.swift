@@ -12,6 +12,12 @@ import AVFoundation
 final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManagerDelegate {
     let id: ToolID
     @Published private(set) var running = false
+    @Published private(set) var lastSampleAt: Date?
+    var hasReading: Bool {
+        guard running,value != "—",let date = lastSampleAt else { return false }
+        let ttl: TimeInterval = id == .steps ? 300 : (id == .barometer ? 20 : 5)
+        return Date().timeIntervalSince(date) < ttl
+    }
     @Published private(set) var value = "—"
     @Published private(set) var detail = "متوقف"
     @Published private(set) var label1 = ""
@@ -94,6 +100,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         let token = sessionToken
         since = Date()
         value = "—"
+        lastSampleAt = nil
         detail = "بانتظار القراءة"
         label1 = ""; label2 = ""; number = 0
         history = []; rawHistory = []; axes = []; strongestRSSI = nil; signals = []
@@ -132,6 +139,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 self.label1 = "هكتوباسكال"
                 self.label2 = "ارتفاع نسبي " + self.fmt(data.relativeAltitude.doubleValue, 1) + " م"
                 self.detail = "قياس مباشر"
+                self.lastSampleAt = Date()
             }
         case .steps:
             guard CMPedometer.isStepCountingAvailable() else { unavailable(); return }
@@ -183,6 +191,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 self.label1 = data.distance.map { self.fmt($0.doubleValue / 1000, 2) + " كم" } ?? "المسافة —"
                 self.label2 = data.floorsAscended.map { $0.stringValue + " طابق" } ?? "الطوابق —"
                 self.detail = "خطوات اليوم"
+                self.lastSampleAt = Date()
                 self.append(self.number, cap: 1)
             }
         }
@@ -207,7 +216,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             seen = [:]; devices = []
         }
         if id == .lidar { arSession.pause() }
-        value = "—"; number = 0; label1 = ""; label2 = ""; history = []
+        value = "—"; number = 0; label1 = ""; label2 = ""; history = []; lastSampleAt = nil
         rawHistory = []; axes = []; strongestRSSI = nil; signals = []
         detail = "متوقف"
     }
@@ -220,6 +229,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             let rms = sqrt(energy / Double(samples))
             if id == .vibration { number = rms }
             value = fmt(number, 2)
+            lastSampleAt = Date()
             detail = id == .force ? "تسارع خطي · جي" : "اهتزاز · جي"
             if id == .vibration {
                 label1 = "الأعلى " + fmt(peak, 2)
@@ -228,7 +238,9 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             append(number, cap: id == .force ? 2 : 0.5)
             energy = 0; samples = 0
         case .magnetic:
-            if let field = motion.magnetometerData?.magneticField {
+            if let sample = motion.magnetometerData,abs(ProcessInfo.processInfo.systemUptime-sample.timestamp)<3 {
+                let field = sample.magneticField
+                lastSampleAt = Date()
                 number = sqrt(field.x*field.x + field.y*field.y + field.z*field.z)
                 axes = [field.x, field.y, field.z]
                 value = fmt(number)
@@ -238,7 +250,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 append(number, cap: 80)
             }
         case .barometer:
-            if number > 0 { append(number, cap: 1100) }
+            if hasReading && number > 0 { append(number, cap: 1100) }
         case .thermal:
             let level: Int
             switch ProcessInfo.processInfo.thermalState {
@@ -249,12 +261,14 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             @unknown default: value = "غير معروفة"; return
             }
             number = Double(level)
+            lastSampleAt = Date()
             detail = "الحالة الحرارية للنظام"
             label1 = "المستوى \(level + 1) من 4"
             label2 = level >= 2 ? "خفّف الاستخدام" : "مراقبة النظام"
         case .bluetooth:
-            guard central?.state == .poweredOn else { return }
+            guard central?.state == .poweredOn,central?.isScanning == true else { return }
             let now = Date()
+            lastSampleAt = now
             seen = seen.filter { now.timeIntervalSince($0.value.date) < 15 }
             let nearby = seen.values.sorted { $0.rssi > $1.rssi }
             number = Double(nearby.count)
@@ -297,6 +311,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             points.sort()
             number = Double(points[points.count/2])
             lastDepth = Date()
+            lastSampleAt = lastDepth
             value = fmt(number, 2)
             detail = "عمق منتصف الصورة · متر"
             label1 = "قياس تقريبي"

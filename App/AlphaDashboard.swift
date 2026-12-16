@@ -107,16 +107,23 @@ struct AlphaFocusCard<Selection:View>: View {
             }
             if let state=model.state,let id=selected {
                 Button { onOpen(id.rawValue) } label: {
+                    let mode=state.islandMode ?? .waiting
                     HStack(spacing:12) {
-                        AlphaSceneArtwork(kind:state.kind,tint:Tint.color(state.tint),valueAvailable:state.value != "—",samples:state.series)
-                            .frame(width:100,height:75)
+                        HStack(spacing:5) {
+                            Image(systemName:state.symbol).font(.system(size:12,weight:.semibold)).foregroundStyle(IslandDisplay.color(state,mode))
+                            Spacer(minLength:0)
+                            IslandCompactReadout(state:state,mode:mode)
+                        }
+                        .padding(.horizontal,10).frame(width:132,height:35)
+                        .background(.black,in:Capsule())
+                        .overlay { Capsule().strokeBorder(IslandDisplay.color(state,mode).opacity(0.35),lineWidth:1) }
                         VStack(alignment:.leading,spacing:3) {
                             Text(id.title).font(.caption.weight(.medium)).foregroundStyle(Tint.color(state.tint))
-                            Text(state.value).font(.system(size:28,weight:.semibold,design:.rounded).monospacedDigit())
+                            Text(mode.title).font(.system(size:18,weight:.semibold,design:.rounded))
                                 .lineLimit(1).minimumScaleFactor(0.4)
                                 .contentTransition(.numericText())
                                 .animation(reduceMotion ? nil : .easeOut(duration:0.3),value:state.value)
-                            Text(state.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            Text(IslandPolicy.capability(state.kind)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength:0)
                         Image(systemName:"chevron.left").font(.caption.weight(.semibold)).foregroundStyle(.secondary)

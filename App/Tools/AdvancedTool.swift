@@ -30,6 +30,14 @@ struct AlphaTripRecord: Codable {
 final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationManagerDelegate, NISessionDelegate {
     let id: ToolID
     @Published private(set) var running = false
+    @Published private(set) var lastSampleAt: Date?
+    @Published private(set) var testFinished = false
+    var hasReading: Bool {
+        if id == .internetPro && testFinished { return value != "—" || label2.contains("Mbps") }
+        guard running,value != "—",let date = lastSampleAt else { return false }
+        let ttl: TimeInterval = id == .trip || id == .navigation ? 30 : (id == .internetPro ? 60 : 6)
+        return Date().timeIntervalSince(date)<ttl
+    }
     @Published private(set) var value = "—"
     @Published private(set) var detail = "متوقف"
     @Published private(set) var label1 = ""
@@ -54,6 +62,8 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
     lazy var cameraSession = ARSession()
     private var nearby: NISession?
     private var lastLocation: CLLocation?
+    private var lastRecordedLocation: CLLocation?
+    private var lastHeadingAt: Date?
     private var latestHeading: Double?
     private var tripMeters = 0.0
     private var topSpeed = 0.0
@@ -93,6 +103,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         guard !running else { return }
         sessionID = UUID(); since = Date()
         running = true; value = "—"; detail = "بانتظار القراءة"
+        lastSampleAt = nil; testFinished = false
         label1 = ""; label2 = ""; number = 0; number2 = 0; progress = nil; series = []
         switch id {
         case .soundAI, .spectrum:
@@ -107,10 +118,10 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         case .internetPro:
             runInternetTest()
         case .trip:
-            points = []; tripMeters = 0; topSpeed = 0; lastLocation = nil
+            points = []; tripMeters = 0; topSpeed = 0; lastLocation = nil; lastRecordedLocation = nil
             startLocation()
         case .navigation:
-            lastLocation = nil; latestHeading = nil; destination = nil; route = nil
+            lastLocation = nil; latestHeading = nil; lastHeadingAt = nil; destination = nil; route = nil
             startLocation()
         case .vision:
             recognizedText = []; classifications = []; lastVision = .distantPast
@@ -157,7 +168,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         if id == .uwb {
             nearby?.invalidate(); nearby = nil; tokenText = ""
         }
-        value = "—"; detail = "متوقف"; label1 = ""; label2 = ""; progress = nil; series = []
+        value = "—"; detail = "متوقف"; label1 = ""; label2 = ""; progress = nil; series = []; lastSampleAt = nil
         number = 0; number2 = 0
     }
 
@@ -166,11 +177,12 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         switch id {
         case .soundAI:
             let snapshot = AudioHub.shared.analysis.read()
-            if AudioHub.shared.micDenied { detail = "الميكروفون غير مسموح"; return }
-            if snapshot.error { detail = "تعذّر تحليل الصوت"; return }
+            if AudioHub.shared.micDenied || AudioHub.shared.audioFailed { value = "—"; detail = AudioHub.shared.micDenied ? "الميكروفون غير مسموح" : "تعذّر تشغيل الميكروفون"; return }
+            if snapshot.error { value="—";detail = "تعذّر تحليل الصوت"; return }
             guard let sound = snapshot.sound, Date().timeIntervalSince(snapshot.soundDate) < 5 else {
                 value = "—"; detail = "جارٍ الاستماع"; return
             }
+            lastSampleAt = snapshot.soundDate
             value = AlphaAudioAnalysis.arabic(sound)
             number = snapshot.confidence
             progress = min(max(number,0),1)
@@ -179,16 +191,19 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
             detail = number < 0.5 ? "تصنيف غير مؤكد" : "تصنيف محلي"
         case .spectrum:
             let snapshot = AudioHub.shared.analysis.read()
-            if AudioHub.shared.micDenied { detail = "الميكروفون غير مسموح"; return }
+            if AudioHub.shared.micDenied || AudioHub.shared.audioFailed { value = "—"; detail = AudioHub.shared.micDenied ? "الميكروفون غير مسموح" : "تعذّر تشغيل الميكروفون"; return }
             guard Date().timeIntervalSince(snapshot.spectrumDate) < 3 else {
                 value = "—"; detail = "بانتظار الصوت"; series = []; return
             }
+            lastSampleAt = snapshot.spectrumDate
             series = snapshot.bands
-            value = snapshot.dominant.map { "\(Int($0))" } ?? "—"
-            detail = "أقوى تردد مرصود · هرتز"
+            value = snapshot.dominant.map { "\(Int($0))" } ?? "هادئ"
+            detail = snapshot.dominant == nil ? "لا تردد واضح" : "أقوى تردد مرصود · هرتز"
             label1 = "80–12000 هرتز"; label2 = "طاقة نسبية"
         case .horizon:
-            guard let g = motion.deviceMotion?.gravity else { return }
+            guard let sample = motion.deviceMotion,abs(ProcessInfo.processInfo.systemUptime-sample.timestamp)<3 else { value = "—"; return }
+            let g = sample.gravity
+            lastSampleAt = Date()
             // Portrait display axes: roll follows the x/y plane; pitch tracks screen inclination.
             let roll = atan2(g.x,-g.y)*180 / .pi
             let pitch = atan2(g.z,hypot(g.x,g.y))*180 / .pi
@@ -201,8 +216,10 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         case .systemMonitor:
             updateSystem()
         case .trip:
+            guard let fix=lastLocation,Date().timeIntervalSince(fix.timestamp)<30 else { value = "—"; detail = "بانتظار GPS"; return }
+            lastSampleAt = fix.timestamp
             value = String(format:"%.2f كم",tripMeters/1000)
-            detail = lastLocation == nil ? "بانتظار GPS" : "تسجيل الرحلة"
+            detail = "تسجيل الرحلة"
             label1 = String(format:"الأعلى %.0f كم/س",topSpeed)
             label2 = "\(points.count) نقطة"
         case .navigation:
@@ -222,10 +239,11 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         let process = ProcessInfo.processInfo
         let now = process.systemUptime
         let c = clock()
-        if let prev = previousCPU, now > prev.time, c >= prev.clock {
+        if let prev = previousCPU,now > prev.time,c >= 0,prev.clock >= 0,c >= prev.clock {
             let cpu = 100 * (Double(c-prev.clock)/Double(CLOCKS_PER_SEC)) / (now-prev.time)
             if cpu.isFinite {
                 number = max(0,cpu); value = String(format:"%.1f%%",number)
+                lastSampleAt = Date()
                 series.append(min(number/100,1)); if series.count>24 { series.removeFirst() }
             }
         }
@@ -278,15 +296,16 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
             for fix in locations {
                 guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 50,
                       abs(fix.timestamp.timeIntervalSinceNow) < 30 else { continue }
+                if let previous = self.lastLocation,fix.timestamp <= previous.timestamp { continue }
                 self.position = fix.coordinate
                 if self.id == .trip {
-                    if let previous = self.lastLocation {
+                    if let previous = self.lastRecordedLocation {
                         let elapsed = fix.timestamp.timeIntervalSince(previous.timestamp)
                         let distance = fix.distance(from:previous)
                         guard elapsed > 0 else { continue }
                         // Ignore very large jumps and stationary jitter, never invent a route segment.
                         if distance > 300 && distance/elapsed > 75 { continue }
-                        if distance < 4 { continue }
+                        if distance < 4 { self.lastLocation = fix; continue }
                         self.tripMeters += distance
                     }
                     if fix.speed >= 0 {
@@ -296,6 +315,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
                     }
                     self.points.append(AlphaTripPoint(latitude:fix.coordinate.latitude,longitude:fix.coordinate.longitude,altitude:fix.verticalAccuracy>=0 ? fix.altitude : nil,speed:fix.speed>=0 ? fix.speed*3.6 : nil,date:fix.timestamp))
                     if self.points.count > 12000 { self.points.removeFirst() }
+                    self.lastRecordedLocation = fix
                 }
                 self.lastLocation = fix
             }
@@ -304,8 +324,9 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
     }
     nonisolated func locationManager(_ manager:CLLocationManager,didUpdateHeading heading:CLHeading) {
         let h = heading.trueHeading
-        let valid = heading.headingAccuracy >= 0 && h >= 0
-        Task { @MainActor in if self.running && valid { self.latestHeading = h } }
+        let date=heading.timestamp
+        let valid = heading.headingAccuracy >= 0 && h.isFinite && h >= 0 && abs(date.timeIntervalSinceNow)<8
+        Task { @MainActor in if self.running && valid { self.latestHeading = h; self.lastHeadingAt = date } }
     }
     nonisolated func locationManager(_ manager:CLLocationManager,didFailWithError error:Error) {
         Task { @MainActor in if self.running { self.detail = "تعذّر تحديد الموقع مؤقتًا" } }
@@ -339,16 +360,19 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
     }
     private func updateNavigation() {
         guard let dest = destination, let fix = lastLocation,
-              Date().timeIntervalSince(fix.timestamp)<30 else { return }
+              Date().timeIntervalSince(fix.timestamp)<30 else {
+            value="—";label2="الاتجاه غير متاح";return
+        }
         let c = dest.placemark.coordinate
         let target = CLLocation(latitude:c.latitude,longitude:c.longitude)
         let meters = fix.distance(from:target)
         number = meters
+        lastSampleAt = fix.timestamp
         value = meters >= 1000 ? String(format:"%.1f كم",meters/1000) : String(format:"%.0f م",meters)
         detail = "مسافة مباشرة إلى الوجهة"
         label1 = dest.name ?? "الوجهة"
         label2 = "الاتجاه غير متاح"
-        if let h = latestHeading {
+        if let h = latestHeading,let date=lastHeadingAt,Date().timeIntervalSince(date)<8 {
             let a = fix.coordinate.latitude * .pi / 180
             let b = c.latitude * .pi / 180
             let delta = (c.longitude-fix.coordinate.longitude)*Double.pi/180
@@ -414,6 +438,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
                     self.recognizedText = text
                     self.classifications = candidates.map { "\($0.0) · \(Int($0.1*100))%" }
                     if let top = candidates.first {
+                        self.lastSampleAt = Date()
                         self.value = "\(Int(top.1*100))%"
                         self.detail = "ثقة تصنيف المشهد"
                         self.label1 = String(top.0.prefix(65))
@@ -453,6 +478,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         Task { @MainActor in
             guard self.running,self.nearby === session else { return }
             self.lastNearby = Date()
+            self.lastSampleAt = self.lastNearby
             self.value = distance.map { String(format:"%.2f م",$0) } ?? "—"
             self.number = distance ?? 0
             self.detail = distance == nil ? "بانتظار المسافة" : "قياس UWB مباشر"
@@ -506,6 +532,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
                 let mean = times.reduce(0,+)/Double(times.count)
                 let jitter = times.count>1 ? zip(times.dropFirst(),times).map { abs($0.0-$0.1) }.reduce(0,+)/Double(times.count-1) : 0
                 self.value = String(format:"%.0f ms",mean)
+                self.lastSampleAt = Date()
                 self.label1 = times.count>1 ? String(format:"تذبذب %.0f ms",jitter) : "تذبذب —"
                 self.number = mean
                 self.series = times.map { min(max($0/1000,0),1) }
@@ -520,6 +547,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
                 if elapsed>0, data.count>=900000,(response as? HTTPURLResponse)?.statusCode == 200 {
                     let speed = Double(data.count)*8/elapsed/1_000_000
                     self.label2 = String(format:"تنزيل %.1f Mbps",speed)
+                    self.lastSampleAt = Date()
                     self.progress = min(speed/100,1)
                 } else { self.label2 = "التنزيل غير متاح" }
             } catch {
@@ -527,6 +555,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
             }
             guard !Task.isCancelled,self.sessionID == token else { return }
             self.detail = times.isEmpty ? "لم تنجح طلبات الاستجابة" : "اكتمل الاختبار · فشل \(failures)/5"
+            self.testFinished = true
             self.running = false
         }
     }

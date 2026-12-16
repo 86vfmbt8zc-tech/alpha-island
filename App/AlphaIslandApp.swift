@@ -59,38 +59,98 @@ final class Hub: ObservableObject {
     let spectrum = AdvancedTool(id: .spectrum)
     let trip = AdvancedTool(id: .trip)
 
-    @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
+    @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey:"island.tool") ?? "") {
         didSet {
-            UserDefaults.standard.set(islandTool?.rawValue, forKey: "island.tool")
-            // A tool shown in the island should be live, not "stopped".
-            if islandTool == .compass, !compass.running { compass.start() }
-            if islandTool == .noise, !noise.running { noise.start() }
-            if islandTool == .drive, !drive.running { drive.start() }
-            if oldValue == .drive, islandTool != .drive { drive.stop() }
-            if let old = oldValue, old != islandTool, let sensor = sensor(old) { sensor.stop() }
-            if let id = islandTool, let sensor = sensor(id), id != .lidar { sensor.start() }
-            if let old = oldValue, old != islandTool, old != .trip { advanced(old)?.stop() }
-            if let id = islandTool, let tool = advanced(id), tool.canAutoStart { tool.start() }
-            restartActivity()
+            guard oldValue != islandTool else { return }
+            UserDefaults.standard.set(islandTool?.rawValue,forKey:"island.tool")
+            if let old=oldValue { stopSelected(old) }
+            if let id=islandTool,foreground { startSelected(id,explicit:true) }
+            if foreground { reconcileActivity(allowCreate:true) }
+            else if islandTool == nil { endActivity() }
         }
     }
     @Published private(set) var islandMessage = ""
     let focus = AlphaFocusModel()
-
     private var activity: Activity<AlphaAttributes>?
     private var lastPushed: AlphaAttributes.ContentState?
-    private var ticker: Task<Void, Never>?
+    private var lastPushAt = Date.distantPast
+    private var ticker: Task<Void,Never>?
+    private var updateTask: Task<Void,Never>?
+    private var pendingUpdate: (Activity<AlphaAttributes>, ActivityContent<AlphaAttributes.ContentState>)?
+    private var foreground = false
+    private var enteredForeground = false
+    private var resumeSensor: ToolID?
+    private var frozen: AlphaAttributes.ContentState?
+    private var endingIDs = Set<String>()
 
     init() {
-        if islandTool == .drive { drive.start() }
-        if let id = islandTool, id != .lidar { sensor(id)?.start() }
-        if let id = islandTool, let tool = advanced(id), tool.canAutoStart { tool.start() }
-        restartActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for:.seconds(1))
+                guard !Task.isCancelled else { break }
                 self?.tick()
             }
+        }
+    }
+
+    private func startSelected(_ id:ToolID,explicit:Bool) {
+        if id == .compass, explicit, !compass.running { compass.start() }
+        if id == .noise, explicit, !noise.running { noise.start() }
+        if id == .drive, explicit, !drive.running { drive.start() }
+        if let sensor=sensor(id),id != .lidar,(explicit || id != .bluetooth) { sensor.start() }
+        if let advanced=advanced(id),advanced.canAutoStart { advanced.start() }
+        if explicit && (id == .soundAI || id == .spectrum) { advanced(id)?.start() }
+    }
+
+    private func stopSelected(_ id:ToolID) {
+        if id == .drive { drive.stop() }
+        if id == .compass { compass.stop() }
+        if id == .noise { noise.stop() }
+        if id == .guardian { guardian.disarm() }
+        sensor(id)?.stop()
+        if id != .trip { advanced(id)?.stop() }
+        resumeSensor = nil; frozen = nil
+    }
+
+    func handleScene(_ phase:ScenePhase) {
+        switch phase {
+        case .active:
+            foreground = true
+            frozen = nil
+            charge.tick()
+            if !enteredForeground {
+                enteredForeground = true
+                // Restoring a saved choice never silently starts audio or GPS.
+                if let id=islandTool { startSelected(id,explicit:false) }
+                reconcileActivity(allowCreate:true)
+            } else {
+                if let id=resumeSensor,id == islandTool {
+                    if id == .compass { compass.start() }
+                    else if let sensor=sensor(id),id != .lidar { sensor.start() }
+                    else if let advanced=advanced(id),advanced.canAutoStart { advanced.start() }
+                }
+                resumeSensor = nil
+                pushIsland(force:true)
+            }
+        case .background:
+            guard foreground else { return }
+            // Freeze actual last values before stopping foreground-only tools.
+            if let id=islandTool {
+                frozen = makeState(id,background:false)
+                if frozen?.islandMode != .live && frozen?.islandMode != .result { frozen = nil }
+                if let s=sensor(id),s.running,id != .lidar { resumeSensor=id }
+                if id == .compass && compass.running { resumeSensor=id }
+                if let a=advanced(id),a.running,a.canAutoStart { resumeSensor=id }
+            }
+            foreground = false
+            compass.stop()
+            guardian.disarm()
+            for id in [ToolID.force,.thermal,.bluetooth,.barometer,.magnetic,.lidar,.steps,.vibration] { sensor(id)?.stop() }
+            vision.stop(); uwb.stop(); navigation.stopCamera()
+            systemMonitor.stop(); horizon.stop()
+            pushIsland(force:true)
+        case .inactive: break
+        @unknown default: break
         }
     }
 
@@ -154,70 +214,153 @@ final class Hub: ObservableObject {
     }
 
     private func tick() {
-        charge.tick()
-        guardian.tick()
-        network.tick()
-        noise.tick()
-        drive.tick()
-        force.tick()
-        thermal.tick()
-        bluetooth.tick()
-        barometer.tick()
-        magnetic.tick()
-        lidar.tick()
-        steps.tick()
-        vibration.tick()
-        soundAI.tick()
-        navigation.tick()
-        vision.tick()
-        uwb.tick()
-        systemMonitor.tick()
-        horizon.tick()
-        internetPro.tick()
-        spectrum.tick()
-        trip.tick()
+        if foreground {
+            charge.tick(); guardian.tick(); network.tick(); compass.tick()
+            force.tick(); thermal.tick(); bluetooth.tick(); barometer.tick()
+            magnetic.tick(); lidar.tick(); steps.tick(); vibration.tick()
+            vision.tick(); uwb.tick(); systemMonitor.tick(); horizon.tick()
+        }
+        // Only actual running audio/location sessions may continue in background.
+        noise.tick(); drive.tick(); soundAI.tick(); spectrum.tick(); trip.tick()
+        navigation.tick(); internetPro.tick()
         pushIsland()
     }
 
-    private func restartActivity() {
-        let old = Activity<AlphaAttributes>.activities
-        activity = nil
-        lastPushed = nil
-        focus.state = nil
-        Task {
-            for item in old { await item.end(nil, dismissalPolicy: .immediate) }
+    private func makeState(_ id:ToolID,background:Bool)->AlphaAttributes.ContentState {
+        var st=tool(id).island
+        var active=true
+        var hasReading=st.value != "—"
+        var date:Date? = Date()
+        var finished=false
+        if let sensor=sensor(id) {
+            active=sensor.running; hasReading=sensor.hasReading; date=sensor.lastSampleAt
+        } else if let advanced=advanced(id) {
+            active=advanced.running; hasReading=advanced.hasReading; date=advanced.lastSampleAt
+            finished=id == .internetPro && advanced.testFinished
+        } else {
+            switch id {
+            case .charge: hasReading=charge.hasReading
+            case .network: hasReading=network.hasReading
+            case .noise:
+                active=noise.running; hasReading=AudioHub.shared.hasFreshSample && active
+                date=AudioHub.shared.lastSampleAt
+            case .drive: active=drive.running; hasReading=drive.speed != nil
+            case .guardian: active=guardian.isOn; hasReading=guardian.isOn
+            case .compass: active=compass.running; hasReading=compass.hasReading; date=compass.lastHeadingAt
+            default: break
+            }
         }
-        guard let id = islandTool else {
-            AudioHub.shared.release("island")
-            islandMessage = ""
-            return
+        let errorWords=["غير مسموح","غير مدعوم","غير متاح","تعذّر","لا يدعم","البلوتوث مغلق","البلوتوث غير مسموح"]
+        var error=errorWords.contains { st.detail.contains($0) } && !hasReading && !finished
+        if background && !IslandPolicy.backgroundKinds.contains(id.rawValue),id != .zapier {
+            if let snapshot=frozen,snapshot.kind == id.rawValue,!IslandPolicy.foregroundOnlyKinds.contains(id.rawValue),!finished {
+                st=snapshot;hasReading=true;date=snapshot.sampledAt;error=false
+            } else if !finished { hasReading=false }
         }
-        focus.state = tool(id).island
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            islandMessage = "الأنشطة المباشرة مقفلة: الإعدادات ← ألفا ← الأنشطة المباشرة"
-            return
+        let mode=IslandPolicy.mode(kind:id.rawValue,background:background,active:active,hasReading:hasReading,error:error,finished:finished)
+        st.islandMode=mode
+        st.sampledAt=(mode == .live || mode == .snapshot || mode == .result) ? date : nil
+        // Sensitive NFC contents and OCR text stay inside the app.
+        if id == .nfc {
+            st.value="افتح";st.detail="قراءة NFC داخل التطبيق";st.label1="";st.label2="";st.series=[];st.series2=[]
         }
-        // Keeps the app running in the background so the island stays live.
-        AudioHub.shared.acquire("island")
-        let state = tool(id).island
-        focus.state = state
-        do {
-            activity = try Activity.request(attributes: AlphaAttributes(name: "ألفا"),
-                                            content: .init(state: state, staleDate: nil))
-            lastPushed = state
-            islandMessage = ""
-        } catch {
-            islandMessage = "تعذّر تشغيل الجزيرة: \(error.localizedDescription)"
+        if id == .vision { st.label1="";st.label2="";st.detail=hasReading ? "تحليل محلي للمشهد" : st.detail }
+        if id == .compass { st.label1="";st.label2="" }
+        if id == .navigation { st.label1="" }
+        if mode == .waiting || mode == .paused || mode == .unavailable || (mode == .ready && id != .zapier) {
+            st.value="—";st.series=[];st.series2=[];st.progress=nil;st.number=0;st.number2=0;st.label1="";st.label2="";st.alert=false
+        }
+        if mode == .paused && background { st.detail="القياس يحتاج فتح التطبيق" }
+        if mode == .snapshot { st.alert=false }
+        // Limit history and strings to keep ActivityKit content comfortably below 4 KB.
+        st.series=Array(st.series.suffix(24)).map { $0.isFinite ? min(max($0,0),1) : 0 }
+        st.series2=Array(st.series2.suffix(24)).map { $0.isFinite ? min(max($0,0),1) : 0 }
+        st.number=st.number.isFinite ? st.number : 0;st.number2=st.number2.isFinite ? st.number2 : 0
+        if let progress=st.progress { st.progress=progress.isFinite ? min(max(progress,0),1) : nil }
+        st.value=String(st.value.prefix(72));st.detail=String(st.detail.prefix(110))
+        st.label1=String(st.label1.prefix(72));st.label2=String(st.label2.prefix(72))
+        st.buttons=Array(st.buttons.prefix(3)).map { ZapButtonRef(index:$0.index,label:String($0.label.prefix(30)),buttonID:$0.buttonID) }
+        return st
+    }
+
+    private func endActivity() {
+        pendingUpdate=nil
+        let old=Activity<AlphaAttributes>.activities.filter { !endingIDs.contains($0.id) }
+        activity=nil;lastPushed=nil;lastPushAt = .distantPast;focus.state=nil
+        endItems(old)
+        islandMessage=""
+    }
+
+    private func endItems(_ items:[Activity<AlphaAttributes>]) {
+        guard !items.isEmpty else { return }
+        endingIDs.formUnion(items.map(\.id))
+        Task { [weak self] in
+            for item in items {
+                await item.end(nil,dismissalPolicy:.immediate)
+                self?.endingIDs.remove(item.id)
+            }
         }
     }
 
-    private func pushIsland() {
-        guard let id = islandTool else { return }
-        let state = tool(id).island
-        if focus.state != state { focus.state = state }
-        guard let activity, state != lastPushed else { return }
-        lastPushed = state
-        Task { await activity.update(.init(state: state, staleDate: nil)) }
+    private func reconcileActivity(allowCreate:Bool) {
+        guard let id=islandTool else { endActivity(); return }
+        guard foreground else { return }
+        let st=makeState(id,background:false)
+        focus.state=st
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            islandMessage="فعّل الأنشطة المباشرة في إعدادات iOS"
+            return
+        }
+        // Reuse a single existing activity when changing tools, rather than racing an end/start.
+        let existing=Activity<AlphaAttributes>.activities.filter { !endingIDs.contains($0.id) && ($0.activityState == .active || $0.activityState == .stale) }
+        if let keep=existing.first {
+            activity=keep
+            let extras=Array(existing.dropFirst())
+            endItems(extras)
+            pushIsland(force:true)
+            islandMessage=""
+            return
+        }
+        guard allowCreate else { return }
+        do {
+            let stale=IslandPolicy.staleAfter(st.islandMode ?? .waiting,kind:st.kind).map { Date().addingTimeInterval($0) }
+            activity=try Activity.request(attributes:AlphaAttributes(name:"ألفا"),content:.init(state:st,staleDate:stale))
+            lastPushed=st;lastPushAt=Date();islandMessage=""
+        } catch {
+            islandMessage="تعذّر تشغيل الجزيرة: \(error.localizedDescription)"
+        }
+    }
+
+    private func pushIsland(force:Bool=false) {
+        guard let id=islandTool else { return }
+        var state=makeState(id,background:!foreground)
+        // Do not change timestamps of frozen readings. Unchanged live values receive a heartbeat.
+        let old=lastPushed
+        var comparable=state; comparable.sampledAt=old?.sampledAt
+        let changed=comparable != old
+        let mode=state.islandMode ?? .waiting
+        let heartbeat=IslandPolicy.staleAfter(mode,kind:state.kind) != nil && Date().timeIntervalSince(lastPushAt)>=4
+        if !changed && !heartbeat && !force,let old { state.sampledAt=old.sampledAt }
+        if focus.state != state { focus.state=state }
+        guard let activity else { return }
+        guard activity.activityState == .active || activity.activityState == .stale else {
+            if foreground { islandMessage="انتهى النشاط. ألغِ الاختيار ثم اختر الأداة لبدء نشاط جديد." }
+            return
+        }
+        guard changed || heartbeat || force else { return }
+        lastPushed=state;lastPushAt=Date()
+        islandMessage=""
+        let stale=IslandPolicy.staleAfter(mode,kind:state.kind).map { Date().addingTimeInterval($0) }
+        pendingUpdate=(activity,.init(state:state,staleDate:stale))
+        guard updateTask == nil else { return }
+        updateTask=Task { [weak self] in
+            guard let self else { return }
+            while let pending=self.pendingUpdate {
+                self.pendingUpdate=nil
+                if self.activity?.id == pending.0.id { await pending.0.update(pending.1) }
+            }
+            self.updateTask=nil
+        }
     }
 }
 
@@ -296,7 +439,7 @@ struct HomeView: View {
                             if visible(.trip,group:.pro) { tile(.trip,hub.trip) }
                         }
                     }
-                    Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
+                    Text("الجزيرة تعرض آخر قراءة عند توقف التحديث. الميكروفون يعمل فقط مع أدوات الصوت.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 8)
@@ -317,13 +460,8 @@ struct HomeView: View {
             route = [raw]
         }
         .preferredColorScheme(.dark)
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                hub.lidar.stop(); hub.bluetooth.stop()
-                hub.vision.stop(); hub.navigation.stopCamera(); hub.uwb.stop()
-            }
-            if phase == .active, hub.islandTool == .bluetooth { hub.bluetooth.start() }
-        }
+        .onAppear { hub.handleScene(scenePhase) }
+        .onChange(of:scenePhase) { _,phase in hub.handleScene(phase) }
     }
 
     private var favorites:Set<String> { Set(favoriteTools.split(separator:",").map(String.init)) }
@@ -466,7 +604,10 @@ struct IslandToggle: View {
     var id: ToolID
     var body: some View {
         Toggle(isOn: Binding(get: { hub.islandTool == id }, set: { hub.islandTool = $0 ? id : nil })) {
-            SettingsRow(symbol: "capsule.fill", color: .black, title: "اعرضها في الجزيرة")
+            VStack(alignment:.leading,spacing:4) {
+                SettingsRow(symbol:"capsule.fill",color:.black,title:"اعرضها في الجزيرة")
+                Text(IslandPolicy.capability(id.rawValue)).font(.caption2).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -553,7 +694,7 @@ struct GuardScreen: View {
                     Slider(value: $tool.sensitivity, in: 0...1)
                 }
             } footer: {
-                Text("بعد التفعيل لديك 3 ثوانٍ لوضع الهاتف. أي حركة بعدها تشغّل صفارة عالية واهتزازًا حتى توقفه.")
+                Text("بعد التفعيل لديك 3 ثوانٍ لوضع الهاتف. يعمل الحارس أثناء فتح التطبيق فقط، ويتوقف عند الخروج أو قفل الشاشة.")
             }
             Section { IslandToggle(id: .guardian) }
         }
@@ -705,7 +846,7 @@ struct CompassScreen: View {
                 .padding(.vertical, 8)
             }
             Section {
-                ValueRow(title: "الاتجاه", value: "\(Int(tool.heading))° \(CompassTool.direction(tool.heading))")
+                ValueRow(title:"الاتجاه",value:tool.hasReading ? "\(Int(tool.heading))° \(CompassTool.direction(tool.heading))" : "—")
                 ValueRow(title: "خط العرض", value: tool.coordinate.map { CompassTool.dms($0.latitude, pos: "ش", neg: "ج") } ?? "—")
                 ValueRow(title: "خط الطول", value: tool.coordinate.map { CompassTool.dms($0.longitude, pos: "ق", neg: "غ") } ?? "—")
                 ValueRow(title: "الارتفاع", value: tool.altitude.map { "\(Int($0)) م" } ?? "—")

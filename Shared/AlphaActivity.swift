@@ -24,6 +24,9 @@ struct AlphaAttributes: ActivityAttributes {
         var number2: Double = 0
         var label1: String = ""
         var label2: String = ""
+        // Optional for decoding activities created by older builds.
+        var islandMode: IslandMode? = nil
+        var sampledAt: Date? = nil
     }
 
     var name: String
@@ -32,6 +35,7 @@ struct AlphaAttributes: ActivityAttributes {
 struct ZapButtonRef: Codable, Hashable {
     var index: Int
     var label: String
+    var buttonID: String? = nil
 }
 
 enum Tint {
@@ -94,16 +98,15 @@ enum ZapStore {
 struct RunZapIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "تشغيل زر Zapier"
 
-    @Parameter(title: "Index")
-    var index: Int
+    @Parameter(title: "Button ID")
+    var buttonID: String
 
     init() {}
-    init(index: Int) { self.index = index }
+    init(buttonID: String) { self.buttonID = buttonID }
 
     func perform() async throws -> some IntentResult {
-        let buttons = ZapStore.load()
-        if buttons.indices.contains(index) {
-            await ZapStore.fire(buttons[index])
+        if let id=UUID(uuidString:buttonID),let button=ZapStore.load().first(where:{ $0.id == id }) {
+            await ZapStore.fire(button)
         }
         return .result()
     }
