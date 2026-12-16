@@ -43,7 +43,7 @@ struct AdvancedScreen: View {
                         Label(tool.hasReading ? "قراءة متاحة" : (tool.running ? "بانتظار القياس" : "جاهز"),systemImage:"circle.fill")
                             .font(.caption).foregroundStyle(tool.hasReading ? .green : .secondary)
                     }
-                    AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:tool.island.since,sampledAt:tool.lastSampleAt,finished:tool.id == .internetPro && tool.testFinished && tool.detail != "متوقف",grid:tool.id == .vision)
+                    AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:tool.island.since,sampledAt:tool.lastSampleAt,finished:tool.id == .internetPro && tool.testFinished && tool.detail != "متوقف")
                     if tool.id == .trip {
                         NativeHero(state:tool.island,valid:tool.hasReading)
                     } else {

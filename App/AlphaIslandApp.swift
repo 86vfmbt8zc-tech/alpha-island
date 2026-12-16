@@ -481,6 +481,7 @@ struct HomeView: View {
                         Link(destination:URL(string:"https://dhahriholdings.com")!) {
                             Image(systemName:"arrow.up.right").font(.system(size:15,weight:.semibold))
                                 .frame(width:44,height:44)
+                                .alphaGlassPanel(.white,radius:22,interactive:true)
                         }.accessibilityLabel("موقع الشركة")
                     }
                     AlphaFocusCard(model:hub.focus,selected:hub.islandTool,onOpen:{ raw in
@@ -506,6 +507,7 @@ struct HomeView: View {
                         Text("الكل").tag(false)
                         Text("المفضلة").tag(true)
                     }.pickerStyle(.segmented)
+                        .padding(3).alphaGlassPanel(.white,radius:18)
                     if filtered.isEmpty {
                         ContentUnavailableView(onlyFavorites && query.isEmpty ? "لا توجد مفضلة" : "لا توجد نتائج",
                             systemImage:onlyFavorites ? "star" : "magnifyingglass",
@@ -515,11 +517,11 @@ struct HomeView: View {
                         AlphaInlineMenu(allowed:filtered,selected:lastOpened ?? hub.islandTool,
                                         expandAll:!query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || onlyFavorites,
                                         onSelect:open)
-                            .padding(.vertical,2)
+                            .padding(12).alphaGlassPanel(.cyan,radius:24)
                     }
                 }.padding(16)
             }
-            .background(AlphaStudioBackdrop())
+            .background(AlphaStudioBackdrop(animated:route.isEmpty && !showSettings))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -941,6 +943,7 @@ struct NFCScreen: View {
             Section { IslandToggle(id:.nfc) }
         }
         .sensoryFeedback(.success,trigger:tool.successID)
+        .alphaConfirmationCard(trigger:tool.successID,enabled:tool.phase.success,title:tool.phase.title,subtitle:"بطاقة NFC",symbol:"wave.3.right",tint:.teal)
         .scrollContentBackground(.hidden)
         .background(AlphaBackdrop(accent:Tint.color(ToolID.nfc.tint)))
         .navigationTitle(ToolID.nfc.title)

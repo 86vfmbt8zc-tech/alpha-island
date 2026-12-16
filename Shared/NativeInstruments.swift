@@ -319,7 +319,7 @@ struct NativeIslandPrimary: View {
             case "bluetooth":
                 HStack(spacing:9) {
                     metric(state.value,"أجهزة تبث")
-                    AlphaSignalRadar(values:state.series,small:true).frame(width:65,height:65)
+                    AlphaSignalRadar(values:state.series,small:true).frame(width:56,height:56)
                     metric(state.label1,"أقوى إشارة",.cyan)
                 }
             case "charge":
@@ -351,7 +351,7 @@ struct NativeIslandPrimary: View {
             }
         }
         .padding(.horizontal,8)
-        .frame(maxWidth:.infinity,minHeight:65)
+        .frame(maxWidth:.infinity,minHeight:59)
         .opacity(mode == .snapshot ? 0.72 : 1)
         .animation(reduceMotion || mode != .live ? nil : .easeInOut(duration:0.25),value:NativePrimary.value(state))
     }

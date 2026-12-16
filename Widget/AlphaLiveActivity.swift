@@ -74,8 +74,8 @@ struct AlphaLiveActivity: Widget {
                         }
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal,8)
-                    .padding(.bottom,6)
+                    .padding(.horizontal,12)
+                    .padding(.bottom,7)
                     .frame(maxWidth:.infinity)
                     .environment(\.layoutDirection,.rightToLeft)
                     .environment(\.locale,Locale(identifier:"ar"))
@@ -91,7 +91,7 @@ struct AlphaLiveActivity: Widget {
                     .font(.system(size:13,weight:.semibold))
                     .foregroundStyle(tint)
             }
-            .keylineTint(.black)
+            .keylineTint(tint.opacity(0.28))
             .widgetURL(URL(string:"alphaisland://tool/\(state.kind)"))
         }
     }

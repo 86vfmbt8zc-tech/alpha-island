@@ -2,73 +2,140 @@ import SwiftUI
 
 let holdingsGold = Color(red: 0.87, green: 0.70, blue: 0.39)
 
+// Real system Liquid Glass on iOS 26+; earlier SDK/runtime uses native Material.
 struct AlphaStudioBackdrop: View {
+    var accent: Color = .cyan
+    var animated = true
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var failed=false
     var body: some View {
         ZStack {
             Color.black
-            RadialGradient(colors:[Color.blue.opacity(0.12),.clear],center:.topTrailing,startRadius:20,endRadius:340)
-            RadialGradient(colors:[Color.indigo.opacity(0.10),.clear],center:.topLeading,startRadius:0,endRadius:260)
-        }.ignoresSafeArea().accessibilityHidden(true)
+            if animated && phase == .active && !reduceMotion && !failed {
+                AlphaWebSurface(kind:"background") { event,_ in
+                    if event == "failure" { failed=true }
+                }
+                .opacity(0.58)
+            }
+            RadialGradient(colors:[accent.opacity(0.10),.clear],center:.topTrailing,startRadius:10,endRadius:350)
+            LinearGradient(colors:[.black.opacity(0.15),.clear,.black.opacity(0.46)],startPoint:.top,endPoint:.bottom)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
 private struct AlphaGlassPanel: ViewModifier {
     let tint:Color
-    func body(content:Content)->some View {
-        content
-            .frame(maxWidth:.infinity)
-            .background {
-                RoundedRectangle(cornerRadius:24,style:.continuous)
-                    .fill(Color(uiColor:.secondarySystemGroupedBackground))
-                    .overlay {
-                        RoundedRectangle(cornerRadius:24,style:.continuous)
-                            .fill(LinearGradient(colors:[tint.opacity(0.13),.clear,.white.opacity(0.025)],startPoint:.topTrailing,endPoint:.bottomLeading))
-                    }
+    var radius:CGFloat=22
+    var interactive=false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewBuilder func body(content:Content)->some View {
+        if reduceTransparency {
+            content.background(Color(white:0.09),in:RoundedRectangle(cornerRadius:radius,style:.continuous))
+                .overlay { RoundedRectangle(cornerRadius:radius).strokeBorder(.white.opacity(0.12),lineWidth:1) }
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content.glassEffect(.regular.tint(tint.opacity(0.10)).interactive(interactive),in:RoundedRectangle(cornerRadius:radius,style:.continuous))
+            } else {
+                fallback(content)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius:24,style:.continuous)
-                    .strokeBorder(LinearGradient(colors:[.white.opacity(0.21),tint.opacity(0.17),.white.opacity(0.055)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
-            }
+            #else
+            fallback(content)
+            #endif
+        }
+    }
+    private func fallback(_ content:Content)->some View {
+        content.background {
+            RoundedRectangle(cornerRadius:radius,style:.continuous)
+                .fill(.ultraThinMaterial)
+                .overlay { RoundedRectangle(cornerRadius:radius).fill(.black.opacity(0.30)) }
+        }.overlay {
+            RoundedRectangle(cornerRadius:radius,style:.continuous)
+                .strokeBorder(LinearGradient(colors:[.white.opacity(0.19),tint.opacity(0.12),.white.opacity(0.045)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
+        }
     }
 }
-
 extension View {
-    func alphaGlassPanel(_ tint:Color)->some View {
-        modifier(AlphaGlassPanel(tint:tint))
+    func alphaGlassPanel(_ tint:Color,radius:CGFloat=22,interactive:Bool=false)->some View {
+        modifier(AlphaGlassPanel(tint:tint,radius:radius,interactive:interactive))
+    }
+    func alphaPanel(_ tint:Color)->some View {
+        frame(maxWidth:.infinity,alignment:.leading).alphaGlassPanel(tint)
     }
 }
 
 struct AlphaBackdrop: View {
     var accent: Color = .cyan
-    var body: some View {
-        Color(uiColor:.systemGroupedBackground)
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-    }
+    var body: some View { AlphaStudioBackdrop(accent:accent) }
 }
 
-private struct AlphaPanelModifier: ViewModifier {
-    let tint: Color
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth:.infinity,alignment:.leading)
-            .background {
-                RoundedRectangle(cornerRadius:22,style:.continuous)
-                    .fill(Color(uiColor:.secondarySystemGroupedBackground))
+// Original native SwiftUI card motion, not Wallet or a lock-opening confirmation.
+// Only presented in response to an actual successful operation.
+private struct AlphaCompletionCard:View {
+    let title:String
+    let subtitle:String
+    let symbol:String
+    let tint:Color
+    var body:some View {
+        HStack(spacing:14) {
+            Image(systemName:symbol).font(.system(size:28,weight:.medium))
+                .symbolRenderingMode(.hierarchical).foregroundStyle(tint)
+                .frame(width:52,height:52)
+                .background(tint.opacity(0.14),in:RoundedRectangle(cornerRadius:14))
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius:22,style:.continuous)
-                    .strokeBorder(.white.opacity(0.05),lineWidth:1)
-            }
+            Spacer(minLength:6)
+            Image(systemName:"checkmark.circle.fill").font(.title2).foregroundStyle(.green)
+        }
+        .padding(14).alphaGlassPanel(tint,radius:26)
+        .accessibilityElement(children:.combine)
     }
 }
-
+private struct AlphaConfirmationModifier<Trigger:Equatable>:ViewModifier {
+    let trigger:Trigger
+    let enabled:Bool
+    let title:String
+    let subtitle:String
+    let symbol:String
+    let tint:Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var token:UUID?
+    func body(content:Content)->some View {
+        content.overlay(alignment:.top) {
+            if token != nil && phase == .active {
+                AlphaCompletionCard(title:title,subtitle:subtitle,symbol:symbol,tint:tint)
+                    .padding(.horizontal,16).padding(.top,8)
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion:.offset(y:-44).combined(with:.scale(scale:0.72,anchor:.top)).combined(with:.opacity),removal:.offset(y:-22).combined(with:.opacity)))
+                    .allowsHitTesting(false)
+                    .zIndex(10)
+            }
+        }
+        .onChange(of:trigger) { _,_ in
+            guard enabled,phase != .background else { return }
+            withAnimation(reduceMotion ? nil : .spring(response:0.46,dampingFraction:0.78)) { token=UUID() }
+        }
+        .task(id:phase == .active ? token : nil) {
+            guard token != nil,phase == .active else { return }
+            try? await Task.sleep(for:.seconds(2.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration:0.26)) { token=nil }
+        }
+        .onChange(of:phase) { _,next in if next == .background { token=nil } }
+        .onDisappear { token=nil }
+    }
+}
 extension View {
-    func alphaPanel(_ tint: Color) -> some View {
-        modifier(AlphaPanelModifier(tint:tint))
+    func alphaConfirmationCard<T:Equatable>(trigger:T,enabled:Bool,title:String,subtitle:String,symbol:String,tint:Color)->some View {
+        modifier(AlphaConfirmationModifier(trigger:trigger,enabled:enabled,title:title,subtitle:subtitle,symbol:symbol,tint:tint))
     }
 }
-
 
 struct AlphaMark: View {
     var body: some View {

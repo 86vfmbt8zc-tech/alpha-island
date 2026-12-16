@@ -41,7 +41,7 @@ struct AlphaSearchBar: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("مسح البحث")
             }
-        }.padding(13).alphaPanel(holdingsGold)
+        }.padding(13).alphaGlassPanel(.white,radius:24)
     }
 }
 
@@ -119,7 +119,7 @@ struct AlphaFocusCard<Selection:View>: View {
 
                         VStack(alignment:.leading,spacing:3) {
                             Text(id.title).font(.caption.weight(.medium)).foregroundStyle(Tint.color(state.tint))
-                            Text(mode.title).font(.system(size:18,weight:.semibold,design:.rounded))
+                            Text(mode.title).font(.system(size:17,weight:.semibold))
                                 .lineLimit(1).minimumScaleFactor(0.4)
                                 .contentTransition(.numericText())
                                 .animation(reduceMotion ? nil : .easeOut(duration:0.3),value:state.value)
@@ -143,6 +143,6 @@ struct AlphaFocusCard<Selection:View>: View {
                     Spacer()
                 }
             }
-        }.padding(14).alphaPanel(holdingsGold)
+        }.padding(14).alphaGlassPanel(.cyan,radius:26)
     }
 }

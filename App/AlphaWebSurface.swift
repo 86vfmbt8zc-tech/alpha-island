@@ -266,20 +266,19 @@ struct AlphaScanPanel:View {
     let since:Date
     let sampledAt:Date?
     var finished=false
-    var grid=false
     @Environment(\.scenePhase) private var phase
     @State private var failedUI=false
     @State private var completedAt:Date?
     private var error:Bool {
         !valid && (finished || ["غير مسموح","غير مدعوم","غير متاح","تعذّر","فشل","مغلق","لا يدعم"].contains { detail.contains($0) })
     }
-    private var status:String { error ? "error" : valid ? "done" : "working" }
+    private var status:String { error ? "error" : finished && valid ? "done" : running ? "working" : valid ? "done" : "working" }
     private var active:Bool { running || finished || error }
-    private var showGrid:Bool { grid && running && !error }
     private var data:[String:String] {
         let elapsed:Double? = status == "working" ? nil : completedAt.map { max(0,$0.timeIntervalSince(since)) }
         return ["status":status,"elapsed":elapsed.map { String($0) } ?? "",
-                "grid":showGrid ? "1" : "0","running":running ? "1" : "0"]
+                "grid":"0","running":running ? "1" : "0","valid":valid ? "1" : "0",
+                "since":String(since.timeIntervalSince1970)]
     }
     var body:some View {
         Group {
@@ -288,14 +287,10 @@ struct AlphaScanPanel:View {
                     if !failedUI {
                         AlphaWebSurface(kind:"scan",data:data) { event,_ in
                             if event == "failure" { failedUI=true }
-                        }.frame(height:showGrid ? 228 : 42)
+                        }.frame(height:42)
                     } else {
-                        Label(status == "working" ? "جارٍ الفحص" : status == "done" ? "اكتمل القياس" : "تعذّر القياس",systemImage:status == "done" ? "checkmark.circle" : status == "error" ? "exclamationmark.circle" : "hourglass")
+                        Label(status == "working" ? (valid ? "القياس مباشر" : "جارٍ الفحص") : status == "done" ? "اكتمل القياس" : "تعذّر القياس",systemImage:status == "done" ? "checkmark.circle" : status == "error" ? "exclamationmark.circle" : "hourglass")
                             .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if showGrid && !failedUI {
-                        Text("تأثير GridScan بصري فقط، لا يمثل مواقع الأجهزة أو عمق المكان.")
-                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                 }.onAppear { capture() }
             }

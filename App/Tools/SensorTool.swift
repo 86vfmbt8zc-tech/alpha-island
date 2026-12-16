@@ -444,6 +444,8 @@ struct SensorScreen: View {
     @ObservedObject var tool: SensorTool
     @EnvironmentObject private var hub: Hub
     @Environment(\.scenePhase) private var phase
+    @State private var firstRadarReading:UUID? = nil
+    @State private var radarAnnounced=false
 
     var body: some View {
         let state = tool.island
@@ -470,10 +472,15 @@ struct SensorScreen: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(tool.hasReading ? .green : .gray)
                     }
-                    AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:state.since,sampledAt:tool.lastSampleAt,grid:tool.id == .bluetooth || tool.id == .lidar)
-                    if NativePrimary.kinds.contains(state.kind) {
+                    if tool.id == .bluetooth {
+                        AlphaRadarGlassHero(state:state,valid:tool.hasReading,running:tool.running)
+                        Text("قوة الإشارة فقط، لا اتجاه أو موقع جغرافي.").font(.caption2).foregroundStyle(.secondary)
+                        AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:state.since,sampledAt:tool.lastSampleAt)
+                    } else if NativePrimary.kinds.contains(state.kind) {
+                        AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:state.since,sampledAt:tool.lastSampleAt)
                         NativeHero(state:state,valid:tool.hasReading)
                     } else {
+                        AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:state.since,sampledAt:tool.lastSampleAt)
                         SensorInstrument(state:state,compact:false).alphaReveal()
                     }
                     if tool.id == .steps {
@@ -607,6 +614,11 @@ struct SensorScreen: View {
             .padding(16)
         }
         .background(AlphaBackdrop(accent: Tint.color(state.tint)))
+        .alphaConfirmationCard(trigger:firstRadarReading,enabled:firstRadarReading != nil && tool.id == .bluetooth,title:"بدأت قراءة الرادار",subtitle:"وصلت إشارة بلوتوث فعلية",symbol:"antenna.radiowaves.left.and.right",tint:.cyan)
+        .onChange(of:tool.running) { _,running in if !running { radarAnnounced=false } }
+        .onChange(of:tool.hasReading && !tool.signals.isEmpty) { _,valid in
+            if tool.id == .bluetooth && valid && tool.running && !radarAnnounced { radarAnnounced=true;firstRadarReading=UUID() }
+        }
         .navigationTitle(tool.id.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
@@ -615,5 +627,31 @@ struct SensorScreen: View {
         .onChange(of: phase) { _, newPhase in
             if newPhase == .background && tool.id == .lidar { tool.stop() }
         }
+    }
+}
+
+
+private struct AlphaRadarGlassHero:View {
+    let state:AlphaAttributes.ContentState
+    let valid:Bool
+    let running:Bool
+    var body:some View {
+        HStack(spacing:14) {
+            AlphaSignalRadar(values:valid ? state.series : [],small:false)
+                .frame(width:132,height:132)
+                .accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:8) {
+                Text(valid ? state.value : "—")
+                    .font(.system(size:42,weight:.semibold).monospacedDigit())
+                    .contentTransition(.numericText())
+                    .lineLimit(1).minimumScaleFactor(0.55)
+                Text("أجهزة تبث بالقرب منك").font(.caption).foregroundStyle(.secondary)
+                Divider().overlay(Color.white.opacity(0.08))
+                Text(valid && !state.label1.isEmpty ? state.label1 : "—")
+                    .font(.system(size:19,weight:.semibold).monospacedDigit()).foregroundStyle(.cyan)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("أقوى إشارة").font(.caption2).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.padding(.vertical,6)
     }
 }

@@ -91,15 +91,28 @@ function AlienButton() {
   return <main className="alien-host"><div className="alien-art" ref={ref} aria-hidden="true"/>
     <button className="alien-hit" type="button" aria-label="متابعة" onClick={()=>post('continue')}/></main>;
 }
+function Background() {
+  return <main className="background-host"><GridScan
+      linesColor="#303a42" scanColor="#0d9488" cells={6} depth={3}
+      scanDuration={3.2} scanDelay={0.8} clickEffect="none" trail={0.9}
+      lightMode={false} enableWebcam={false} showPreview={false} enableGyro={false}
+      interactive={false} autoScan={true} dpr={1} reflection={0.18} shading={0.55}
+      glow={0.65} parallax={0.25}/></main>;
+}
 function Scanner({ data }) {
   const status = ['working','done','error'].includes(data.status) ? data.status : 'working';
-  const elapsed = data.elapsed !== '' && data.elapsed != null && Number.isFinite(Number(data.elapsed)) ? Math.max(0,Number(data.elapsed)) : undefined;
-  const showGrid = data.grid === '1' && status !== 'error';
+  const [clock,setClock]=useState(()=>Date.now()/1000);
+  useEffect(()=>{
+    if(status!=='working')return;
+    setClock(Date.now()/1000);
+    const id=setInterval(()=>setClock(Date.now()/1000),100);
+    return()=>clearInterval(id);
+  },[status,data.since]);
+  const start=Number(data.since);
+  const elapsed = status==='working' && Number.isFinite(start) ? Math.max(0,clock-start) :
+    data.elapsed!=='' && data.elapsed!=null && Number.isFinite(Number(data.elapsed)) ? Math.max(0,Number(data.elapsed)) : undefined;
   return <main className="scan-host">
-    {showGrid && <div className="scan-room"><GridScan linesColor="#d4d4d8" scanColor="#0d9488"
-      cells={6} depth={3} scanDuration={3.2} scanDelay={0.8} clickEffect="ping" trail={0.9} lightMode
-      enableWebcam={false} showPreview={false} enableGyro={false} autoScan={data.running==='1'}/></div>}
-    <div className="loader-host"><LatticeLoader status={status} label="جارٍ الفحص" doneLabel="اكتمل القياس" errorLabel="تعذّر القياس"
+    <div className="loader-host"><LatticeLoader status={status} label={data.valid==='1' ? "القياس مباشر" : "جارٍ الفحص"} doneLabel="اكتمل القياس" errorLabel="تعذّر القياس"
       pattern="orbit" grid={3} shape="round" doneColor="#22c55e" errorColor="#ef4444" cellSize={6} gap={2}
       fontSize={14} step={90} idleOpacity={0.15} glow={false} glowColor="" color="#f5f5f5"
       elapsed={elapsed} showTimer={status==='working'||elapsed!=null}/></div>
@@ -114,6 +127,7 @@ function Root({ kind, data }) {
       mode="hold" hideAfter={5000} prefix={3} suffix={4} background="#19191b" color="#fafafa"
       accent="#91dfbf" width={352} radius={18} stagger={16} showIcon={true} copyable={true} disabled={!data.value}/></main>;
     case 'scan': return <Scanner data={data}/>;
+    case 'background': return <Background/>;
     default: return null;
   }
 }
