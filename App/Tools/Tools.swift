@@ -1,4 +1,5 @@
 import ActivityKit
+import CoreLocation
 import CoreMotion
 import CoreNFC
 import Foundation
@@ -6,7 +7,7 @@ import Network
 import UIKit
 
 enum ToolID: String, CaseIterable, Identifiable {
-    case charge, guardian, network, noise, nfc, zapier
+    case charge, guardian, network, noise, compass, nfc, zapier
     var id: String { rawValue }
 
     var title: String {
@@ -15,6 +16,7 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .guardian: return "حارس الهاتف"
         case .network: return "الشبكة"
         case .noise: return "مستوى الضجيج"
+        case .compass: return "البوصلة"
         case .nfc: return "NFC"
         case .zapier: return "أزرار Zapier"
         }
@@ -26,6 +28,7 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .guardian: return "lock.shield.fill"
         case .network: return "antenna.radiowaves.left.and.right"
         case .noise: return "ear.fill"
+        case .compass: return "location.north.circle.fill"
         case .nfc: return "wave.3.right"
         case .zapier: return "bolt.horizontal.fill"
         }
@@ -37,9 +40,25 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .guardian: return "indigo"
         case .network: return "blue"
         case .noise: return "pink"
+        case .compass: return "red"
         case .nfc: return "teal"
         case .zapier: return "orange"
         }
+    }
+}
+
+/// Fixed-length rolling history for island charts.
+struct History {
+    var values: [Double] = []
+    let size: Int
+    init(size: Int) { self.size = size }
+    mutating func add(_ v: Double) {
+        values.append(v)
+        if values.count > size { values.removeFirst(values.count - size) }
+    }
+    func scaled(max cap: Double? = nil) -> [Double] {
+        let top = cap ?? max(values.max() ?? 1, 0.000_1)
+        return values.map { min(max($0 / top, 0), 1) }
     }
 }
 
@@ -53,7 +72,7 @@ extension ToolID {
     func state(value: String, detail: String, since: Date, progress: Double? = nil, alert: Bool = false,
                buttons: [ZapButtonRef] = []) -> AlphaAttributes.ContentState {
         .init(symbol: symbol, title: title, value: value, detail: detail, tint: tint,
-              since: since, progress: progress, alert: alert, buttons: buttons)
+              since: since, progress: progress, alert: alert, buttons: buttons, kind: rawValue)
     }
 }
 
@@ -113,8 +132,13 @@ final class ChargeTool: ObservableObject, IslandTool {
         if let w = estimatedWatts { parts.append("≈\(w)W") }
         if let m = minutesToFull { parts.append("الامتلاء بعد \(m) د") }
         if parts.isEmpty { parts.append(isCharging ? "يشحن" : "غير موصول") }
-        return ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
-                                   since: lastChange, progress: Double(level) / 100)
+        var st = ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
+                                     since: lastChange, progress: Double(level) / 100)
+        st.number = Double(level)
+        st.label1 = adapterWatts.map { "\($0)W" } ?? estimatedWatts.map { "≈\($0)W" } ?? "—"
+        st.label2 = minutesToFull.map { $0 >= 60 ? "\($0 / 60)س \($0 % 60)د" : "\($0)د" } ?? (isCharging ? "—" : "غير موصول")
+        st.number2 = isCharging ? 1 : 0
+        return st
     }
 }
 
@@ -179,11 +203,26 @@ final class GuardTool: ObservableObject, IslandTool {
         haptics.notificationOccurred(.error)
     }
 
+    private var motionLevel = History(size: 24)
+    private var lastMove: Double = 0
+
     func tick() {
         if mode == .triggered { haptics.notificationOccurred(.error) }
+        if let a = motion.deviceMotion?.userAcceleration {
+            lastMove = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+        }
+        motionLevel.add(mode == .off ? 0 : lastMove)
     }
 
     var island: AlphaAttributes.ContentState {
+        var st = baseIsland
+        st.series = motionLevel.scaled(max: 0.3)
+        st.number = mode == .armed ? 1 : (mode == .triggered ? 2 : 0)
+        st.label1 = "الحساسية \(Int(sensitivity * 100))%"
+        return st
+    }
+
+    private var baseIsland: AlphaAttributes.ContentState {
         switch mode {
         case .off: return ToolID.guardian.state(value: "متوقف", detail: "غير مفعّل", since: since)
         case .arming: return ToolID.guardian.state(value: "٣…", detail: "ضع الهاتف الآن", since: since)
@@ -204,6 +243,8 @@ final class NetworkTool: ObservableObject, IslandTool {
     @Published private(set) var online = true
     @Published private(set) var since = Date()
 
+    private var downHistory = History(size: 30)
+    private var upHistory = History(size: 30)
     private let monitor = NWPathMonitor()
     private var last: (rx: UInt64, tx: UInt64, time: Date)?
 
@@ -238,6 +279,8 @@ final class NetworkTool: ObservableObject, IslandTool {
                 upBps = Double(dtx) * 8 / dt
             }
         }
+        downHistory.add(downBps)
+        upHistory.add(upBps)
         last = (rx, tx, now)
     }
 
@@ -274,9 +317,15 @@ final class NetworkTool: ObservableObject, IslandTool {
     }
 
     var island: AlphaAttributes.ContentState {
-        ToolID.network.state(value: "↓" + Self.format(downBps),
-                             detail: "↑\(Self.format(upBps)) · \(kind)\(vpn ? " · VPN" : "")",
-                             since: since, alert: !online)
+        var st = ToolID.network.state(value: "↓" + Self.format(downBps),
+                                      detail: "\(kind)\(vpn ? " · VPN" : "")",
+                                      since: since, alert: !online)
+        let top = max(downHistory.values.max() ?? 0, upHistory.values.max() ?? 0, 1)
+        st.series = downHistory.scaled(max: top)
+        st.series2 = upHistory.scaled(max: top)
+        st.label1 = Self.format(downBps)
+        st.label2 = Self.format(upBps)
+        return st
     }
 }
 
@@ -287,6 +336,7 @@ final class NoiseTool: ObservableObject, IslandTool {
     @Published private(set) var running = false
     @Published private(set) var peak: Double = 0
     @Published private(set) var since = Date()
+    private var history = History(size: 28)
     private var warned = false
     private let haptics = UINotificationFeedbackGenerator()
 
@@ -307,6 +357,7 @@ final class NoiseTool: ObservableObject, IslandTool {
     func tick() {
         guard running else { return }
         peak = max(peak, current)
+        history.add(current)
         if current >= 85, !warned {
             warned = true
             haptics.notificationOccurred(.warning)
@@ -317,10 +368,23 @@ final class NoiseTool: ObservableObject, IslandTool {
     }
 
     var island: AlphaAttributes.ContentState {
-        ToolID.noise.state(value: running ? "\(Int(current)) dB" : "متوقف",
-                           detail: running ? "الأعلى \(Int(peak)) dB" : "اضغط ابدأ في التطبيق",
-                           since: since, progress: running ? current / 120 : nil,
-                           alert: running && current >= 85)
+        var st = ToolID.noise.state(value: running ? "\(Int(current)) dB" : "متوقف",
+                                    detail: running ? "الأعلى \(Int(peak)) dB" : "اضغط ابدأ في التطبيق",
+                                    since: since, alert: running && current >= 85)
+        st.series = history.values.map { min(max($0 / 120, 0), 1) }
+        st.number = current
+        st.label1 = running ? Self.level(current) : ""
+        return st
+    }
+
+    static func level(_ db: Double) -> String {
+        switch db {
+        case ..<40: return "هادئ"
+        case ..<60: return "عادي"
+        case ..<75: return "مرتفع"
+        case ..<85: return "مرتفع جدًا"
+        default: return "ضار بالسمع"
+        }
     }
 }
 
@@ -445,5 +509,77 @@ final class ZapierTool: ObservableObject, IslandTool {
         return ToolID.zapier.state(value: "\(buttons.count) أزرار",
                                    detail: lastResult.isEmpty ? "اضغط زرًا لتشغيله" : lastResult,
                                    since: since, buttons: Array(refs))
+    }
+}
+
+
+// MARK: - Compass (CoreLocation heading + position)
+
+@MainActor
+final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManagerDelegate {
+    @Published private(set) var heading: Double = 0
+    @Published private(set) var coordinate: CLLocationCoordinate2D?
+    @Published private(set) var altitude: Double?
+    @Published private(set) var running = false
+    @Published private(set) var since = Date()
+    private let manager = CLLocationManager()
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.headingFilter = 1
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+    }
+
+    func start() {
+        manager.requestWhenInUseAuthorization()
+        manager.startUpdatingHeading()
+        manager.startUpdatingLocation()
+        running = true
+        since = Date()
+    }
+
+    func stop() {
+        manager.stopUpdatingHeading()
+        manager.stopUpdatingLocation()
+        running = false
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        let value = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        Task { @MainActor in self.heading = value }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let last = locations.last else { return }
+        Task { @MainActor in
+            self.coordinate = last.coordinate
+            self.altitude = last.verticalAccuracy >= 0 ? last.altitude : nil
+        }
+    }
+
+    func tick() {}
+
+    static func direction(_ deg: Double) -> String {
+        let names = ["ش", "ش ق", "ق", "ج ق", "ج", "ج غ", "غ", "ش غ"]
+        return names[Int((deg + 22.5) / 45) % 8]
+    }
+
+    static func dms(_ value: Double, pos: String, neg: String) -> String {
+        let v = abs(value)
+        let d = Int(v), m = Int((v - Double(d)) * 60), s = Int(((v - Double(d)) * 60 - Double(m)) * 60)
+        return "\(d)° \(m)′ \(s)″ \(value >= 0 ? pos : neg)"
+    }
+
+    var island: AlphaAttributes.ContentState {
+        var st = ToolID.compass.state(value: running ? "\(Int(heading))° \(Self.direction(heading))" : "متوقفة",
+                                      detail: altitude.map { "الارتفاع \(Int($0)) م" } ?? "",
+                                      since: since)
+        st.number = heading
+        if let c = coordinate {
+            st.label1 = Self.dms(c.latitude, pos: "N", neg: "S")
+            st.label2 = Self.dms(c.longitude, pos: "E", neg: "W")
+        }
+        return st
     }
 }

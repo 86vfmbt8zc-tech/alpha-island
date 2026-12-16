@@ -32,6 +32,7 @@ targets:
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: يستخدم الميكروفون لقياس الضجيج ولإبقاء الجزيرة تعمل في الخلفية.
         NSMotionUsageDescription: يستخدم حساسات الحركة لحارس الهاتف.
+        NSLocationWhenInUseUsageDescription: لعرض الاتجاه والإحداثيات في البوصلة.
         NFCReaderUsageDescription: لقراءة بطاقات NFC والكتابة عليها.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

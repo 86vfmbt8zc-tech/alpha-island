@@ -22,6 +22,7 @@ final class Hub: ObservableObject {
     let guardian = GuardTool()
     let network = NetworkTool()
     let noise = NoiseTool()
+    let compass = CompassTool()
     let nfc = NFCTool()
     let zapier = ZapierTool()
 
@@ -53,6 +54,7 @@ final class Hub: ObservableObject {
         case .guardian: return guardian
         case .network: return network
         case .noise: return noise
+        case .compass: return compass
         case .nfc: return nfc
         case .zapier: return zapier
         }
@@ -132,6 +134,7 @@ struct HomeView: View {
                     NavigationLink { GuardScreen(tool: hub.guardian) } label: { ToolRow(id: .guardian, value: LiveValue(tool: hub.guardian)) }
                     NavigationLink { NetworkScreen(tool: hub.network) } label: { ToolRow(id: .network, value: LiveValue(tool: hub.network)) }
                     NavigationLink { NoiseScreen(tool: hub.noise) } label: { ToolRow(id: .noise, value: LiveValue(tool: hub.noise)) }
+                    NavigationLink { CompassScreen(tool: hub.compass) } label: { ToolRow(id: .compass, value: LiveValue(tool: hub.compass)) }
                     NavigationLink { NFCScreen(tool: hub.nfc) } label: { ToolRow(id: .nfc, value: LiveValue(tool: hub.nfc)) }
                     NavigationLink { ZapierScreen(tool: hub.zapier) } label: { ToolRow(id: .zapier, value: LiveValue(tool: hub.zapier)) }
                 }
@@ -366,5 +369,41 @@ struct ZapierScreen: View {
             Section { IslandToggle(id: .zapier) }
         }
         .navigationTitle(ToolID.zapier.title)
+    }
+}
+
+struct CompassScreen: View {
+    @ObservedObject var tool: CompassTool
+    var body: some View {
+        List {
+            Section {
+                ZStack {
+                    Circle().stroke(.quaternary, lineWidth: 2)
+                    ForEach(0..<4) { i in
+                        Text(["ش", "ق", "ج", "غ"][i])
+                            .font(.headline)
+                            .offset(y: -78)
+                            .rotationEffect(.degrees(Double(i) * 90))
+                    }
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(.red)
+                }
+                .rotationEffect(.degrees(-tool.heading))
+                .animation(.easeOut(duration: 0.2), value: tool.heading)
+                .frame(width: 190, height: 190)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            Section {
+                ValueRow(title: "الاتجاه", value: "\(Int(tool.heading))° \(CompassTool.direction(tool.heading))")
+                ValueRow(title: "خط العرض", value: tool.coordinate.map { CompassTool.dms($0.latitude, pos: "N", neg: "S") } ?? "—")
+                ValueRow(title: "خط الطول", value: tool.coordinate.map { CompassTool.dms($0.longitude, pos: "E", neg: "W") } ?? "—")
+                ValueRow(title: "الارتفاع", value: tool.altitude.map { "\(Int($0)) م" } ?? "—")
+                Button(tool.running ? "إيقاف" : "تشغيل") { tool.running ? tool.stop() : tool.start() }
+            }
+            Section { IslandToggle(id: .compass) }
+        }
+        .navigationTitle(ToolID.compass.title)
     }
 }

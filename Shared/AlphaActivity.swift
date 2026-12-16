@@ -14,6 +14,16 @@ struct AlphaAttributes: ActivityAttributes {
         var progress: Double?
         var alert: Bool = false
         var buttons: [ZapButtonRef] = []
+        /// Which custom expanded layout to draw (tool rawValue).
+        var kind: String = ""
+        /// Recent history for charts, oldest first, already scaled 0...1.
+        var series: [Double] = []
+        var series2: [Double] = []
+        /// Free numbers a layout needs (e.g. heading degrees, level).
+        var number: Double = 0
+        var number2: Double = 0
+        var label1: String = ""
+        var label2: String = ""
     }
 
     var name: String
