@@ -23,7 +23,8 @@ struct AlphaLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
                     ExpandedCard(state: s)
-                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 2)
                         .padding(.bottom, 4)
                 }
             } compactLeading: {
@@ -61,84 +62,172 @@ struct ExpandedCard: View {
     }
 }
 
-// MARK: - Network: up/down numbers over a dot chart
+// MARK: - Shared visual system
+
+private func fraction(_ value: Double) -> CGFloat {
+    CGFloat(value.isFinite ? min(max(value, 0), 1) : 0)
+}
+
+private struct IslandHeader: View {
+    var title: String
+    var symbol: String
+    var detail: String
+    var tint: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            Text(title).foregroundStyle(.white.opacity(0.85))
+            Spacer(minLength: 4)
+            Text(detail)
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .font(.system(size: 11, weight: .semibold))
+    }
+}
+
+private struct IslandPanel: ViewModifier {
+    var tint: Color
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 6)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(RadialGradient(colors: [tint.opacity(0.13), Color.black],
+                                         center: .topTrailing, startRadius: 0, endRadius: 180))
+            }
+            .environment(\.colorScheme, .dark)
+            .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+private struct ChartGrid: View {
+    var body: some View {
+        Canvas { context, size in
+            var vertical = Path()
+            for i in 0...24 {
+                let x = size.width * CGFloat(i) / 24
+                vertical.move(to: CGPoint(x: x, y: 0))
+                vertical.addLine(to: CGPoint(x: x, y: size.height))
+            }
+            context.stroke(vertical, with: .color(.white.opacity(0.11)), lineWidth: 0.6)
+            var horizontal = Path()
+            for i in 0...4 {
+                let y = size.height * CGFloat(i) / 4
+                horizontal.move(to: CGPoint(x: 0, y: y))
+                horizontal.addLine(to: CGPoint(x: size.width, y: y))
+            }
+            context.stroke(horizontal, with: .color(.white.opacity(0.07)), lineWidth: 0.6)
+        }
+    }
+}
+
+// MARK: - Network
 
 private struct NetworkCard: View {
     var s: AlphaAttributes.ContentState
     let purple = Color(red: 0.78, green: 0.45, blue: 1)
+    let cyan = Color(red: 0.35, green: 0.86, blue: 1)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Label(s.label1, systemImage: "arrow.down")
-                    .foregroundStyle(purple)
-                Label(s.label2, systemImage: "arrow.up")
-                    .foregroundStyle(.white)
-                Spacer()
-                Text(s.detail).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 5) {
+            IslandHeader(title: "الشبكة", symbol: s.symbol, detail: s.detail, tint: purple)
+            HStack(spacing: 12) {
+                metric("التنزيل", s.label1, "arrow.down", purple)
+                Spacer(minLength: 0)
+                metric("الرفع", s.label2, "arrow.up", cyan)
             }
-            .font(.subheadline.weight(.semibold).monospacedDigit())
-            .labelStyle(.titleAndIcon)
-            GeometryReader { geo in
-                let n = max(s.series.count, 1)
-                let step = geo.size.width / CGFloat(max(n - 1, 1))
-                let mid = geo.size.height / 2
-                ZStack {
-                    ForEach(0..<n, id: \.self) { i in
-                        Rectangle().fill(.white.opacity(0.08))
-                            .frame(width: 1)
-                            .position(x: CGFloat(i) * step, y: mid)
+            Canvas { context, size in
+                let mid = size.height / 2
+                var baseline = Path()
+                baseline.move(to: CGPoint(x: 0, y: mid))
+                baseline.addLine(to: CGPoint(x: size.width, y: mid))
+                context.stroke(baseline, with: .color(.white.opacity(0.28)), lineWidth: 0.7)
+                for (values, color, direction) in [(s.series, purple, CGFloat(-1)), (s.series2, cyan, CGFloat(1))] {
+                    let step = max(0, size.width - 6) / CGFloat(max(values.count - 1, 1))
+                    var line = Path()
+                    for (i, v) in values.enumerated() {
+                        let p = CGPoint(x: 3 + CGFloat(i) * step, y: mid + direction * fraction(v) * max(0, mid - 4))
+                        if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
                     }
-                    Rectangle().fill(.white.opacity(0.25)).frame(height: 1).position(x: geo.size.width / 2, y: mid)
-                    ForEach(Array(s.series.enumerated()), id: \.offset) { i, v in
-                        Circle().fill(purple).frame(width: 4, height: 4)
-                            .position(x: CGFloat(i) * step, y: mid - CGFloat(v) * (mid - 3))
-                    }
-                    ForEach(Array(s.series2.enumerated()), id: \.offset) { i, v in
-                        Circle().fill(.white).frame(width: 4, height: 4)
-                            .position(x: CGFloat(i) * step, y: mid + CGFloat(v) * (mid - 3))
+                    context.stroke(line, with: .color(color.opacity(0.35)), lineWidth: 1)
+                    for (i, v) in values.enumerated() {
+                        let x = 3 + CGFloat(i) * step
+                        let y = mid + direction * fraction(v) * max(0, mid - 4)
+                        context.fill(Path(ellipseIn: CGRect(x: x - 1.7, y: y - 1.7, width: 3.4, height: 3.4)), with: .color(color))
                     }
                 }
             }
-            .frame(height: 56)
+            .background { ChartGrid() }
+            .frame(height: 68)
             HStack {
                 Text("قبل 30 ث")
                 Spacer()
                 Text("الآن")
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.white.opacity(0.50))
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .modifier(IslandPanel(tint: purple))
+    }
+
+    private func metric(_ title: String, _ value: String, _ symbol: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(color)
+            Text(value)
+                .font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
         }
     }
 }
 
-// MARK: - Charge: big ring with side values
+// MARK: - Charge
 
 private struct ChargeCard: View {
     var s: AlphaAttributes.ContentState
-
     var body: some View {
-        HStack(spacing: 16) {
-            SideValue(title: "القدرة", value: s.label1, symbol: "bolt.fill", color: .green)
-            Spacer()
-            ZStack {
-                Circle().stroke(.white.opacity(0.12), lineWidth: 8)
-                Circle()
-                    .trim(from: 0, to: s.number / 100)
-                    .stroke(.green, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
-                    Image(systemName: s.number2 > 0 ? "bolt.fill" : "battery.75percent")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                    Text("\(Int(s.number))%")
-                        .font(.title3.weight(.bold).monospacedDigit())
+        VStack(spacing: 5) {
+            IslandHeader(title: "الشحن", symbol: "bolt.fill", detail: "", tint: .green)
+            HStack(spacing: 8) {
+                SideValue(title: "القدرة", value: s.label1, symbol: "bolt.fill", color: .green)
+                Spacer(minLength: 0)
+                ZStack {
+                    Circle().strokeBorder(.white.opacity(0.09), lineWidth: 9)
+                    Circle()
+                        .trim(from: 0, to: fraction(s.number / 100))
+                        .stroke(AngularGradient(colors: [.teal, .green, .mint, .green], center: .center),
+                                style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(4.5)
+                        .shadow(color: .green.opacity(0.35), radius: 4)
+                    Circle().strokeBorder(.green.opacity(0.22), lineWidth: 1).padding(12)
+                    VStack(spacing: 1) {
+                        Image(systemName: s.number2 > 0 ? "bolt.fill" : "battery.75percent")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.green)
+                        Text("\(Int(s.number))%")
+                            .font(.system(size: 23, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }
+                    .padding(12)
                 }
+                .frame(width: 92, height: 92)
+                Spacer(minLength: 0)
+                SideValue(title: s.number2 > 0 ? "حتى 100%" : "الشاحن", value: s.label2,
+                          symbol: s.number2 > 0 ? "clock.fill" : "powerplug", color: .mint)
             }
-            .frame(width: 76, height: 76)
-            Spacer()
-            SideValue(title: s.number2 > 0 ? "حتى 100%" : "الشاحن", value: s.label2, symbol: s.number2 > 0 ? "clock.fill" : "powerplug", color: .white)
         }
+        .modifier(IslandPanel(tint: .green))
     }
 }
 
@@ -149,19 +238,25 @@ private struct SideValue: View {
     var color: Color
 
     var body: some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).foregroundStyle(color)
+        VStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(color)
             Text(value)
-                .font(.headline.monospacedDigit())
+                .font(.system(size: 16, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(title).font(.caption2).foregroundStyle(.secondary)
+                .minimumScaleFactor(0.5)
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(width: 70)
+        .frame(maxWidth: 84)
     }
 }
 
-// MARK: - Noise: UV-style coloured bars
+// MARK: - Noise
 
 private struct NoiseCard: View {
     var s: AlphaAttributes.ContentState
@@ -177,101 +272,164 @@ private struct NoiseCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+        let tint = color(s.number / 120)
+        VStack(alignment: .leading, spacing: 5) {
+            IslandHeader(title: "الضجيج", symbol: "waveform", detail: s.detail, tint: tint)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text("\(Int(s.number))")
-                    .font(.title.weight(.bold).monospacedDigit())
-                Text("ديسيبل").font(.subheadline.weight(.semibold))
-                Text(s.label1).font(.subheadline).foregroundStyle(color(s.number / 120))
-                Spacer()
-                Text(s.detail).font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 27, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                Text("ديسيبل").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.60))
+                Spacer(minLength: 4)
+                Text(s.label1)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
             }
-            HStack(alignment: .bottom, spacing: 3) {
-                ForEach(Array(s.series.enumerated()), id: \.offset) { _, v in
-                    ZStack(alignment: .bottom) {
-                        Capsule().fill(.white.opacity(0.08))
-                        Capsule().fill(color(v)).frame(height: max(4, 54 * v))
+            Canvas { context, size in
+                let n = max(s.series.count, 24)
+                let step = size.width / CGFloat(n)
+                let width = max(1, step - 2)
+                for i in 0..<n {
+                    let rect = CGRect(x: CGFloat(i) * step + 1, y: 0, width: width, height: size.height)
+                    context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .color(.white.opacity(0.09)))
+                    let index = i - (n - s.series.count)
+                    if s.series.indices.contains(index) {
+                        let v = s.series[index]
+                        let h = max(3, size.height * fraction(v))
+                        let active = CGRect(x: rect.minX, y: size.height - h, width: width, height: h)
+                        context.fill(Path(roundedRect: active, cornerRadius: width / 2), with: .linearGradient(
+                            Gradient(colors: [color(v), color(v).opacity(0.45)]),
+                            startPoint: CGPoint(x: 0, y: active.minY), endPoint: CGPoint(x: 0, y: size.height)))
                     }
-                    .frame(height: 54)
                 }
             }
+            .frame(height: 62)
+            HStack {
+                Text("القياسات الأخيرة")
+                Spacer()
+                Text("الآن")
+            }
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.white.opacity(0.50))
+            .environment(\.layoutDirection, .leftToRight)
         }
+        .modifier(IslandPanel(tint: tint))
     }
 }
 
-// MARK: - Guard: concentric rings + state
+// MARK: - Guardian
 
 private struct GuardCard: View {
     var s: AlphaAttributes.ContentState
 
     var body: some View {
         let color: Color = s.number == 2 ? .red : (s.number == 1 ? .indigo : .gray)
-        HStack(spacing: 14) {
-            ZStack {
-                ForEach(0..<3) { i in
-                    Circle()
-                        .stroke(color.opacity(0.25 + Double(i) * 0.2), lineWidth: 2)
-                        .frame(width: CGFloat(30 + i * 20), height: CGFloat(30 + i * 20))
-                }
-                Image(systemName: s.number == 2 ? "exclamationmark.shield.fill" : "lock.shield.fill")
-                    .font(.title2)
-                    .foregroundStyle(color)
-            }
-            .frame(width: 76, height: 76)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(s.value).font(.title2.weight(.bold))
-                Text(s.detail).font(.subheadline).foregroundStyle(.secondary)
-                HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(Array(s.series.enumerated()), id: \.offset) { _, v in
-                        Capsule().fill(color).frame(width: 3, height: max(2, 18 * v))
+        VStack(alignment: .leading, spacing: 5) {
+            IslandHeader(title: "حارس الهاتف", symbol: "lock.shield", detail: "", tint: color)
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(RadialGradient(colors: [color.opacity(0.28), Color.clear],
+                                                  center: .center, startRadius: 2, endRadius: 45))
+                    ForEach(0..<4) { i in
+                        Circle().stroke(color.opacity(0.48 - Double(i) * 0.10), lineWidth: 1)
+                            .frame(width: CGFloat(32 + i * 16), height: CGFloat(32 + i * 16))
                     }
+                    Image(systemName: s.number == 2 ? "exclamationmark.shield.fill" : "lock.shield.fill")
+                        .font(.system(size: 25, weight: .medium))
+                        .foregroundStyle(color)
+                        .shadow(color: color.opacity(0.55), radius: 5)
                 }
-                .frame(height: 18, alignment: .bottom)
+                .frame(width: 86, height: 86)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(s.value).font(.system(size: 21, weight: .bold))
+                            .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                        Spacer(minLength: 0)
+                        Text(s.since, style: .timer)
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(color)
+                    }
+                    Text(s.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.60))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                    Canvas { context, size in
+                        let n = max(s.series.count, 1)
+                        let step = size.width / CGFloat(n)
+                        for (i, value) in s.series.enumerated() {
+                            let h = max(2, size.height * fraction(value))
+                            let rect = CGRect(x: CGFloat(i) * step, y: size.height - h,
+                                              width: max(1, step - 2), height: h)
+                            context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
+                        }
+                    }
+                    .background { ChartGrid() }
+                    .frame(height: 30)
+                }
             }
-            Spacer()
-            Text(s.since, style: .timer)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
+        .modifier(IslandPanel(tint: color))
     }
 }
 
-// MARK: - Compass: coordinates + dial
+// MARK: - Compass
 
 private struct CompassCard: View {
     var s: AlphaAttributes.ContentState
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(s.label1.isEmpty ? "—" : s.label1)
-                        .font(.headline.monospacedDigit()).foregroundStyle(.orange)
-                    Text("خط العرض").font(.caption2).foregroundStyle(.secondary)
+        VStack(spacing: 5) {
+            IslandHeader(title: "البوصلة", symbol: "location.north.line", detail: s.value, tint: .orange)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    coordinate("خط العرض", s.label1)
+                    coordinate("خط الطول", s.label2)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(s.label2.isEmpty ? "—" : s.label2)
-                        .font(.headline.monospacedDigit()).foregroundStyle(.orange)
-                    Text("خط الطول").font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                ZStack {
+                    Circle().fill(.black)
+                    Circle().strokeBorder(.white.opacity(0.17), lineWidth: 8)
+                    Circle().strokeBorder(.orange.opacity(0.65), lineWidth: 1).padding(9)
+                    Circle().strokeBorder(.white.opacity(0.18), lineWidth: 0.6).padding(25)
+                    ForEach(0..<60) { i in
+                        Rectangle()
+                            .fill(i % 5 == 0 ? Color.white.opacity(0.85) : Color.white.opacity(0.25))
+                            .frame(width: i % 5 == 0 ? 1.4 : 0.7, height: i % 5 == 0 ? 7 : 3)
+                            .offset(y: -41)
+                            .rotationEffect(.degrees(Double(i) * 6))
+                    }
+                    ForEach(0..<4) { i in
+                        Text(["ش", "ق", "ج", "غ"][i])
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(i == 0 ? Color.orange : Color.white)
+                            .rotationEffect(.degrees(-Double(i) * 90 + s.number))
+                            .offset(y: -29)
+                            .rotationEffect(.degrees(Double(i) * 90))
+                    }
+                    Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.6).padding(35)
                 }
+                .rotationEffect(.degrees(-s.number))
+                .overlay {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.orange)
+                        .shadow(color: .orange.opacity(0.6), radius: 4)
+                }
+                .frame(width: 94, height: 94)
             }
-            Spacer()
-            ZStack {
-                Circle().fill(.white)
-                Circle().stroke(.black.opacity(0.15), lineWidth: 1).padding(10)
-                ForEach(0..<4) { i in
-                    Text(["ش", "ق", "ج", "غ"][i])
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(i == 0 ? .red : .black)
-                        .offset(y: -30)
-                        .rotationEffect(.degrees(Double(i) * 90))
-                }
-                Image(systemName: "location.north.fill")
-                    .foregroundStyle(.red)
-                    .rotationEffect(.degrees(s.number))
-            }
-            .rotationEffect(.degrees(-s.number))
-            .frame(width: 80, height: 80)
+        }
+        .modifier(IslandPanel(tint: .orange))
+    }
+
+    private func coordinate(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value.isEmpty ? "—" : value)
+                .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.orange)
+                .lineLimit(1).minimumScaleFactor(0.55)
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
         }
     }
 }
