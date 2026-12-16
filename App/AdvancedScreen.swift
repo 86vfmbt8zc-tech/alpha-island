@@ -76,13 +76,7 @@ struct AdvancedScreen: View {
                 }
                 VStack(alignment:.leading,spacing:12) {
                     Button {
-                        if tool.running {
-                            if hub.islandTool == tool.id { hub.islandTool = nil }
-                            tool.stop()
-                        } else {
-                            if tool.id == .vision { hub.lidar.stop(); hub.navigation.stopCamera() }
-                            tool.start()
-                        }
+                        tool.running ? hub.finish(tool.id) : hub.begin(tool.id)
                     } label: {
                         Label(tool.running ? "إيقاف" : (tool.id == .internetPro ? "بدء فحص الإنترنت" : "بدء الأداة"),
                               systemImage:tool.running ? "stop.fill" : "play.fill")

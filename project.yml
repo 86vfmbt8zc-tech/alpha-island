@@ -32,7 +32,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
-        UIBackgroundModes: [audio, location]
+        UIBackgroundModes: [audio, location, bluetooth-central]
         NSMicrophoneUsageDescription: يستخدم الميكروفون فقط عند تشغيل قياس الضجيج أو تحليل الصوت والترددات.
         NSMotionUsageDescription: يستخدم حساسات الحركة لقياس الميل والتسارع والاهتزاز والخطوات.
         NSBluetoothAlwaysUsageDescription: لعرض أجهزة البلوتوث التي تبث إشارات قريبة عند تشغيل الرادار.

@@ -60,6 +60,103 @@ enum NativePrimary {
 }
 
 // Apple system symbols and SwiftUI's own gauge styles; no imported Apple app screenshots.
+// Calibrated phone inclination, not the vehicle's own suspension measurement.
+struct AlphaTiltGauge: View {
+    let angle: Double?
+    var front = false
+    var small = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var tint:Color { front ? .orange : .mint }
+    var body: some View {
+        let a = angle.map { min(max($0,-90),90) }
+        ZStack {
+            Canvas { context,size in
+                let r = min(size.width,size.height)/2
+                let c = CGPoint(x:size.width/2,y:size.height/2)
+                for i in 0..<32 {
+                    let theta = Double(i)*Double.pi/16 - Double.pi/2
+                    let shift = (a ?? 0)*Double.pi/180
+                    let t = theta+shift
+                    let inner = r*(i%8 == 0 ? 0.72 : 0.80)
+                    let outer = r*0.94
+                    var tick = Path()
+                    tick.move(to:CGPoint(x:c.x+CGFloat(cos(t))*inner,y:c.y+CGFloat(sin(t))*inner))
+                    tick.addLine(to:CGPoint(x:c.x+CGFloat(cos(t))*outer,y:c.y+CGFloat(sin(t))*outer))
+                    context.stroke(tick,with:.color(a != nil && i>8 && i<24 ? tint : Color.white.opacity(0.13)),style:StrokeStyle(lineWidth:small ? 2.4 : 5,lineCap:.round))
+                }
+            }
+            Image(systemName:front ? "car.fill" : "car.side.fill")
+                .resizable().scaledToFit()
+                .frame(width:small ? 31 : 64,height:small ? 23 : 45)
+                .foregroundStyle(a == nil ? Color.secondary : Color.white)
+                .rotationEffect(.degrees(a ?? 0))
+        }
+        .aspectRatio(1,contentMode:.fit)
+        .animation(reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.83),value:a)
+        .accessibilityLabel(front ? "الميل الجانبي" : "الميل الطولي")
+        .accessibilityValue(a.map { String(format:"%.0f°",$0) } ?? "غير متاح")
+    }
+}
+
+// RSSI rings represent relative signal-strength groups only. Azimuth is a layout slot, not a location.
+struct AlphaSignalRadar: View {
+    let values:[Double]
+    var small = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body:some View {
+        GeometryReader { proxy in
+            let side=min(proxy.size.width,proxy.size.height)
+            let center=CGPoint(x:proxy.size.width/2,y:proxy.size.height/2)
+            ZStack {
+                Canvas { ctx,_ in
+                    for i in 1...3 {
+                        let radius=side*CGFloat(i)*0.145
+                        let rect=CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2)
+                        ctx.stroke(Path(ellipseIn:rect),with:.color(.white.opacity(i==3 ? 0.20 : 0.12)),lineWidth:1)
+                    }
+                    var axis=Path()
+                    axis.move(to:CGPoint(x:center.x-side*0.44,y:center.y))
+                    axis.addLine(to:CGPoint(x:center.x+side*0.44,y:center.y))
+                    axis.move(to:CGPoint(x:center.x,y:center.y-side*0.44))
+                    axis.addLine(to:CGPoint(x:center.x,y:center.y+side*0.44))
+                    ctx.stroke(axis,with:.color(.white.opacity(0.055)),lineWidth:1)
+                }
+                Circle().fill(Color.cyan.opacity(0.10)).frame(width:side*0.21,height:side*0.21)
+                Image(systemName:"iphone").font(.system(size:side*0.12,weight:.semibold)).foregroundStyle(.cyan)
+                ForEach(Array(values.prefix(8).enumerated()),id:\.offset) { index,value in
+                    let v=min(max(value,0),1)
+                    let radius=side*(v >= 0.65 ? 0.17 : (v >= 0.40 ? 0.30 : 0.42))
+                    let angle=Double(index)*2.39996323 - Double.pi/2
+                    let color:Color = v >= 0.65 ? .green : (v >= 0.40 ? .yellow : .orange)
+                    Circle().fill(color)
+                        .frame(width:side*(small ? 0.09 : 0.047),height:side*(small ? 0.09 : 0.047))
+                        .shadow(color:color.opacity(0.65),radius:small ? 2 : 5)
+                        .position(x:center.x+CGFloat(cos(angle))*radius,y:center.y+CGFloat(sin(angle))*radius)
+                }
+            }
+        }
+        .aspectRatio(1,contentMode:.fit)
+        .animation(reduceMotion ? nil : .easeInOut(duration:0.3),value:values)
+        .accessibilityLabel("مجموعات قوة الإشارة، ليست مواقع حقيقية")
+    }
+}
+
+struct AlphaSignalStrip: View {
+    let values:[Double]
+    var tint:Color = .cyan
+    var body:some View {
+        GeometryReader { proxy in
+            HStack(alignment:.bottom,spacing:3) {
+                ForEach(Array(values.suffix(16).enumerated()),id:\.offset) { _,value in
+                    Capsule().fill(tint.opacity(0.88))
+                        .frame(height:max(2,proxy.size.height*CGFloat(min(max(value,0),1))))
+                        .frame(maxWidth:.infinity)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+        }.accessibilityHidden(true)
+    }
+}
+
 struct NativeInstrumentGraphic: View {
     let state: AlphaAttributes.ContentState
     let valid: Bool
@@ -91,18 +188,18 @@ struct NativeInstrumentGraphic: View {
         Group {
             switch state.kind {
             case "drive":
-                let pitch = valid ? NativePrimary.pitch(state) : nil
-                VStack(spacing: compact ? 3 : 9) {
-                    Image(systemName: "car.side.fill")
-                        .font(.system(size: compact ? 30 : 83, weight: .regular))
-                        .rotationEffect(.degrees(pitch ?? 0))
-                        .foregroundStyle(pitch != nil ? Color.primary : Color.secondary)
-                    if let pitch {
-                        Text(String(format: "%.0f°", pitch))
-                            .font(compact ? .caption2.weight(.medium) : .title2.weight(.medium))
-                            .foregroundStyle(color)
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
+                if compact {
+                    AlphaTiltGauge(angle:valid ? NativePrimary.pitch(state) : nil,small:true)
+                } else {
+                    HStack(spacing:18) {
+                        VStack(spacing:6) {
+                            AlphaTiltGauge(angle:valid ? NativePrimary.pitch(state) : nil)
+                            Text("طولي").font(.caption).foregroundStyle(.secondary)
+                        }
+                        VStack(spacing:6) {
+                            AlphaTiltGauge(angle:valid && NativePrimary.pitch(state) != nil ? state.number2 : nil,front:true)
+                            Text("جانبي").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             case "charge":
@@ -126,11 +223,11 @@ struct NativeInstrumentGraphic: View {
                 }
             case "bluetooth":
                 // Symbol indicates scanning, never a measured direction or distance.
-                systemSymbol("antenna.radiowaves.left.and.right")
+                AlphaSignalRadar(values:valid ? state.series : [],small:compact)
             case "network":
-                systemSymbol("arrow.up.arrow.down")
+                if valid && !state.series.isEmpty { AlphaSignalStrip(values:state.series) } else { systemSymbol("arrow.up.arrow.down") }
             case "magnetic":
-                systemSymbol("waveform.path")
+                if valid && !state.series.isEmpty { AlphaSignalStrip(values:state.series,tint:.purple) } else { systemSymbol("waveform.path") }
             case "trip":
                 systemSymbol("location.fill")
             default:
@@ -156,12 +253,14 @@ struct NativeHero:View {
     var body:some View {
         VStack(spacing:11) {
             NativeInstrumentGraphic(state:state,valid:valid)
-                .frame(width:172,height:172).padding(.top,7)
+                .frame(maxWidth:state.kind == "drive" ? 280 : 206)
+                .frame(height:state.kind == "bluetooth" ? 206 : 138).padding(.top,7)
             Text(valid ? NativePrimary.value(state) : "—")
                 .font(.system(size:48,weight:.semibold,design:.rounded).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.45)
                 .contentTransition(.numericText())
             Text(NativePrimary.unit(state)).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            if state.kind == "bluetooth" { Text("قوة الإشارة • لا اتجاه جغرافي").font(.caption2).foregroundStyle(.secondary) }
             if valid {
                 HStack(spacing:8) {
                     ForEach(Array(NativePrimary.secondary(state).enumerated()),id:\.offset) { _,item in
@@ -180,47 +279,72 @@ struct NativeHero:View {
 }
 
 struct NativeIslandPrimary: View {
-    let state: AlphaAttributes.ContentState
-    let mode: IslandMode
+    let state:AlphaAttributes.ContentState
+    let mode:IslandMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var body: some View {
-        let details = NativePrimary.secondary(state).filter { !$0.1.isEmpty && $0.1 != "—" }
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(NativePrimary.value(state))
-                        .font(.system(size: 30, weight: .semibold).monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.55)
-                        .contentTransition(.numericText())
-                    if state.kind != "charge" && state.kind != "trip" {
-                        Text(NativePrimary.unit(state))
-                            .font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.65)
-                    }
+    private var tint:Color { NativePrimary.color(state) }
+    private func metric(_ value:String,_ title:String,_ color:Color = .white)->some View {
+        VStack(spacing:3) {
+            Text(value.isEmpty ? "—" : value)
+                .font(.system(size:20,weight:.semibold,design:.rounded).monospacedDigit())
+                .foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+            Text(title).font(.system(size:10,weight:.medium)).foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth:.infinity)
+    }
+    var body:some View {
+        Group {
+            switch state.kind {
+            case "drive":
+                HStack(spacing:8) {
+                    VStack(spacing:3) {
+                        AlphaTiltGauge(angle:NativePrimary.pitch(state),small:true).frame(width:53,height:53)
+                        Text(NativePrimary.pitch(state) != nil ? state.label2 : "—").font(.caption.weight(.semibold)).foregroundStyle(.mint)
+                    }.frame(maxWidth:.infinity)
+                    metric(state.value,state.value == "—" ? "GPS" : "كم/س")
+                    VStack(spacing:3) {
+                        AlphaTiltGauge(angle:NativePrimary.pitch(state) != nil ? state.number2 : nil,front:true,small:true).frame(width:53,height:53)
+                        Text(NativePrimary.pitch(state) != nil ? String(format:"%.0f°",state.number2) : "—").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    }.frame(maxWidth:.infinity)
                 }
-                if !details.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(details.prefix(2).enumerated()), id: \.offset) { _, item in
-                                Text(item.0 + " " + item.1)
-                                    .font(.caption2.weight(.medium)).lineLimit(1).fixedSize()
-                            }
-                        }
-                        Text(details[0].0 + " " + details[0].1)
-                            .font(.caption2.weight(.medium)).lineLimit(1)
+            case "bluetooth":
+                HStack(spacing:9) {
+                    metric(state.value,"أجهزة تبث")
+                    AlphaSignalRadar(values:state.series,small:true).frame(width:65,height:65)
+                    metric(state.label1,"أقوى إشارة",.cyan)
+                }
+            case "charge":
+                VStack(spacing:6) {
+                    HStack(spacing:10) {
+                        NativeInstrumentGraphic(state:state,valid:true,compact:true,animate:mode == .live).frame(width:48,height:40)
+                        metric(state.value,"البطارية",tint)
+                        metric(state.label1,"القدرة")
                     }
-                    .foregroundStyle(.secondary)
-                } else {
-                    Text(NativePrimary.unit(state)).font(.caption2).foregroundStyle(.secondary)
+                    ProgressView(value:min(max(state.number/100,0),1))
+                        .tint(tint)
+                        .padding(.horizontal,6)
+                }
+            case "network","magnetic","noise":
+                HStack(spacing:8) {
+                    metric(NativePrimary.value(state),NativePrimary.unit(state))
+                    if !state.series.isEmpty {
+                        AlphaSignalStrip(values:state.series,tint:tint).frame(width:64,height:35)
+                    } else { NativeInstrumentGraphic(state:state,valid:true,compact:true,animate:mode == .live).frame(width:44,height:42) }
+                    if let item=NativePrimary.secondary(state).first { metric(item.1,item.0,tint) }
+                }
+            default:
+                HStack(spacing:8) {
+                    metric(NativePrimary.value(state),NativePrimary.unit(state))
+                    NativeInstrumentGraphic(state:state,valid:true,compact:true,animate:mode == .live)
+                        .frame(width:53,height:53)
+                    if let item=NativePrimary.secondary(state).first { metric(item.1,item.0,tint) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            NativeInstrumentGraphic(state: state, valid: true, compact: true, animate: mode == .live)
-                .frame(width: 58, height: 58)
-                .opacity(mode == .snapshot ? 0.55 : 1)
         }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, minHeight: 62)
-        .animation(reduceMotion || mode != .live ? nil : .easeInOut(duration: 0.25), value: NativePrimary.value(state))
+        .padding(.horizontal,8)
+        .frame(maxWidth:.infinity,minHeight:65)
+        .opacity(mode == .snapshot ? 0.72 : 1)
+        .animation(reduceMotion || mode != .live ? nil : .easeInOut(duration:0.25),value:NativePrimary.value(state))
     }
 }

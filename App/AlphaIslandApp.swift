@@ -5,12 +5,17 @@ import SwiftUI
 struct AlphaIslandApp: App {
     @StateObject private var hub = Hub()
     @State private var showIntro = true
+    @AppStorage("alpha.welcome.v21") private var welcomed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some Scene {
         WindowGroup {
             ZStack {
-                HomeView()
+                if welcomed {
+                    HomeView()
+                } else {
+                    AlphaWelcome { welcomed = true }
+                }
                 if showIntro {
                     AlphaIntro()
                         .transition(.opacity)
@@ -64,9 +69,17 @@ final class Hub: ObservableObject {
             guard oldValue != islandTool else { return }
             UserDefaults.standard.set(islandTool?.rawValue,forKey:"island.tool")
             if let old=oldValue { stopSelected(old) }
-            if let id=islandTool,foreground { startSelected(id,explicit:true) }
             if foreground { reconcileActivity(allowCreate:true) }
             else if islandTool == nil { endActivity() }
+        }
+    }
+    @Published var automaticIsland = UserDefaults.standard.object(forKey:"alpha.autoIsland") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(automaticIsland,forKey:"alpha.autoIsland") }
+    }
+    @Published var backgroundEnabled = UserDefaults.standard.object(forKey:"alpha.background") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(backgroundEnabled,forKey:"alpha.background")
+            applyBackgroundPreference()
         }
     }
     @Published private(set) var islandMessage = ""
@@ -84,6 +97,11 @@ final class Hub: ObservableObject {
     private var endingIDs = Set<String>()
 
     init() {
+        bluetooth.onMeasurement = { [weak self] in self?.sensorDidUpdate(.bluetooth) }
+        steps.onMeasurement = { [weak self] in self?.sensorDidUpdate(.steps) }
+        drive.onMeasurement = { [weak self] in self?.sensorDidUpdate(.drive) }
+        trip.onMeasurement = { [weak self] in self?.sensorDidUpdate(.trip) }
+        navigation.onMeasurement = { [weak self] in self?.sensorDidUpdate(.navigation) }
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for:.seconds(1))
@@ -93,12 +111,64 @@ final class Hub: ObservableObject {
         }
     }
 
+    private func sensorDidUpdate(_ id:ToolID) {
+        guard islandTool == id else { return }
+        if lastPushed?.islandMode != .live || Date().timeIntervalSince(lastPushAt) >= (foreground ? 1 : 3) { pushIsland() }
+    }
+
+    func activateIsland(_ id:ToolID) {
+        guard automaticIsland else { return }
+        if islandTool == id {
+            reconcileActivity(allowCreate:true)
+            return
+        }
+        islandTool = id
+    }
+
+    func begin(_ id:ToolID) {
+        activateIsland(id)
+        applyBackgroundPreference()
+        if id == .guardian { guardian.arm() }
+        else if id == .lidar { vision.stop(); navigation.stopCamera(); lidar.start() }
+        else if let s = sensor(id) { s.start() }
+        else if let a = advanced(id) {
+            if id == .vision { lidar.stop(); navigation.stopCamera() }
+            a.start()
+        } else { startSelected(id,explicit:true) }
+        pushIsland(force:true)
+    }
+
+    func finish(_ id:ToolID) {
+        if islandTool == id { islandTool = nil }
+        stopSelected(id)
+        if id == .trip { trip.stop() }
+    }
+
+    func visit(_ id:ToolID) {
+        // Passive readings can appear as soon as the user opens a tool.
+        // Never start sensitive sensors (camera, microphone, location) just by navigation.
+        if id == .charge || id == .network || id == .zapier {
+            activateIsland(id)
+        }
+    }
+
+    private func applyBackgroundPreference() {
+        drive.backgroundAllowed = backgroundEnabled
+        trip.backgroundAllowed = backgroundEnabled
+        navigation.backgroundAllowed = backgroundEnabled
+        bluetooth.backgroundAllowed = backgroundEnabled
+        if !backgroundEnabled && !foreground {
+            drive.stop(); trip.stop(); navigation.stop(); noise.stop(); soundAI.stop(); spectrum.stop(); bluetooth.stop(); steps.stop()
+        }
+    }
+
     private func startSelected(_ id:ToolID,explicit:Bool) {
+        applyBackgroundPreference()
         if id == .compass, explicit, !compass.running { compass.start() }
         if id == .noise, explicit, !noise.running { noise.start() }
         if id == .drive, explicit, !drive.running { drive.start() }
-        if let sensor=sensor(id),id != .lidar,(explicit || id != .bluetooth) { sensor.start() }
-        if let advanced=advanced(id),advanced.canAutoStart { advanced.start() }
+        if let sensor=sensor(id),id != .lidar,explicit { sensor.start() }
+        if let advanced=advanced(id),advanced.canAutoStart,explicit { advanced.start() }
         if explicit && (id == .soundAI || id == .spectrum) { advanced(id)?.start() }
     }
 
@@ -116,12 +186,15 @@ final class Hub: ObservableObject {
         switch phase {
         case .active:
             foreground = true
+            applyBackgroundPreference()
+            bluetooth.setBackground(false)
             frozen = nil
             charge.tick()
             if !enteredForeground {
                 enteredForeground = true
                 // Restoring a saved choice never silently starts audio or GPS.
-                if let id=islandTool { startSelected(id,explicit:false) }
+                // A saved choice is not consent to restart a sensor. Passive tools only.
+                if let id=islandTool, ![ToolID.charge,.network,.zapier].contains(id) { islandTool=nil }
                 reconcileActivity(allowCreate:true)
             } else {
                 if let id=resumeSensor,id == islandTool {
@@ -143,11 +216,20 @@ final class Hub: ObservableObject {
                 if let a=advanced(id),a.running,a.canAutoStart { resumeSensor=id }
             }
             foreground = false
+            let bleLiveActivity = islandTool == .bluetooth && activity?.activityState == .active
+            bluetooth.setBackground(true, liveActivity:bleLiveActivity)
+            if !backgroundEnabled {
+                drive.stop(); trip.stop(); navigation.stop(); noise.stop(); soundAI.stop(); spectrum.stop()
+            }
             compass.stop()
             guardian.disarm()
-            for id in [ToolID.force,.thermal,.bluetooth,.barometer,.magnetic,.lidar,.steps,.vibration] { sensor(id)?.stop() }
+            for id in [ToolID.force,.thermal,.bluetooth,.barometer,.magnetic,.lidar,.steps,.vibration] {
+                if backgroundEnabled && (id == .bluetooth || id == .steps) { continue }
+                sensor(id)?.stop()
+            }
             vision.stop(); uwb.stop(); navigation.stopCamera()
             systemMonitor.stop(); horizon.stop()
+            if !backgroundEnabled { navigation.stop() }
             pushIsland(force:true)
         case .inactive: break
         @unknown default: break
@@ -221,8 +303,11 @@ final class Hub: ObservableObject {
             vision.tick(); uwb.tick(); systemMonitor.tick(); horizon.tick()
         }
         // Only actual running audio/location sessions may continue in background.
-        noise.tick(); drive.tick(); soundAI.tick(); spectrum.tick(); trip.tick()
-        navigation.tick(); internetPro.tick()
+        if foreground || backgroundEnabled {
+            noise.tick(); drive.tick(); soundAI.tick(); spectrum.tick(); trip.tick(); navigation.tick()
+            if !foreground && backgroundEnabled { bluetooth.tick(); steps.tick() }
+        }
+        internetPro.tick()
         pushIsland()
     }
 
@@ -252,12 +337,14 @@ final class Hub: ObservableObject {
         }
         let errorWords=["غير مسموح","غير مدعوم","غير متاح","تعذّر","لا يدعم","البلوتوث مغلق","البلوتوث غير مسموح"]
         var error=errorWords.contains { st.detail.contains($0) } && !hasReading && !finished
-        if background && !IslandPolicy.backgroundKinds.contains(id.rawValue),id != .zapier {
+        let canContinue = IslandPolicy.canContinue(id.rawValue, enabled:backgroundEnabled)
+        var showFrozen = false
+        if background && (!canContinue || (!hasReading && !error)),id != .zapier {
             if let snapshot=frozen,snapshot.kind == id.rawValue,IslandPolicy.canFreeze(id.rawValue),!finished {
-                st=snapshot;hasReading=true;date=snapshot.sampledAt;error=false
+                st=snapshot;hasReading=true;date=snapshot.sampledAt;error=false;showFrozen=true
             } else if !finished { hasReading=false }
         }
-        let mode=IslandPolicy.mode(kind:id.rawValue,background:background,active:active,hasReading:hasReading,error:error,finished:finished)
+        let mode=IslandPolicy.mode(kind:id.rawValue,background:background,active:active,hasReading:hasReading,error:error,finished:finished,backgroundEnabled:backgroundEnabled && !showFrozen)
         st.islandMode=mode
         st.sampledAt=(mode == .live || mode == .snapshot || mode == .result) ? date : nil
         // Sensitive NFC contents and OCR text stay inside the app.
@@ -267,6 +354,7 @@ final class Hub: ObservableObject {
         if id == .vision { st.label1="";st.label2="";st.detail=hasReading ? "تحليل محلي للمشهد" : st.detail }
         if id == .compass { st.label1="";st.label2="" }
         if id == .navigation { st.label1="" }
+        if background && id == .bluetooth && canContinue && !showFrozen { st.detail=bluetooth.isWideBackgroundScan ? "فحص BLE موسّع" : "فحص BLE محدود" }
         if mode == .waiting || mode == .paused || mode == .unavailable || (mode == .ready && id != .zapier) {
             st.value="—";st.series=[];st.series2=[];st.progress=nil;st.number=0;st.number2=0;st.label1="";st.label2="";st.alert=false
         }
@@ -334,6 +422,7 @@ final class Hub: ObservableObject {
     private func pushIsland(force:Bool=false) {
         guard let id=islandTool else { return }
         var state=makeState(id,background:!foreground)
+        if !foreground && state.islandMode == .live && IslandPolicy.canFreeze(id.rawValue) { frozen=state }
         // Do not change timestamps of frozen readings. Unchanged live values receive a heartbeat.
         let old=lastPushed
         var comparable=state; comparable.sampledAt=old?.sampledAt
@@ -372,6 +461,7 @@ struct HomeView: View {
     @State private var route: [String] = []
     @State private var category: AlphaCategory = .all
     @State private var showAll = false
+    @State private var showSettings = false
     @State private var query = ""
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -478,9 +568,11 @@ struct HomeView: View {
              .background(AlphaBackdrop(accent: holdingsGold))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات") } }
+            .sheet(isPresented:$showSettings) { AlphaPreferences() }
 
             .navigationDestination(for: String.self) { raw in
-                if let id = ToolID(rawValue: raw) { destination(id).alphaReveal() }
+                if let id = ToolID(rawValue: raw) { destination(id).alphaReveal().onAppear { hub.visit(id) } }
             }
         }
         .onOpenURL { url in
@@ -644,9 +736,9 @@ struct IslandToggle: View {
     @EnvironmentObject private var hub: Hub
     var id: ToolID
     var body: some View {
-        Toggle(isOn: Binding(get: { hub.islandTool == id }, set: { hub.islandTool = $0 ? id : nil })) {
+        Toggle(isOn: Binding(get: { hub.islandTool == id }, set: { enabled in if enabled { hub.islandTool=id } else if hub.islandTool == id { hub.islandTool=nil } })) {
             VStack(alignment:.leading,spacing:4) {
-                SettingsRow(symbol:"capsule.fill",color:.black,title:"اعرضها في الجزيرة")
+                SettingsRow(symbol:"capsule.fill",color:.black,title:"الجزيرة")
                 Text(IslandPolicy.capability(id.rawValue)).font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -692,6 +784,7 @@ struct ChargeScreen: View {
 }
 
 struct GuardScreen: View {
+    @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: GuardTool
     var body: some View {
         List {
@@ -709,7 +802,7 @@ struct GuardScreen: View {
             }
             Section {
                 Button(tool.isOn ? "إيقاف الحارس" : "تفعيل الحارس") {
-                    tool.isOn ? tool.disarm() : tool.arm()
+                    tool.isOn ? hub.finish(.guardian) : hub.begin(.guardian)
                 }
                 .foregroundStyle(tool.isOn ? .red : .accentColor)
                 VStack(alignment: .leading) {
@@ -752,6 +845,7 @@ struct NetworkScreen: View {
 }
 
 struct NoiseScreen: View {
+    @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: NoiseTool
     @ObservedObject private var audio = AudioHub.shared
     var body: some View {
@@ -761,7 +855,7 @@ struct NoiseScreen: View {
             }
             Section {
                 Button(tool.running ? "إيقاف" : "ابدأ القياس") {
-                    tool.running ? tool.stop() : tool.start()
+                    tool.running ? hub.finish(.noise) : hub.begin(.noise)
                 }
                 ValueRow(title: "الأعلى", value: "\(Int(tool.peak)) ديسيبل")
             } footer: {
@@ -778,6 +872,7 @@ struct NoiseScreen: View {
 }
 
 struct NFCScreen: View {
+    @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: NFCTool
     @State private var text = ""
     var body: some View {
@@ -786,9 +881,9 @@ struct NFCScreen: View {
                 Text(tool.lastRead).textSelection(.enabled)
             }
             Section {
-                Button("قراءة بطاقة") { tool.read() }
+                Button("قراءة بطاقة") { hub.activateIsland(.nfc); tool.read() }
                 TextField("نص أو رابط للكتابة", text: $text)
-                Button("كتابة على بطاقة") { tool.write(text) }
+                Button("كتابة على بطاقة") { hub.activateIsland(.nfc); tool.write(text) }
             } footer: {
                 Text(tool.status.isEmpty ? "يقرأ ويكتب بطاقات NDEF (ستيكرات NFC، بطاقات الفندق القابلة للكتابة)." : tool.status)
             }
@@ -841,6 +936,7 @@ struct ZapierScreen: View {
 }
 
 struct CompassScreen: View {
+    @EnvironmentObject private var hub: Hub
     @ObservedObject var tool: CompassTool
     var body: some View {
         List {
@@ -868,7 +964,7 @@ struct CompassScreen: View {
                 ValueRow(title: "خط العرض", value: tool.coordinate.map { CompassTool.dms($0.latitude, pos: "ش", neg: "ج") } ?? "—")
                 ValueRow(title: "خط الطول", value: tool.coordinate.map { CompassTool.dms($0.longitude, pos: "ق", neg: "غ") } ?? "—")
                 ValueRow(title: "الارتفاع", value: tool.altitude.map { "\(Int($0)) م" } ?? "—")
-                Button(tool.running ? "إيقاف" : "تشغيل") { tool.running ? tool.stop() : tool.start() }
+                Button(tool.running ? "إيقاف" : "تشغيل") { tool.running ? hub.finish(.compass) : hub.begin(.compass) }
             }
             Section { IslandToggle(id: .compass) }
         }
@@ -895,10 +991,7 @@ struct DriveScreen: View {
             }
             Section {
                 Button(tool.running ? "إيقاف القياس" : "بدء القياس") {
-                    if tool.running {
-                        if hub.islandTool == .drive { hub.islandTool = nil }
-                        tool.stop()
-                    } else { tool.start() }
+                    tool.running ? hub.finish(.drive) : hub.begin(.drive)
                 }
                 .foregroundStyle(tool.running ? .red : .orange)
                 Button {

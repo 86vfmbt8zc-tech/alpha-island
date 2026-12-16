@@ -11,11 +11,16 @@ import AVFoundation
 @MainActor
 final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManagerDelegate {
     let id: ToolID
+    var backgroundAllowed = false
+    private var backgroundScan = false
+    private(set) var isWideBackgroundScan = false
+    var onMeasurement:(()->Void)?
+    private let backgroundServices = ["180D","180F","180A","1812","1816","1818","1809","181A","1802"].map { CBUUID(string:$0) }
     @Published private(set) var running = false
     @Published private(set) var lastSampleAt: Date?
     var hasReading: Bool {
         guard running,value != "—",let date = lastSampleAt else { return false }
-        let ttl: TimeInterval = id == .steps ? 300 : (id == .barometer ? 20 : 5)
+        let ttl: TimeInterval = id == .steps ? 300 : (id == .bluetooth && backgroundScan ? 90 : (id == .barometer ? 20 : 5))
         return Date().timeIntervalSince(date) < ttl
     }
     @Published private(set) var value = "—"
@@ -83,7 +88,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         switch id {
         case .force: return "التسارع الخطي من حساس الحركة بعد إزالة الجاذبية. القيمة بوحدة جي، وليست قياسًا معتمدًا لقوة السيارة."
         case .thermal: return "حالة الحرارة التي يبلغ عنها iOS، وليست درجة حرارة المعالج بالمئوية."
-        case .bluetooth: return "يعرض الأجهزة التي تبث إشارات بلوتوث منخفض الطاقة وقوة الإشارة بالديسيبل. لا يحدد الاتجاه أو المسافة ولا يتصل بالأجهزة."
+        case .bluetooth: return "يعرض الأجهزة التي تبث إشارات بلوتوث منخفض الطاقة وقوة الإشارة بالديسيبل. لا يحدد الاتجاه أو المسافة ولا يتصل بالأجهزة. حلقات القرب تعتمد على قوة الإشارة فقط، ومواقع الرموز حول الدائرة ترتيب بصري."
         case .barometer: return "الضغط الفعلي من البارومتر والارتفاع النسبي منذ بدء القياس، وليس الارتفاع عن سطح البحر."
         case .magnetic: return "المجال المغناطيسي المحيط بوحدة ميكروتسلا. المعادن والمغناطيسات القريبة تؤثر في القراءة."
         case .lidar: return "وجّه الكاميرا إلى الجسم داخل علامة التصويب. العمق تقريبي ويُقاس في مقدمة التطبيق فقط. تتوقف الكاميرا عند الخروج."
@@ -167,6 +172,29 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         }
     }
 
+    func setBackground(_ enabled:Bool,liveActivity:Bool=false) {
+        guard id == .bluetooth else { return }
+        let next = enabled && backgroundAllowed
+        guard backgroundScan != next else { return }
+        backgroundScan = next
+        isWideBackgroundScan = false
+        if #available(iOS 26.0, *),next && liveActivity { isWideBackgroundScan=true }
+        if next { seen=[:];lastSampleAt=nil }
+        if let central,central.state == .poweredOn,running {
+            central.stopScan()
+            configureScan(central)
+        }
+    }
+
+    private func configureScan(_ manager:CBCentralManager) {
+        if backgroundScan && !isWideBackgroundScan {
+            // On older iOS versions or without an active Live Activity, restrict to advertised services.
+            manager.scanForPeripherals(withServices:backgroundServices,options:nil)
+        } else {
+            manager.scanForPeripherals(withServices:nil,options:[CBCentralManagerScanOptionAllowDuplicatesKey:true])
+        }
+    }
+
     private func startDepth() {
         let config = ARWorldTrackingConfiguration()
         config.frameSemantics.insert(.sceneDepth)
@@ -191,8 +219,9 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
                 self.label1 = data.distance.map { self.fmt($0.doubleValue / 1000, 2) + " كم" } ?? "المسافة —"
                 self.label2 = data.floorsAscended.map { $0.stringValue + " طابق" } ?? "الطوابق —"
                 self.detail = "خطوات اليوم"
-                self.lastSampleAt = Date()
+                self.lastSampleAt = data.endDate
                 self.append(self.number, cap: 1)
+                self.onMeasurement?()
             }
         }
     }
@@ -211,6 +240,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         if id == .barometer { altimeter.stopRelativeAltitudeUpdates() }
         if id == .steps { pedometer.stopUpdates() }
         if id == .bluetooth {
+            backgroundScan=false;isWideBackgroundScan=false
             central?.stopScan()
             central = nil
             seen = [:]; devices = []
@@ -268,12 +298,13 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         case .bluetooth:
             guard central?.state == .poweredOn,central?.isScanning == true else { return }
             let now = Date()
-            lastSampleAt = now
-            seen = seen.filter { now.timeIntervalSince($0.value.date) < 15 }
+            if !backgroundScan { lastSampleAt = now }
+            seen = seen.filter { now.timeIntervalSince($0.value.date) < (backgroundScan ? 90 : 15) }
+            if backgroundScan { lastSampleAt = seen.values.map(\.date).max() }
             let nearby = seen.values.sorted { $0.rssi > $1.rssi }
             number = Double(nearby.count)
             value = "\(nearby.count)"
-            detail = "أجهزة تبث بالقرب منك"
+            detail = backgroundScan ? (isWideBackgroundScan ? "فحص BLE موسّع" : "فحص BLE محدود") : "أجهزة تبث بالقرب منك"
             strongestRSSI = nearby.first?.rssi
             label1 = nearby.first.map { "\($0.rssi) dBm" } ?? "لا إشارات"
             label2 = "أقوى إشارة"
@@ -328,7 +359,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             switch state {
             case .poweredOn:
                 self.detail = "جارٍ البحث"
-                central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                self.configureScan(central)
             case .poweredOff: self.detail = "البلوتوث مغلق"
             case .unauthorized: self.detail = "البلوتوث غير مسموح"
             case .unsupported: self.detail = "البلوتوث غير مدعوم"
@@ -354,6 +385,8 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             let previous = self.seen[identifier]
             let smoothed = previous.map { Int((Double($0.rssi) * 0.55 + Double(signal) * 0.45).rounded()) } ?? signal
             self.seen[identifier] = (name, smoothed, Date(), guess.family, guess.icon)
+            self.tick()
+            self.onMeasurement?()
         }
     }
 
@@ -550,10 +583,7 @@ struct SensorScreen: View {
                 }
                 VStack(alignment: .leading, spacing: 13) {
                     Button {
-                        if tool.running {
-                            if hub.islandTool == tool.id { hub.islandTool = nil }
-                            tool.stop()
-                        } else { tool.start() }
+                        tool.running ? hub.finish(tool.id) : hub.begin(tool.id)
                     } label: {
                         Label(tool.running ? "إيقاف القياس" : "بدء القياس", systemImage: tool.running ? "stop.fill" : "play.fill")
                             .font(.subheadline.weight(.semibold))
@@ -579,10 +609,10 @@ struct SensorScreen: View {
         .navigationTitle(tool.id.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
-            if tool.id == .lidar || tool.id == .bluetooth || hub.islandTool != tool.id { tool.stop() }
+            if tool.id == .lidar || hub.islandTool != tool.id { tool.stop() }
         }
         .onChange(of: phase) { _, newPhase in
-            if newPhase == .background && (tool.id == .lidar || tool.id == .bluetooth) { tool.stop() }
+            if newPhase == .background && tool.id == .lidar { tool.stop() }
         }
     }
 }

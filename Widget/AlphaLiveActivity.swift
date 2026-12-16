@@ -42,7 +42,7 @@ struct AlphaLiveActivity: Widget {
                     Image(systemName:state.symbol)
                         .font(.system(size:16,weight:.semibold))
                         .foregroundStyle(tint)
-                        .padding(.horizontal,4)
+                        .padding(.leading,8)
                         .accessibilityLabel(IslandDisplay.title(state))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -50,7 +50,7 @@ struct AlphaLiveActivity: Widget {
                         .font(.system(size:11,weight:.semibold))
                         .foregroundStyle(tint)
                         .lineLimit(1).minimumScaleFactor(0.65)
-                        .padding(.horizontal,4)
+                        .padding(.trailing,8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing:3) {
@@ -58,6 +58,9 @@ struct AlphaLiveActivity: Widget {
                         HStack(spacing:4) {
                             StatusTag(mode:mode)
                             Spacer(minLength:0)
+                            if state.kind == "drive" && (mode == .live || mode == .snapshot),state.label1 != "—" {
+                                Text(state.label1).font(.system(size:10,weight:.medium)).foregroundStyle(.secondary)
+                            }
                             if mode == .snapshot,let sampled=state.sampledAt {
                                 Text(sampled,style:.relative)
                                     .font(.system(size:9,weight:.medium))
@@ -71,8 +74,8 @@ struct AlphaLiveActivity: Widget {
                         }
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal,2)
-                    .padding(.bottom,4)
+                    .padding(.horizontal,8)
+                    .padding(.bottom,6)
                     .frame(maxWidth:.infinity)
                     .environment(\.layoutDirection,.rightToLeft)
                     .environment(\.locale,Locale(identifier:"ar"))

@@ -668,6 +668,15 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
 // MARK: - Driving (GPS speed and altitude, calibrated phone attitude)
 @MainActor
 final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManagerDelegate {
+    var onMeasurement:(()->Void)?
+    var backgroundAllowed = false {
+        didSet {
+            if running && (location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse) {
+                location.allowsBackgroundLocationUpdates = backgroundAllowed
+                location.showsBackgroundLocationIndicator = backgroundAllowed
+            }
+        }
+    }
     @Published private(set) var running = false
     @Published private(set) var speed: Double?
     @Published private(set) var altitude: Double?
@@ -719,8 +728,8 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
         case .notDetermined:
             location.requestWhenInUseAuthorization()
         case .authorizedAlways, .authorizedWhenInUse:
-            location.allowsBackgroundLocationUpdates = true
-            location.showsBackgroundLocationIndicator = true
+            location.allowsBackgroundLocationUpdates = backgroundAllowed
+            location.showsBackgroundLocationIndicator = backgroundAllowed
             location.startUpdatingLocation()
         case .denied, .restricted:
             speed = nil
@@ -812,6 +821,8 @@ final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManager
             self.altitude = measuredAltitude
             self.lastFix = timestamp
             self.status = measuredSpeed == nil ? "بانتظار السرعة" : "الموقع متصل"
+            self.tick()
+            self.onMeasurement?()
         }
     }
 

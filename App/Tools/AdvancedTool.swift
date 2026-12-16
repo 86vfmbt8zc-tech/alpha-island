@@ -263,6 +263,15 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         UserDefaults.standard.removeObject(forKey: "alpha.lastTrip")
     }
 
+    var onMeasurement:(()->Void)?
+    var backgroundAllowed = false {
+        didSet {
+            if running && (id == .trip || id == .navigation) && (location.authorizationStatus == .authorizedAlways || location.authorizationStatus == .authorizedWhenInUse) {
+                location.allowsBackgroundLocationUpdates = backgroundAllowed
+                location.showsBackgroundLocationIndicator = backgroundAllowed
+            }
+        }
+    }
     private func startLocation() {
         location.delegate = self
         location.activityType = .otherNavigation
@@ -276,10 +285,8 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
         switch location.authorizationStatus {
         case .notDetermined: location.requestWhenInUseAuthorization()
         case .authorizedAlways,.authorizedWhenInUse:
-            if id == .trip {
-                location.allowsBackgroundLocationUpdates = true
-                location.showsBackgroundLocationIndicator = true
-            }
+            location.allowsBackgroundLocationUpdates = backgroundAllowed
+            location.showsBackgroundLocationIndicator = backgroundAllowed
             location.startUpdatingLocation()
             if id == .navigation, CLLocationManager.headingAvailable() { location.startUpdatingHeading() }
             detail = "بانتظار GPS"
@@ -320,6 +327,7 @@ final class AdvancedTool: NSObject, ObservableObject, IslandTool, CLLocationMana
                 self.lastLocation = fix
             }
             self.tick()
+            self.onMeasurement?()
         }
     }
     nonisolated func locationManager(_ manager:CLLocationManager,didUpdateHeading heading:CLHeading) {
