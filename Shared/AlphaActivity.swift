@@ -11,6 +11,10 @@ struct AlphaAttributes: ActivityAttributes {
         var minutesLeft: Int?
         /// When the level last changed; drives a live timer so the user sees it working.
         var lastStepAt: Date = .now
+        /// Charger rating from iOS (IOKit), e.g. 20 W.
+        var adapterWatts: Int?
+        /// True when the level comes from IOKit at 1% precision.
+        var precise: Bool = false
     }
 
     var name: String
@@ -64,11 +68,17 @@ struct AlphaMark: View {
 
 func stepText(_ state: AlphaAttributes.ContentState) -> String {
     if state.level >= 100 { return "اكتمل الشحن" }
-    guard let s = state.secondsPerPercent else { return "يقيس… ينتظر تغيّر النسبة" }
+    guard let s = state.secondsPerPercent else { return "يقيس… ينتظر ارتفاع النسبة" }
     return "1% كل \(s) ث"
 }
 
 func leftText(_ state: AlphaAttributes.ContentState) -> String {
     guard state.level < 100, let m = state.minutesLeft else { return "" }
     return m >= 60 ? "باقي \(m / 60) س \(m % 60) د" : "باقي \(m) د"
+}
+
+func wattsText(_ state: AlphaAttributes.ContentState) -> String {
+    if let w = state.watts { return "≈\(w) W" }
+    if let a = state.adapterWatts { return "\(a) W" }
+    return "— W"
 }

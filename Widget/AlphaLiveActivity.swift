@@ -25,7 +25,7 @@ struct AlphaLiveActivity: Widget {
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(state.watts.map { "\($0) W" } ?? "— W")
+                    Text(wattsText(state))
                         .font(.title3.weight(.semibold).monospacedDigit())
                         .padding(.trailing, 4)
                 }
@@ -75,7 +75,7 @@ private struct LockScreenView: View {
                     .font(.title2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.green)
                 Spacer()
-                Text(state.watts.map { "\($0) W" } ?? "— W")
+                Text(wattsText(state))
                     .font(.title2.weight(.semibold).monospacedDigit())
             }
             ProgressView(value: Double(state.level), total: 100)

@@ -7,6 +7,8 @@ struct AlphaIslandApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(\.layoutDirection, .rightToLeft)
+                .environment(\.locale, Locale(identifier: "ar"))
         }
     }
 }
@@ -30,7 +32,10 @@ final class ChargeMonitor: ObservableObject {
             Task { @MainActor in self?.refresh() }
         }
         center.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.levelChanged() }
+            Task { @MainActor in
+                guard let self, !self.state.precise else { return }
+                self.levelChanged(to: self.systemLevel)
+            }
         }
         refresh()
         ticker = Task { [weak self] in
@@ -41,7 +46,7 @@ final class ChargeMonitor: ObservableObject {
         }
     }
 
-    private var currentLevel: Int {
+    private var systemLevel: Int {
         let raw = UIDevice.current.batteryLevel
         return raw < 0 ? 0 : Int((raw * 100).rounded())
     }
@@ -49,7 +54,7 @@ final class ChargeMonitor: ObservableObject {
     private func refresh() {
         let batteryState = UIDevice.current.batteryState
         let plugged = batteryState == .charging || batteryState == .full
-        state.level = currentLevel
+        state.level = PowerSource.read().level ?? systemLevel
         if plugged && !isCharging {
             isCharging = true
             resetMeasure()
@@ -71,8 +76,7 @@ final class ChargeMonitor: ObservableObject {
         state.lastStepAt = .now
     }
 
-    private func levelChanged() {
-        let level = currentLevel
+    private func levelChanged(to level: Int) {
         let now = Date()
         defer {
             if level != state.level { state.lastStepAt = now }
@@ -93,7 +97,14 @@ final class ChargeMonitor: ObservableObject {
     }
 
     private func tick() {
+        let reading = PowerSource.read()
+        state.adapterWatts = reading.adapterWatts
+        if let level = reading.level {
+            state.precise = true
+            if level != state.level { levelChanged(to: level) }
+        }
         guard isCharging else { return }
+        if let minutes = reading.minutesToFull { state.minutesLeft = minutes }
         state.angle += 90
         push()
     }
@@ -150,6 +161,7 @@ struct ContentView: View {
                     .padding(.vertical, 8)
                 }
                 Section {
+                    row("الشاحن", "powerplug.fill", .green, monitor.state.adapterWatts.map { "\($0) واط" } ?? "—")
                     row("القدرة التقديرية", "bolt.fill", .orange, monitor.state.watts.map { "\($0) واط" } ?? "—")
                     row("سرعة الشحن", "speedometer", .blue, monitor.state.secondsPerPercent.map { "1% كل \($0) ث" } ?? "—")
                     row("حتى الامتلاء", "clock.fill", .purple, leftText(monitor.state).isEmpty ? "—" : leftText(monitor.state))
@@ -162,7 +174,9 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("آيفون يعطي التطبيقات نسبة البطارية بخطوات من 5%، لذلك يظهر أول رقم بعد خطوتين. اترك التطبيق مفتوحًا أثناء القياس.")
+                    Text(monitor.state.precise
+                         ? "القراءة من نظام آيفون بدقة 1%. اترك التطبيق مفتوحًا أثناء القياس."
+                         : "النظام لم يسمح بالقراءة الدقيقة، فالنسبة بخطوات من 5% ويظهر أول رقم بعد خطوتين.")
                 }
             }
             .navigationTitle("ألفا")
@@ -182,9 +196,10 @@ struct ContentView: View {
 
     private func icon(_ symbol: String, _ color: Color) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 16, weight: .medium))
+            .symbolRenderingMode(.monochrome)
             .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(color, in: .rect(cornerRadius: 7))
+            .frame(width: 29, height: 29)
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
