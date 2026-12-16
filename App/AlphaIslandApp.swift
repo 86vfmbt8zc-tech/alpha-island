@@ -459,34 +459,33 @@ struct HomeView: View {
     @EnvironmentObject private var hub: Hub
     @Environment(\.scenePhase) private var scenePhase
     @State private var route: [String] = []
-    @State private var category: AlphaCategory = .all
-    @State private var showAll = false
     @State private var showSettings = false
-    @State private var showWebMenu = false
     @State private var query = ""
+    @State private var onlyFavorites = false
+    @State private var lastOpened: ToolID?
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
         NavigationStack(path: $route) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment:.center,spacing:12) {
+                VStack(alignment:.leading,spacing:16) {
+                    HStack(spacing:12) {
                         Image("AlphaArtworkMark").resizable().interpolation(.high).scaledToFit()
-                            .frame(width:48,height:48).clipShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+                            .frame(width:40,height:40).clipShape(RoundedRectangle(cornerRadius:11))
                             .accessibilityHidden(true)
-                        VStack(alignment:.leading,spacing:4) {
-                            Text("ألفا").font(.system(size:36,weight:.bold))
-                            Text("DHAHRI HOLDINGS").font(.system(size:10,weight:.medium)).tracking(2).foregroundStyle(.secondary)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text("ألفا").font(.title2.bold())
+                            Text("DHAHRI HOLDINGS").font(.system(size:10,weight:.medium)).tracking(1.6).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Link(destination:URL(string:"https://dhahriholdings.com")!) {
-                            Image(systemName:"arrow.up.right").font(.system(size:16,weight:.semibold)).foregroundStyle(.white)
-                                .frame(width:44,height:44).background(.white.opacity(0.08),in:Circle())
+                            Image(systemName:"arrow.up.right").font(.system(size:15,weight:.semibold))
+                                .frame(width:44,height:44)
                         }.accessibilityLabel("موقع الشركة")
-                    }.padding(.top,4)
-                    AlphaFocusCard(model:hub.focus,selected:hub.islandTool,onOpen:{ id in route.append(id) }) {
+                    }
+                    AlphaFocusCard(model:hub.focus,selected:hub.islandTool,onOpen:{ raw in
+                        if let id=ToolID(rawValue:raw) { open(id) }
+                    }) {
                         Picker("الأداة المختارة",selection:$hub.islandTool) {
                             Text("لا شيء").tag(ToolID?.none)
                             ForEach(ToolID.allCases) { id in
@@ -497,142 +496,77 @@ struct HomeView: View {
                     if !hub.islandMessage.isEmpty {
                         Text(hub.islandMessage).font(.caption).foregroundStyle(.orange)
                     }
-                    if category == .all && !showAll && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        NavigationLink(value:ToolID.drive.rawValue) { AlphaDriveFeature(tool:hub.drive) }
-                            .buttonStyle(AlphaPressStyle())
-                        NavigationLink(value:ToolID.bluetooth.rawValue) { AlphaRadarFeature(tool:hub.bluetooth) }
-                            .buttonStyle(AlphaPressStyle())
+                    HStack {
+                        Text("الأدوات").font(.title2.bold())
+                        Spacer()
+                        Text("\(filtered.count) / \(ToolID.allCases.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     AlphaSearchBar(query:$query)
-                    AlphaCategoryRail(selection:$category)
-                        .sensoryFeedback(.selection,trigger:category)
-                    if category == .all && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        HStack {
-                            Text(showAll ? "كل الأدوات" : "الأدوات الأساسية").font(.title2.weight(.bold))
-                            Spacer()
-                            Button {
-                                withAnimation(reduceMotion ? nil : .spring(response:0.36,dampingFraction:0.86)) { showAll.toggle() }
-                            } label: {
-                                Label(showAll ? "اختصار" : "الكل",systemImage:showAll ? "chevron.up" : "chevron.down")
-                                    .font(.subheadline.weight(.medium))
-                            }.tint(.white)
-                        }
+                    Picker("عرض الأدوات",selection:$onlyFavorites) {
+                        Text("الكل").tag(false)
+                        Text("المفضلة").tag(true)
+                    }.pickerStyle(.segmented)
+                    if filtered.isEmpty {
+                        ContentUnavailableView(onlyFavorites && query.isEmpty ? "لا توجد مفضلة" : "لا توجد نتائج",
+                            systemImage:onlyFavorites ? "star" : "magnifyingglass",
+                            description:Text(onlyFavorites ? "افتح أداة واضغط النجمة لحفظها." : "جرّب اسمًا آخر."))
+                            .padding(.vertical,12)
+                    } else {
+                        AlphaInlineMenu(allowed:filtered,selected:lastOpened ?? hub.islandTool,
+                                        expandAll:!query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || onlyFavorites,
+                                        onSelect:open)
+                            .padding(.vertical,2)
                     }
-                    if visibleCount == 0 {
-                        ContentUnavailableView("لا توجد أدوات",systemImage:category == .favorites ? "star" : "magnifyingglass",description:Text(category == .favorites ? "اضغط مطولًا على أي بطاقة لإضافتها للمفضلة." : "جرّب البحث باسم أداة أخرى."))
-                            .padding(.vertical,20)
-                    }
-                    if [ToolID.charge, ToolID.drive, ToolID.network, ToolID.guardian, ToolID.noise, ToolID.compass, ToolID.nfc, ToolID.zapier].contains(where: { visible($0,group:.control) }) {
-                        AlphaSectionHeading(title:"التحكم",count:[ToolID.charge, ToolID.drive, ToolID.network, ToolID.guardian, ToolID.noise, ToolID.compass, ToolID.nfc, ToolID.zapier].filter { visible($0,group:.control) }.count)
-                        LazyVGrid(columns:columns,spacing:10) {
-                            if visible(.charge,group:.control) { tile(.charge,hub.charge) }
-                            if visible(.drive,group:.control) { tile(.drive,hub.drive) }
-                            if visible(.network,group:.control) { tile(.network,hub.network) }
-                            if visible(.guardian,group:.control) { tile(.guardian,hub.guardian) }
-                            if visible(.noise,group:.control) { tile(.noise,hub.noise) }
-                            if visible(.compass,group:.control) { tile(.compass,hub.compass) }
-                            if visible(.nfc,group:.control) { tile(.nfc,hub.nfc) }
-                            if visible(.zapier,group:.control) { tile(.zapier,hub.zapier) }
-                        }
-                    }
-                    if [ToolID.force, ToolID.thermal, ToolID.bluetooth, ToolID.barometer, ToolID.magnetic, ToolID.lidar, ToolID.steps, ToolID.vibration].contains(where: { visible($0,group:.sensors) }) {
-                        AlphaSectionHeading(title:"الحساسات",count:[ToolID.force, ToolID.thermal, ToolID.bluetooth, ToolID.barometer, ToolID.magnetic, ToolID.lidar, ToolID.steps, ToolID.vibration].filter { visible($0,group:.sensors) }.count)
-                        LazyVGrid(columns:columns,spacing:10) {
-                            if visible(.force,group:.sensors) { tile(.force,hub.force) }
-                            if visible(.thermal,group:.sensors) { tile(.thermal,hub.thermal) }
-                            if visible(.bluetooth,group:.sensors) { tile(.bluetooth,hub.bluetooth) }
-                            if visible(.barometer,group:.sensors) { tile(.barometer,hub.barometer) }
-                            if visible(.magnetic,group:.sensors) { tile(.magnetic,hub.magnetic) }
-                            if visible(.lidar,group:.sensors) { tile(.lidar,hub.lidar) }
-                            if visible(.steps,group:.sensors) { tile(.steps,hub.steps) }
-                            if visible(.vibration,group:.sensors) { tile(.vibration,hub.vibration) }
-                        }
-                    }
-                    if [ToolID.soundAI, ToolID.navigation, ToolID.vision, ToolID.uwb, ToolID.systemMonitor, ToolID.horizon, ToolID.internetPro, ToolID.spectrum, ToolID.trip].contains(where: { visible($0,group:.pro) }) {
-                        AlphaSectionHeading(title:"ألفا برو",count:[ToolID.soundAI, ToolID.navigation, ToolID.vision, ToolID.uwb, ToolID.systemMonitor, ToolID.horizon, ToolID.internetPro, ToolID.spectrum, ToolID.trip].filter { visible($0,group:.pro) }.count)
-                        LazyVGrid(columns:columns,spacing:10) {
-                            if visible(.soundAI,group:.pro) { tile(.soundAI,hub.soundAI) }
-                            if visible(.navigation,group:.pro) { tile(.navigation,hub.navigation) }
-                            if visible(.vision,group:.pro) { tile(.vision,hub.vision) }
-                            if visible(.uwb,group:.pro) { tile(.uwb,hub.uwb) }
-                            if visible(.systemMonitor,group:.pro) { tile(.systemMonitor,hub.systemMonitor) }
-                            if visible(.horizon,group:.pro) { tile(.horizon,hub.horizon) }
-                            if visible(.internetPro,group:.pro) { tile(.internetPro,hub.internetPro) }
-                            if visible(.spectrum,group:.pro) { tile(.spectrum,hub.spectrum) }
-                            if visible(.trip,group:.pro) { tile(.trip,hub.trip) }
-                        }
-                    }
-                    if !showAll && category == .all && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        Button { withAnimation(reduceMotion ? nil : .easeInOut(duration:0.25)) { showAll=true } } label: {
-                            HStack { Image(systemName:"square.grid.3x3"); Text("عرض 17 أداة إضافية"); Spacer(); Image(systemName:"chevron.left") }
-                                .font(.subheadline.weight(.semibold)).padding(16).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:20))
-                        }.buttonStyle(AlphaPressStyle()).foregroundStyle(.white)
-                    }
-                    Text("آخر قراءة عند توقف التحديث.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 8)
-                }
-                .padding(16)
+                }.padding(16)
             }
-             .background(AlphaStudioBackdrop())
+            .background(AlphaStudioBackdrop())
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement:.topBarLeading) { Button { showWebMenu=true } label: { Image(systemName:"list.bullet.indent") }.accessibilityLabel("قائمة الأدوات") }
-                ToolbarItem(placement:.topBarTrailing) { Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات") }
+                ToolbarItem(placement:.topBarTrailing) {
+                    Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات")
+                }
             }
             .sheet(isPresented:$showSettings) { AlphaPreferences() }
-            .sheet(isPresented:$showWebMenu) { AlphaWebMenuSheet(selected:hub.islandTool) { id in route.append(id.rawValue) } }
-
-            .navigationDestination(for: String.self) { raw in
-                if let id = ToolID(rawValue: raw) { destination(id).alphaReveal().onAppear { hub.visit(id) } }
+            .navigationDestination(for:String.self) { raw in
+                if let id=ToolID(rawValue:raw) {
+                    destination(id).alphaReveal().onAppear { lastOpened=id;hub.visit(id) }
+                        .toolbar {
+                            ToolbarItem(placement:.topBarTrailing) {
+                                Button { toggleFavorite(id) } label: {
+                                    Image(systemName:favorites.contains(id.rawValue) ? "star.fill" : "star")
+                                        .foregroundStyle(favorites.contains(id.rawValue) ? Color.yellow : Color.primary)
+                                }.accessibilityLabel(favorites.contains(id.rawValue) ? "إزالة من المفضلة" : "إضافة للمفضلة")
+                            }
+                        }
+                }
             }
         }
         .onOpenURL { url in
-            guard url.scheme == "alphaisland", url.host == "tool",
-                  let raw = url.pathComponents.last, ToolID(rawValue: raw) != nil else { return }
-            route = [raw]
+            guard url.scheme == "alphaisland",url.host == "tool",
+                  let raw=url.pathComponents.last,let id=ToolID(rawValue:raw) else { return }
+            lastOpened=id;route=[raw]
         }
         .preferredColorScheme(.dark)
         .onAppear { hub.handleScene(scenePhase) }
         .onChange(of:scenePhase) { _,phase in hub.handleScene(phase) }
     }
-
     private var favorites:Set<String> { Set(favoriteTools.split(separator:",").map(String.init)) }
-    private func visible(_ id:ToolID,group:AlphaCategory)->Bool {
-        let matches = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || id.title.localizedCaseInsensitiveContains(query) || id.rawValue.localizedCaseInsensitiveContains(query)
-        if category == .all && !showAll && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-            return NativePrimary.kinds.contains(id.rawValue) && id != .drive && id != .bluetooth
-        }
-        return matches && (category == .all || category == group || (category == .favorites && favorites.contains(id.rawValue)))
+    private var filtered:Set<ToolID> {
+        let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        return Set(ToolID.allCases.filter { id in
+            (!onlyFavorites || favorites.contains(id.rawValue)) &&
+            (q.isEmpty || id.title.localizedCaseInsensitiveContains(q) || id.rawValue.localizedCaseInsensitiveContains(q))
+        })
     }
-    private var visibleCount:Int {
-        ToolID.allCases.filter { id in
-            let group:AlphaCategory
-            switch id {
-            case .charge,.drive,.network,.guardian,.noise,.compass,.nfc,.zapier: group = .control
-            case .force,.thermal,.bluetooth,.barometer,.magnetic,.lidar,.steps,.vibration: group = .sensors
-            default: group = .pro
-            }
-            return visible(id,group:group)
-        }.count
+    private func open(_ id:ToolID) {
+        lastOpened=id
+        if route.last != id.rawValue { route.append(id.rawValue) }
     }
     private func toggleFavorite(_ id:ToolID) {
         var next=favorites
         if next.contains(id.rawValue) { next.remove(id.rawValue) } else { next.insert(id.rawValue) }
-        withAnimation(reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.8)) { favoriteTools=next.sorted().joined(separator:",") }
-    }
-
-    private func tile<T: ObservableObject & IslandTool>(_ id: ToolID, _ tool: T) -> some View {
-        NavigationLink(value: id.rawValue) {
-            DashboardTile(id:id,tool:tool,selected:hub.islandTool == id,favorite:favorites.contains(id.rawValue))
-        }
-        .buttonStyle(AlphaPressStyle())
-        .contextMenu {
-            Button { toggleFavorite(id) } label: { Label(favorites.contains(id.rawValue) ? "إزالة من المفضلة" : "إضافة للمفضلة",systemImage:favorites.contains(id.rawValue) ? "star.slash" : "star") }
-            Button { hub.islandTool = hub.islandTool == id ? nil : id } label: { Label(hub.islandTool == id ? "إخفاء من الجزيرة" : "إظهار في الجزيرة",systemImage:"capsule") }
-        }
+        favoriteTools=next.sorted().joined(separator:",")
     }
 
     @ViewBuilder private func destination(_ id: ToolID) -> some View {

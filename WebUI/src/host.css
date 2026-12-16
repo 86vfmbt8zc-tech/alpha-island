@@ -3,7 +3,11 @@
 html,body,#root{margin:0;padding:0;width:100%;min-height:100%;background:transparent}
 *{box-sizing:border-box}
 body{-webkit-text-size-adjust:100%;overscroll-behavior:none}
-.menu-host{padding:10px 12px 24px;display:flex;justify-content:center;min-height:100vh}
+.menu-host{width:100%;padding:0;display:block;min-height:0;direction:ltr}
+.menu-host .branched-menu__head{direction:rtl;text-align:right;min-height:44px}
+.menu-host .branched-menu__item{direction:rtl;text-align:right;padding-right:12px}
+.menu-host .branched-menu__label{flex:1;text-align:right}
+.menu-system-icon{width:17px;height:17px;object-fit:contain;display:block;opacity:.86}
 .key-host{padding:36px 8px 20px;display:flex;justify-content:center}
 .alien-host{position:relative;width:min(100vw,100vh);aspect-ratio:1;margin:0 auto}
 .alien-art{position:absolute;inset:0;pointer-events:none}

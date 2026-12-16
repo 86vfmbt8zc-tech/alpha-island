@@ -23,7 +23,7 @@ struct AlphaWebSurface: UIViewRepresentable {
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
         view.scrollView.contentInsetAdjustmentBehavior = .never
-        view.scrollView.isScrollEnabled = kind == "menu" || kind == "key"
+        view.scrollView.isScrollEnabled = (kind == "menu" && data["inline"] != "1") || kind == "key"
         view.scrollView.bounces = view.scrollView.isScrollEnabled
         if let file=Bundle.main.url(forResource:"AlphaWebUI",withExtension:"html"),
            let html=try? String(contentsOf:file,encoding:.utf8) {
@@ -98,6 +98,8 @@ struct AlphaWebSurface: UIViewRepresentable {
                 if owner.kind == "alien" { owner.onEvent(type,"") }
             case "select":
                 if owner.kind == "menu",ToolID(rawValue:value) != nil { owner.onEvent(type,value) }
+            case "height":
+                if owner.kind == "menu",owner.data["inline"] == "1",let h=Double(value),h.isFinite,h >= 32,h <= 2400 { owner.onEvent(type,value) }
             case "copy":
                 guard let request=body["id"] as? NSNumber,request.intValue > 0,request.intValue < 1_000_000_000 else { return }
                 let allowed=owner.kind == "key" && !value.isEmpty && value == owner.data["value"]
@@ -143,49 +145,83 @@ struct AlphaAlienButton:View {
     }
 }
 
-struct AlphaWebMenuSheet:View {
+// Same original BranchedMenu, now sized to its content inside the native scroll view.
+@MainActor
+struct AlphaInlineMenu:View {
+    let allowed:Set<ToolID>
     let selected:ToolID?
+    var expandAll=false
     let onSelect:(ToolID)->Void
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var failed=false
+    @State private var height:CGFloat=290
+    @State private var ready=false
+
     private var groups:[(String,[ToolID])] {
-        [("القيادة والملاحة",[.drive,.navigation,.trip,.compass]),
+        let all:[(String,[ToolID])] = [("القيادة والملاحة",[.drive,.navigation,.trip,.compass]),
          ("الحساسات",[.bluetooth,.magnetic,.force,.thermal,.barometer,.lidar,.steps,.vibration,.horizon]),
          ("النظام والاتصال",[.charge,.network,.systemMonitor,.internetPro,.guardian,.nfc,.zapier]),
          ("الصوت والرؤية",[.noise,.soundAI,.spectrum,.vision,.uwb])]
+        return all.map { ($0.0,$0.1.filter { allowed.contains($0) }) }
+            .filter { !$0.1.isEmpty }
     }
+    @MainActor private static let icons:[ToolID:String] = {
+        Dictionary(uniqueKeysWithValues:ToolID.allCases.compactMap { id -> (ToolID,String)? in
+            let config=UIImage.SymbolConfiguration(pointSize:17,weight:.medium)
+            guard let icon=UIImage(systemName:id.symbol,withConfiguration:config),
+                  let data=icon.withTintColor(.white,renderingMode:.alwaysOriginal).pngData() else { return nil }
+            return (id,"data:image/png;base64,"+data.base64EncodedString())
+        })
+    }()
     private var data:[String:String] {
         let items:[[String:Any]]=groups.map { group in
-            ["label":group.0,"children":group.1.map { ["value":$0.rawValue,"label":$0.title] }]
+            ["label":group.0,"children":group.1.map {
+                ["value":$0.rawValue,"label":$0.title,"image":Self.icons[$0] ?? ""]
+            }]
         }
         let bytes=(try? JSONSerialization.data(withJSONObject:items)) ?? Data()
-        return ["items":String(data:bytes,encoding:.utf8) ?? "[]","active":selected?.rawValue ?? ""]
+        return ["items":String(data:bytes,encoding:.utf8) ?? "[]",
+                "active":selected?.rawValue ?? "","inline":"1","expandAll":expandAll ? "1" : "0"]
     }
     var body:some View {
-        NavigationStack {
-            Group {
-                if failed {
-                    List {
-                        ForEach(ToolID.allCases) { id in
-                            Button { choose(id) } label: { Label(id.title,systemImage:id.symbol) }
-                        }
-                    }
-                } else if phase == .active {
+        Group {
+            if failed {
+                fallback
+            } else if phase == .active {
+                ZStack(alignment:.top) {
                     AlphaWebSurface(kind:"menu",data:data) { event,value in
-                        if event == "select",let id=ToolID(rawValue:value) { choose(id) }
-                        if event == "failure" { failed=true }
-                    }
-                } else { Color.clear }
-            }
-            .navigationTitle("الأدوات")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("تم") { dismiss() } } }
-        }.preferredColorScheme(.dark)
+                        if event == "select",let id=ToolID(rawValue:value),allowed.contains(id) { onSelect(id) }
+                        if event == "failure" { failed=true;ready=false }
+                        if event == "height",let measured=Double(value),measured.isFinite {
+                            let next=CGFloat(measured)
+                            if abs(height-next)>0.5 { height=next }
+                            ready=true
+                        }
+                    }.frame(height:height).opacity(ready ? 1 : 0).allowsHitTesting(ready)
+                        .accessibilityHidden(!ready)
+                    if !ready { ProgressView().padding(12) }
+                }
+            } else { Color.clear.frame(height:height) }
+        }
+        .frame(maxWidth:.infinity)
+        .onChange(of:phase) { _,next in if next != .active { ready=false } }
     }
-    private func choose(_ id:ToolID) {
-        dismiss()
-        onSelect(id)
+    private var fallback:some View {
+        VStack(alignment:.leading,spacing:12) {
+            ForEach(groups.indices,id:\.self) { i in
+                DisclosureGroup(groups[i].0) {
+                    ForEach(groups[i].1) { id in
+                        Button { onSelect(id) } label: {
+                            HStack {
+                                Label(id.title,systemImage:id.symbol)
+                                Spacer()
+                                Image(systemName:"chevron.left").font(.caption).foregroundStyle(.secondary)
+                            }.frame(minHeight:44)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }.padding(10)
     }
 }
 

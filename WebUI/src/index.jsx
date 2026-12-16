@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Download04Icon, Rocket01Icon, Settings02Icon, Layers01Icon, CursorPointer01Icon, Notification03Icon, PaintBoardIcon, TextFontIcon } from '@hugeicons/core-free-icons';
 import lottie from 'lottie-web';
@@ -38,14 +38,34 @@ try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value:
 
 const icons = [Rocket01Icon, Layers01Icon, Settings02Icon, CursorPointer01Icon, Notification03Icon, Download04Icon, PaintBoardIcon, TextFontIcon];
 function Menu({ data }) {
+  const host=useRef(null);
+  const [width,setWidth]=useState(320);
   const items = React.useMemo(() => {
-    try { return JSON.parse(data.items).map((group, i) => ({...group,children:group.children.map((kid,j)=>({...kid,icon:icons[(i+j)%icons.length]}))})); }
-    catch { return []; }
+    try { return JSON.parse(data.items).map((group,i)=>({...group,children:group.children.map((kid,j)=>({
+      ...kid,icon:kid.image ? <img className="menu-system-icon" src={kid.image} alt="" draggable={false}/> : icons[(i+j)%icons.length]
+    }))})); } catch { return []; }
   }, [data.items]);
-  return <main className="menu-host"><BranchedMenu items={items} defaultOpen={[0]}
+  const activeSection=items.findIndex(group=>group.children.some(kid=>kid.value===data.active));
+  const defaultOpen=data.expandAll==='1' ? items.map((_,i)=>i) : [Math.max(0,activeSection)];
+  const filterKey=items.map(group=>group.children.map(kid=>kid.value).join(',')).join('|')+';'+data.expandAll+';'+(data.active||'');
+  useLayoutEffect(()=>{
+    const el=host.current;if(!el)return;
+    let frame=0,lastHeight=0,lastWidth=0;
+    const measure=()=>{
+      frame=0;
+      const w=Math.max(180,Math.floor(el.clientWidth));
+      const h=Math.ceil(el.getBoundingClientRect().height)+2;
+      if(w!==lastWidth){lastWidth=w;setWidth(w);}
+      if(h!==lastHeight&&h>=32){lastHeight=h;post('height',String(h));}
+    };
+    const observer=new ResizeObserver(()=>{if(!frame)frame=requestAnimationFrame(measure)});
+    observer.observe(el);measure();
+    return()=>{observer.disconnect();cancelAnimationFrame(frame)};
+  },[]);
+  return <main className="menu-host" ref={host}><BranchedMenu key={filterKey} items={items} defaultOpen={defaultOpen}
     defaultActive={data.active || ''} onSelect={value => post('select',value)}
-    color="#f5f5f5" accentColor="#f5f5f5" lineColor="#3f3f46" width={240}
-    rowHeight={36} indent={40} trunk={14} radius={10} lineWidth={1.5} fontSize={14}
+    color="#f5f5f5" accentColor="#f5f5f5" lineColor="#3f3f46" width={width}
+    rowHeight={44} indent={40} trunk={14} radius={10} lineWidth={1.5} fontSize={15}
     drawDuration={400} foldDuration={300}/></main>;
 }
 function AlienButton() {
