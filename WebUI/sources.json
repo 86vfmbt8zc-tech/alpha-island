@@ -1,0 +1,66 @@
+{
+  "upstream": "DavidHDev/react-bits",
+  "variants": [
+    {
+      "name": "KeyReveal-JS-CSS",
+      "registryBlob": "75ef7d5f847d67964d98a9e4d0e11241b872e839",
+      "files": [
+        {
+          "name": "KeyReveal.css",
+          "length": 2356
+        },
+        {
+          "name": "KeyReveal.jsx",
+          "length": 8845
+        }
+      ]
+    },
+    {
+      "name": "BranchedMenu-JS-CSS",
+      "registryBlob": "38ea7a3687796da8966bd1b99cd25106ae057862",
+      "files": [
+        {
+          "name": "BranchedMenu.css",
+          "length": 4905
+        },
+        {
+          "name": "BranchedMenu.jsx",
+          "length": 7781
+        }
+      ]
+    },
+    {
+      "name": "LatticeLoader-JS-CSS",
+      "registryBlob": "f5fe99e109cff50b9a1ae130de082ee709cc3473",
+      "files": [
+        {
+          "name": "LatticeLoader.css",
+          "length": 4952
+        },
+        {
+          "name": "LatticeLoader.jsx",
+          "length": 6155
+        }
+      ]
+    },
+    {
+      "name": "GridScan-JS-CSS",
+      "registryBlob": "a65b9f40d06a97026bd0dffc5f02e99a6530234e",
+      "files": [
+        {
+          "name": "GridScan.css",
+          "length": 1011
+        },
+        {
+          "name": "GridScan.jsx",
+          "length": 36504
+        }
+      ]
+    }
+  ],
+  "alien": {
+    "source": "user supplied Alien Button.json",
+    "blob": "ec65914140cada5ee4cffd9fba0bca8e4a4c99a7",
+    "bytes": 265130
+  }
+}

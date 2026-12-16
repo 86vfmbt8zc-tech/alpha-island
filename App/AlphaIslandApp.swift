@@ -462,6 +462,7 @@ struct HomeView: View {
     @State private var category: AlphaCategory = .all
     @State private var showAll = false
     @State private var showSettings = false
+    @State private var showWebMenu = false
     @State private var query = ""
     @AppStorage("alpha.favoriteTools") private var favoriteTools = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -577,8 +578,12 @@ struct HomeView: View {
              .background(AlphaStudioBackdrop())
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات") } }
+            .toolbar {
+                ToolbarItem(placement:.topBarLeading) { Button { showWebMenu=true } label: { Image(systemName:"list.bullet.indent") }.accessibilityLabel("قائمة الأدوات") }
+                ToolbarItem(placement:.topBarTrailing) { Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات") }
+            }
             .sheet(isPresented:$showSettings) { AlphaPreferences() }
+            .sheet(isPresented:$showWebMenu) { AlphaWebMenuSheet(selected:hub.islandTool) { id in route.append(id.rawValue) } }
 
             .navigationDestination(for: String.self) { raw in
                 if let id = ToolID(rawValue: raw) { destination(id).alphaReveal().onAppear { hub.visit(id) } }
@@ -981,6 +986,7 @@ struct NFCScreen: View {
 
 struct ZapierScreen: View {
     @ObservedObject var tool: ZapierTool
+    @State private var selectedHook:ZapButton?
     @State private var label = ""
     @State private var url = ""
     var body: some View {
@@ -990,6 +996,7 @@ struct ZapierScreen: View {
                     Button { tool.fire(button) } label: {
                         SettingsRow(symbol: "bolt.horizontal.fill", color: .orange, title: button.label)
                     }
+                    .contextMenu { Button { selectedHook=button } label: { Label("عرض الرابط المحمي",systemImage:"key") } }
                 }
                 .onDelete { tool.buttons.remove(atOffsets: $0) }
             } header: {
@@ -1011,8 +1018,16 @@ struct ZapierScreen: View {
             } header: {
                 Text("زر جديد")
             }
+            if !tool.buttons.isEmpty {
+                Section("الروابط") {
+                    ForEach(tool.buttons) { button in
+                        Button { selectedHook=button } label: { Label(button.label,systemImage:"key") }
+                    }
+                }
+            }
             Section { IslandToggle(id: .zapier) }
         }
+        .sheet(item:$selectedHook) { hook in AlphaSecretSheet(value:hook.url) }
         .scrollContentBackground(.hidden)
         .background(AlphaBackdrop(accent: Tint.color(ToolID.zapier.tint)))
         .navigationTitle(ToolID.zapier.title)

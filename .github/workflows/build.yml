@@ -30,6 +30,17 @@ jobs:
           swiftc Shared/IslandPolicy.swift Tests/IslandPolicyTests.swift -o /tmp/alpha-island-policy-tests
           /tmp/alpha-island-policy-tests
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build original React Bits and Lottie UI
+        working-directory: WebUI
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          test -s ../App/Resources/AlphaWebUI.html
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -47,12 +58,13 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tail -n 80
+            build 2>&1 | tee /tmp/alpha-xcode.log | tail -n 120
 
       - name: Package IPA
         run: |
           APP=build/Build/Products/Release-iphoneos/AlphaIsland.app
           test -d "$APP/PlugIns/AlphaWidget.appex"
+          test -s "$APP/AlphaWebUI.html"
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry AlphaIsland.ipa Payload

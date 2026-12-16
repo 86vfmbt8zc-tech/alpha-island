@@ -9,6 +9,7 @@ struct AdvancedScreen: View {
     @State private var destinationQuery = ""
     @State private var peerToken = ""
     @State private var copied = false
+    @State private var showPeerKey = false
 
     var body: some View {
         ScrollView {
@@ -42,6 +43,7 @@ struct AdvancedScreen: View {
                         Label(tool.hasReading ? "قراءة متاحة" : (tool.running ? "بانتظار القياس" : "جاهز"),systemImage:"circle.fill")
                             .font(.caption).foregroundStyle(tool.hasReading ? .green : .secondary)
                     }
+                    AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:tool.island.since,sampledAt:tool.lastSampleAt,finished:tool.id == .internetPro && tool.testFinished && tool.detail != "متوقف",grid:tool.id == .vision)
                     if tool.id == .trip {
                         NativeHero(state:tool.island,valid:tool.hasReading)
                     } else {
@@ -95,6 +97,7 @@ struct AdvancedScreen: View {
         .background(AlphaBackdrop(accent:Tint.color(tool.id.tint)))
         .navigationTitle(tool.id.title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented:$showPeerKey) { AlphaSecretSheet(value:tool.tokenText,label:"رمز UWB") }
         .onDisappear {
             if tool.id == .vision || tool.id == .uwb { tool.stop() }
             if tool.id == .navigation { tool.stopCamera() }
@@ -140,6 +143,7 @@ struct AdvancedScreen: View {
             Text("ربط جهاز متوافق").font(.headline)
             Text("شغّل الأداة على الجهازين، انسخ رمز كل جهاز وأرسله للآخر، ثم الصقه هنا.").font(.caption).foregroundStyle(.secondary)
             if !tool.tokenText.isEmpty {
+                Button { showPeerKey=true } label: { Label("عرض رمز جهازي",systemImage:"key") }
                 Button {
                     UIPasteboard.general.string = tool.tokenText
                     copied = true

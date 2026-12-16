@@ -1,0 +1,20 @@
+{
+  "name": "alpha-web-ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "motion": "12.23.12",
+    "@hugeicons/react": "1.1.10",
+    "@hugeicons/core-free-icons": "4.3.3",
+    "lottie-web": "5.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

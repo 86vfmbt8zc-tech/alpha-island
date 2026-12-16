@@ -17,7 +17,12 @@ targets:
   AlphaIsland:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources:
+      - path: App
+        excludes: [Resources]
+      - path: Shared
+      - path: App/Resources/AlphaWebUI.html
+        buildPhase: resources
     scheme: {}
     info:
       path: App/Info.plist

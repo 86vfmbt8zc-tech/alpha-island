@@ -34,9 +34,7 @@ struct AlphaWelcome: View {
                     Text("يطلب iOS إذن كل حساس عند استخدامه لأول مرة. يمكنك الرفض أو تغيير الأذونات لاحقًا. لا تُسجّل الكاميرا أو الميكروفون عند الدخول.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(16).alphaGlassPanel(.indigo)
-                Button(action:onContinue) {
-                    Text("متابعة").font(.headline).frame(maxWidth:.infinity).padding(.vertical,8)
-                }.buttonStyle(.borderedProminent).tint(.blue).clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
+                AlphaAlienButton(action:onContinue)
             }.padding(24)
         }.background(AlphaStudioBackdrop())
     }
@@ -58,6 +56,7 @@ struct AlphaWelcome: View {
 struct AlphaPreferences: View {
     @EnvironmentObject private var hub: Hub
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("alpha.welcome.v21") private var welcomed=true
     var body: some View {
         NavigationStack {
             Form {
@@ -68,6 +67,9 @@ struct AlphaPreferences: View {
                     Text("الجزيرة")
                 } footer: {
                     Text("تعمل الجزيرة تلقائيًا عند بدء القياس. الخلفية اختيارية: GPS والصوت حسب الجلسة، البلوتوث بحسب إصدار iOS والنشاط المباشر، والخطوات حسب النظام. الكاميرا وUWB تتوقفان عند الخروج. iOS قد يؤخر التحديث.")
+                }
+                Section("الواجهة") {
+                    Button { welcomed=false;dismiss() } label: { Label("إعادة عرض شاشة الترحيب",systemImage:"sparkles") }
                 }
                 Section("الأذونات") {
                     Button { if let url=URL(string:UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } } label: {

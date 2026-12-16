@@ -470,6 +470,7 @@ struct SensorScreen: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(tool.hasReading ? .green : .gray)
                     }
+                    AlphaScanPanel(running:tool.running,valid:tool.hasReading,detail:tool.detail,since:state.since,sampledAt:tool.lastSampleAt,grid:tool.id == .bluetooth || tool.id == .lidar)
                     if NativePrimary.kinds.contains(state.kind) {
                         NativeHero(state:state,valid:tool.hasReading)
                     } else {
