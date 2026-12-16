@@ -7,38 +7,45 @@ struct AlphaWelcome: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:24) {
-                Image(systemName:"capsule.fill")
-                    .font(.system(size:56,weight:.medium))
-                    .foregroundStyle(.white)
+                Image("AlphaArtworkMark")
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width:96,height:96)
+                    .clipShape(RoundedRectangle(cornerRadius:25,style:.continuous))
+                    .shadow(color:.blue.opacity(0.20),radius:24,y:8)
                     .frame(maxWidth:.infinity)
-                    .padding(.top,30)
+                    .padding(.top,22)
+                    .accessibilityHidden(true)
                 VStack(spacing:8) {
                     Text("مرحبًا بك في ألفا").font(.largeTitle.bold())
                     Text("قدرات هاتفك، في مكان واحد").font(.title3).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity)
-                VStack(spacing:20) {
+                VStack(alignment:.leading,spacing:15) {
+                    Text("الأذونات").font(.title2.weight(.semibold))
+                    Text("يطلبها iOS عند استعمال الأداة.").font(.subheadline).foregroundStyle(.secondary)
                     item("location.fill",.blue,"الموقع","السرعة والارتفاع وتسجيل الرحلات.")
                     item("antenna.radiowaves.left.and.right",.cyan,"البلوتوث","قوة إشارات الأجهزة التي تبث بالقرب منك.")
                     item("figure.walk",.green,"الحركة","الخطوات والميل والحساسات.")
                     item("mic.fill",.orange,"الميكروفون","قياس الصوت عند تشغيل أداة صوتية فقط.")
                     item("camera.fill",.purple,"الكاميرا","الرؤية والعمق عند طلبك.")
-                }
+                }.padding(18).alphaGlassPanel(.blue)
                 VStack(alignment:.leading,spacing:14) {
                     Toggle("الجزيرة تلقائيًا",isOn:$hub.automaticIsland)
                     Toggle("السماح بالعمل في الخلفية",isOn:$hub.backgroundEnabled)
                     Text("يطلب iOS إذن كل حساس عند استخدامه لأول مرة. يمكنك الرفض أو تغيير الأذونات لاحقًا. لا تُسجّل الكاميرا أو الميكروفون عند الدخول.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }.padding(16).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:20))
+                }.padding(16).alphaGlassPanel(.indigo)
                 Button(action:onContinue) {
                     Text("متابعة").font(.headline).frame(maxWidth:.infinity).padding(.vertical,8)
-                }.buttonStyle(.borderedProminent).tint(.blue)
+                }.buttonStyle(.borderedProminent).tint(.blue).clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
             }.padding(24)
-        }.background(Color.black.ignoresSafeArea())
+        }.background(AlphaStudioBackdrop())
     }
     private func item(_ symbol:String,_ color:Color,_ title:String,_ detail:String)->some View {
         HStack(spacing:16) {
             Image(systemName:symbol).font(.system(size:27,weight:.medium))
-                .foregroundStyle(color).frame(width:48,height:44)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(color).frame(width:44,height:44)
+                .background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:13,style:.continuous))
             VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.headline)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
@@ -54,9 +61,11 @@ struct AlphaPreferences: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("الجزيرة") {
+                Section {
                     Toggle("تشغيل تلقائي",isOn:$hub.automaticIsland)
                     Toggle("العمل في الخلفية",isOn:$hub.backgroundEnabled)
+                } header: {
+                    Text("الجزيرة")
                 } footer: {
                     Text("تعمل الجزيرة تلقائيًا عند بدء القياس. الخلفية اختيارية: GPS والصوت حسب الجلسة، البلوتوث بحسب إصدار iOS والنشاط المباشر، والخطوات حسب النظام. الكاميرا وUWB تتوقفان عند الخروج. iOS قد يؤخر التحديث.")
                 }

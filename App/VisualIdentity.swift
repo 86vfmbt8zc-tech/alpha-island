@@ -2,6 +2,42 @@ import SwiftUI
 
 let holdingsGold = Color(red: 0.87, green: 0.70, blue: 0.39)
 
+struct AlphaStudioBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            RadialGradient(colors:[Color.blue.opacity(0.12),.clear],center:.topTrailing,startRadius:20,endRadius:340)
+            RadialGradient(colors:[Color.indigo.opacity(0.10),.clear],center:.topLeading,startRadius:0,endRadius:260)
+        }.ignoresSafeArea().accessibilityHidden(true)
+    }
+}
+
+private struct AlphaGlassPanel: ViewModifier {
+    let tint:Color
+    func body(content:Content)->some View {
+        content
+            .frame(maxWidth:.infinity)
+            .background {
+                RoundedRectangle(cornerRadius:24,style:.continuous)
+                    .fill(Color(uiColor:.secondarySystemGroupedBackground))
+                    .overlay {
+                        RoundedRectangle(cornerRadius:24,style:.continuous)
+                            .fill(LinearGradient(colors:[tint.opacity(0.13),.clear,.white.opacity(0.025)],startPoint:.topTrailing,endPoint:.bottomLeading))
+                    }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius:24,style:.continuous)
+                    .strokeBorder(LinearGradient(colors:[.white.opacity(0.21),tint.opacity(0.17),.white.opacity(0.055)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
+            }
+    }
+}
+
+extension View {
+    func alphaGlassPanel(_ tint:Color)->some View {
+        modifier(AlphaGlassPanel(tint:tint))
+    }
+}
+
 struct AlphaBackdrop: View {
     var accent: Color = .cyan
     var body: some View {
@@ -147,9 +183,10 @@ struct AlphaIntro: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing:16) {
-                Image(systemName:"capsule.fill")
-                    .font(.system(size:58,weight:.regular))
-                    .foregroundStyle(.white)
+                Image("AlphaArtworkMark")
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width:92,height:92)
+                    .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                     .opacity(shown || reduceMotion ? 1 : 0)
                     .scaleEffect(shown || reduceMotion ? 1 : 0.84)
                 Text("ألفا").font(.system(size:38,weight:.bold)).foregroundStyle(.white)

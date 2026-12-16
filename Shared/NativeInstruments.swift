@@ -82,14 +82,18 @@ struct AlphaTiltGauge: View {
                     var tick = Path()
                     tick.move(to:CGPoint(x:c.x+CGFloat(cos(t))*inner,y:c.y+CGFloat(sin(t))*inner))
                     tick.addLine(to:CGPoint(x:c.x+CGFloat(cos(t))*outer,y:c.y+CGFloat(sin(t))*outer))
-                    context.stroke(tick,with:.color(a != nil && i>8 && i<24 ? tint : Color.white.opacity(0.13)),style:StrokeStyle(lineWidth:small ? 2.4 : 5,lineCap:.round))
+                    let active=a != nil && i>8 && i<24
+                    let width:CGFloat=small ? 2.4 : 5
+                    let tickColor=active ? tint.opacity(0.72+0.28*Double(i%4)/3) : Color.white.opacity(0.16)
+                    context.stroke(tick,with:.color(tickColor),style:StrokeStyle(lineWidth:width,lineCap:.round))
                 }
             }
-            Image(systemName:front ? "car.fill" : "car.side.fill")
-                .resizable().scaledToFit()
-                .frame(width:small ? 31 : 64,height:small ? 23 : 45)
-                .foregroundStyle(a == nil ? Color.secondary : Color.white)
+            Image(front ? "AlphaCarFront" : "AlphaCarSide")
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width:small ? 34 : 69,height:small ? 26 : 48)
+                .opacity(a == nil ? 0.46 : 1)
                 .rotationEffect(.degrees(a ?? 0))
+                .shadow(color:a == nil ? .clear : tint.opacity(0.22),radius:small ? 2 : 8,y:2)
         }
         .aspectRatio(1,contentMode:.fit)
         .animation(reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.83),value:a)
@@ -112,7 +116,7 @@ struct AlphaSignalRadar: View {
                     for i in 1...3 {
                         let radius=side*CGFloat(i)*0.145
                         let rect=CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2)
-                        ctx.stroke(Path(ellipseIn:rect),with:.color(.white.opacity(i==3 ? 0.20 : 0.12)),lineWidth:1)
+                        ctx.stroke(Path(ellipseIn:rect),with:.color(Color.green.opacity(i==3 ? 0.35 : 0.22)),lineWidth:1)
                     }
                     var axis=Path()
                     axis.move(to:CGPoint(x:center.x-side*0.44,y:center.y))
@@ -121,6 +125,8 @@ struct AlphaSignalRadar: View {
                     axis.addLine(to:CGPoint(x:center.x,y:center.y+side*0.44))
                     ctx.stroke(axis,with:.color(.white.opacity(0.055)),lineWidth:1)
                 }
+                Circle().fill(RadialGradient(colors:[Color.green.opacity(0.19),.clear],center:.center,startRadius:0,endRadius:side*0.46))
+                    .frame(width:side*0.90,height:side*0.90)
                 Circle().fill(Color.cyan.opacity(0.10)).frame(width:side*0.21,height:side*0.21)
                 Image(systemName:"iphone").font(.system(size:side*0.12,weight:.semibold)).foregroundStyle(.cyan)
                 ForEach(Array(values.prefix(8).enumerated()),id:\.offset) { index,value in
@@ -301,11 +307,13 @@ struct NativeIslandPrimary: View {
                     VStack(spacing:3) {
                         AlphaTiltGauge(angle:NativePrimary.pitch(state),small:true).frame(width:53,height:53)
                         Text(NativePrimary.pitch(state) != nil ? state.label2 : "—").font(.caption.weight(.semibold)).foregroundStyle(.mint)
+                        Text("طولي").font(.system(size:9)).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity)
-                    metric(state.value,state.value == "—" ? "GPS" : "كم/س")
+                    metric(state.value,state.value == "—" ? "بانتظار GPS" : "كم/س")
                     VStack(spacing:3) {
                         AlphaTiltGauge(angle:NativePrimary.pitch(state) != nil ? state.number2 : nil,front:true,small:true).frame(width:53,height:53)
                         Text(NativePrimary.pitch(state) != nil ? String(format:"%.0f°",state.number2) : "—").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        Text("جانبي").font(.system(size:9)).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity)
                 }
             case "bluetooth":

@@ -471,7 +471,10 @@ struct HomeView: View {
         NavigationStack(path: $route) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment:.center) {
+                    HStack(alignment:.center,spacing:12) {
+                        Image("AlphaArtworkMark").resizable().interpolation(.high).scaledToFit()
+                            .frame(width:48,height:48).clipShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+                            .accessibilityHidden(true)
                         VStack(alignment:.leading,spacing:4) {
                             Text("ألفا").font(.system(size:36,weight:.bold))
                             Text("DHAHRI HOLDINGS").font(.system(size:10,weight:.medium)).tracking(2).foregroundStyle(.secondary)
@@ -492,6 +495,12 @@ struct HomeView: View {
                     }
                     if !hub.islandMessage.isEmpty {
                         Text(hub.islandMessage).font(.caption).foregroundStyle(.orange)
+                    }
+                    if category == .all && !showAll && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        NavigationLink(value:ToolID.drive.rawValue) { AlphaDriveFeature(tool:hub.drive) }
+                            .buttonStyle(AlphaPressStyle())
+                        NavigationLink(value:ToolID.bluetooth.rawValue) { AlphaRadarFeature(tool:hub.bluetooth) }
+                            .buttonStyle(AlphaPressStyle())
                     }
                     AlphaSearchBar(query:$query)
                     AlphaCategoryRail(selection:$category)
@@ -565,7 +574,7 @@ struct HomeView: View {
                 }
                 .padding(16)
             }
-             .background(AlphaBackdrop(accent: holdingsGold))
+             .background(AlphaStudioBackdrop())
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { showSettings=true } label: { Image(systemName:"gearshape") }.accessibilityLabel("الإعدادات") } }
@@ -589,7 +598,7 @@ struct HomeView: View {
     private func visible(_ id:ToolID,group:AlphaCategory)->Bool {
         let matches = query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || id.title.localizedCaseInsensitiveContains(query) || id.rawValue.localizedCaseInsensitiveContains(query)
         if category == .all && !showAll && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-            return NativePrimary.kinds.contains(id.rawValue)
+            return NativePrimary.kinds.contains(id.rawValue) && id != .drive && id != .bluetooth
         }
         return matches && (category == .all || category == group || (category == .favorites && favorites.contains(id.rawValue)))
     }
@@ -636,6 +645,81 @@ struct HomeView: View {
         case .soundAI, .navigation, .vision, .uwb, .systemMonitor, .horizon, .internetPro, .spectrum, .trip:
             if let tool = hub.advanced(id) { AdvancedScreen(tool: tool) }
         }
+    }
+}
+
+// Featured home panels use real sensor state and generated vehicle artwork, not screenshot backgrounds.
+private struct AlphaDriveFeature: View {
+    @ObservedObject var tool:DriveTool
+    private var valid:Bool { tool.running && (tool.speed != nil || tool.pitch != nil) }
+    var body:some View {
+        let state=tool.island
+        VStack(spacing:14) {
+            HStack {
+                Label("القيادة",systemImage:"car.fill").font(.headline).foregroundStyle(.mint)
+                Spacer()
+                Text(valid ? "مباشر" : (tool.running ? "بانتظار القياس" : "ابدأ القياس"))
+                    .font(.caption.weight(.medium)).foregroundStyle(valid ? Color.green : .secondary)
+            }
+            HStack(spacing:10) {
+                gauge(front:false,angle:tool.pitch,title:"طولي")
+                VStack(spacing:4) {
+                    Text(tool.speed.map { String(format:"%.0f",$0) } ?? "—")
+                        .font(.system(size:38,weight:.semibold,design:.rounded).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.55).contentTransition(.numericText())
+                    Text("كم/س").font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity)
+                gauge(front:true,angle:tool.roll,title:"جانبي")
+            }
+            HStack {
+                Label(state.label1,systemImage:"mountain.2").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+                Label(tool.calibrated ? "تمت المعايرة" : "المعايرة",systemImage:"scope")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(16).alphaGlassPanel(.mint).foregroundStyle(.white)
+    }
+    private func gauge(front:Bool,angle:Double?,title:String)->some View {
+        VStack(spacing:4) {
+            AlphaTiltGauge(angle:angle,front:front).frame(width:74,height:74)
+            Text(angle.map { String(format:"%.0f°",$0) } ?? "—")
+                .font(.system(size:16,weight:.semibold,design:.rounded).monospacedDigit())
+                .foregroundStyle(front ? Color.orange : .mint).contentTransition(.numericText())
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity)
+    }
+}
+
+private struct AlphaRadarFeature: View {
+    @ObservedObject var tool:SensorTool
+    var body:some View {
+        let valid=tool.hasReading
+        let state=tool.island
+        VStack(spacing:12) {
+            HStack {
+                Label("الرادار",systemImage:"antenna.radiowaves.left.and.right")
+                    .font(.headline).foregroundStyle(.cyan)
+                Spacer()
+                Text(valid ? "مباشر" : (tool.running ? "جارٍ البحث" : "ابدأ الفحص"))
+                    .font(.caption.weight(.medium)).foregroundStyle(valid ? Color.green : .secondary)
+            }
+            HStack(spacing:9) {
+                VStack(spacing:4) {
+                    Text(valid ? state.value : "—").font(.system(size:29,weight:.semibold,design:.rounded).monospacedDigit())
+                        .contentTransition(.numericText())
+                    Text("أجهزة تبث").font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity)
+                AlphaSignalRadar(values:valid ? state.series : []).frame(width:104,height:104)
+                VStack(spacing:4) {
+                    Text(valid ? state.label1.replacingOccurrences(of:" dBm",with:"") : "—")
+                        .font(.system(size:23,weight:.semibold,design:.rounded).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(.cyan)
+                    Text("أقوى إشارة").font(.caption2).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity)
+            }
+            Text("حلقات قوة الإشارة، وليست مواقع جغرافية")
+                .font(.caption2).foregroundStyle(.secondary).frame(maxWidth:.infinity)
+        }.padding(16).alphaGlassPanel(.cyan).foregroundStyle(.white)
     }
 }
 
@@ -691,7 +775,7 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                 .fill(Color(uiColor:.secondarySystemGroupedBackground))
         }
         .overlay {
-            RoundedRectangle(cornerRadius:20).strokeBorder(selected ? NativePrimary.color(state).opacity(0.50) : .clear,lineWidth:1)
+            RoundedRectangle(cornerRadius:20).strokeBorder(selected ? NativePrimary.color(state).opacity(0.50) : .white.opacity(0.055),lineWidth:1)
         }
         .accessibilityElement(children:.combine)
     }

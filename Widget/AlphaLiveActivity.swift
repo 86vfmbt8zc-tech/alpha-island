@@ -42,7 +42,7 @@ struct AlphaLiveActivity: Widget {
                     Image(systemName:state.symbol)
                         .font(.system(size:16,weight:.semibold))
                         .foregroundStyle(tint)
-                        .padding(.leading,8)
+                        .padding(.leading,6)
                         .accessibilityLabel(IslandDisplay.title(state))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -50,7 +50,7 @@ struct AlphaLiveActivity: Widget {
                         .font(.system(size:11,weight:.semibold))
                         .foregroundStyle(tint)
                         .lineLimit(1).minimumScaleFactor(0.65)
-                        .padding(.trailing,8)
+                        .padding(.trailing,6)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing:3) {
