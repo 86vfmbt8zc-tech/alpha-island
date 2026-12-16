@@ -31,7 +31,7 @@ struct AlphaLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if hasCustomLayout(s.kind) {
-                        Text(shortTitle(s))
+                        Text(s.kind == "charge" ? s.value : shortTitle(s))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(tint)
                             .lineLimit(1)
@@ -44,7 +44,7 @@ struct AlphaLiveActivity: Widget {
                         .environment(\.isIslandExpanded, true)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 3)
-                        .padding(.bottom, 5)
+                        .padding(.bottom, 9)
                 }
             } compactLeading: {
                 Image(systemName: s.symbol)
@@ -77,6 +77,7 @@ struct ExpandedCard: View {
         case "guardian": GuardCard(s: state)
         case "compass": CompassCard(s: state)
         case "nfc": NFCCard(s: state)
+        case "drive": DriveCard(s: state)
         default: GenericCard(s: state)
         }
     }
@@ -85,13 +86,14 @@ struct ExpandedCard: View {
 // MARK: - Shared visual system
 
 private func hasCustomLayout(_ kind: String) -> Bool {
-    ["network", "charge", "noise", "guardian", "compass", "nfc"].contains(kind)
+    ["network", "charge", "noise", "guardian", "compass", "nfc", "drive"].contains(kind)
 }
 
 private func shortTitle(_ s: AlphaAttributes.ContentState) -> String {
     switch s.kind {
     case "guardian": return "الحارس"
     case "nfc": return "البطاقات"
+    case "drive": return "القيادة"
     default: return s.title
     }
 }
@@ -219,7 +221,7 @@ private struct NetworkCard: View {
                 }
             }
             .background { ChartGrid() }
-            .frame(height: expanded ? 39 : 68)
+            .frame(height: expanded ? 34 : 68)
             HStack {
                 Text("قبل 30 ث")
                 Spacer()
@@ -246,72 +248,54 @@ private struct NetworkCard: View {
     }
 }
 
-// MARK: - Charge
+// MARK: - Charge: moving luminous marker
 
 private struct ChargeCard: View {
     @Environment(\.isIslandExpanded) private var expanded
     var s: AlphaAttributes.ContentState
+
     var body: some View {
-        VStack(spacing: 5) {
+        let tint: Color = s.number <= 20 ? .red : .green
+        VStack(alignment: .leading, spacing: 4) {
             if !expanded {
-                IslandHeader(title: "الشحن", symbol: "bolt.fill", detail: "", tint: .green)
+                IslandHeader(title: "الشحن", symbol: "bolt.fill", detail: s.value, tint: tint)
             }
             HStack(spacing: 8) {
-                SideValue(title: "القدرة", value: s.label1, symbol: "bolt.fill", color: .green)
-                Spacer(minLength: 0)
-                ZStack {
-                    Circle().strokeBorder(.white.opacity(0.09), lineWidth: 9)
-                    Circle()
-                        .trim(from: 0, to: fraction(s.number / 100))
-                        .stroke(AngularGradient(colors: [.teal, .green, .mint, .green], center: .center),
-                                style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(4.5)
-                        .shadow(color: .green.opacity(0.35), radius: 4)
-                    Circle().strokeBorder(.green.opacity(0.22), lineWidth: 1).padding(12)
-                    VStack(spacing: 1) {
-                        Image(systemName: s.number2 > 0 ? "bolt.fill" : "battery.75percent")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.green)
-                        Text("\(Int(s.number))%")
-                            .font(.system(size: expanded ? 19 : 23, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .lineLimit(1).minimumScaleFactor(0.65)
-                    }
-                    .padding(12)
+                ChargeRail(level: s.number, charging: s.number2 > 0, compact: expanded)
+                    .frame(maxWidth: .infinity)
+                if s.number2 > 0 && s.label2 != "—" {
+                    Text("≈ \(s.label2)")
+                        .font(.system(size: expanded ? 13 : 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
                 }
-                .frame(width: expanded ? 76 : 92, height: expanded ? 76 : 92)
-                Spacer(minLength: 0)
-                SideValue(title: s.number2 > 0 ? "حتى 100%" : "الشاحن", value: s.label2,
-                          symbol: s.number2 > 0 ? "clock.fill" : "powerplug", color: .mint)
             }
+            .environment(\.layoutDirection, .leftToRight)
+            HStack {
+                Label(s.number2 > 0 ? "يشحن" : "غير موصول", systemImage: s.number2 > 0 ? "bolt.fill" : "powerplug")
+                    .foregroundStyle(tint)
+                Spacer(minLength: 4)
+                Text(s.label1 == "—" ? "البطارية" : s.label1)
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            .font(.system(size: expanded ? 10 : 12, weight: .medium))
+            .lineLimit(1)
         }
-        .modifier(IslandPanel(tint: .green))
+        .modifier(IslandPanel(tint: tint))
     }
 }
 
-private struct SideValue: View {
-    var title: String
-    var value: String
-    var symbol: String
-    var color: Color
-
+private struct DriveCard: View {
+    @Environment(\.isIslandExpanded) private var expanded
+    var s: AlphaAttributes.ContentState
     var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(color)
-            Text(value)
-                .font(.system(size: 16, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text(title)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
-                .lineLimit(1).minimumScaleFactor(0.75)
+        VStack(spacing: 4) {
+            if !expanded {
+                IslandHeader(title: "القيادة", symbol: "car.fill", detail: "", tint: .orange)
+            }
+            DriveInstrument(state: s, compact: expanded)
         }
-        .frame(maxWidth: 84)
+        .modifier(IslandPanel(tint: .orange))
     }
 }
 
@@ -367,7 +351,7 @@ private struct NoiseCard: View {
                     }
                 }
             }
-            .frame(height: expanded ? 39 : 62)
+            .frame(height: expanded ? 34 : 62)
             HStack {
                 Text("القياسات الأخيرة")
                 Spacer()
@@ -399,15 +383,15 @@ private struct GuardCard: View {
                                                   center: .center, startRadius: 2, endRadius: 45))
                     ForEach(0..<4) { i in
                         Circle().stroke(color.opacity(0.48 - Double(i) * 0.10), lineWidth: 1)
-                            .frame(width: CGFloat((expanded ? 26 : 32) + i * (expanded ? 14 : 16)),
-                                   height: CGFloat((expanded ? 26 : 32) + i * (expanded ? 14 : 16)))
+                            .frame(width: CGFloat((expanded ? 24 : 32) + i * (expanded ? 14 : 16)),
+                                   height: CGFloat((expanded ? 24 : 32) + i * (expanded ? 14 : 16)))
                     }
                     Image(systemName: s.number == 2 ? "exclamationmark.shield.fill" : "lock.shield.fill")
                         .font(.system(size: 25, weight: .medium))
                         .foregroundStyle(color)
                         .shadow(color: color.opacity(0.55), radius: 5)
                 }
-                .frame(width: expanded ? 72 : 86, height: expanded ? 72 : 86)
+                .frame(width: expanded ? 68 : 86, height: expanded ? 68 : 86)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(s.value).font(.system(size: 21, weight: .bold))
@@ -430,7 +414,7 @@ private struct GuardCard: View {
                         }
                     }
                     .background { ChartGrid() }
-                    .frame(height: expanded ? 23 : 30)
+                    .frame(height: expanded ? 20 : 30)
                 }
             }
         }
@@ -464,7 +448,7 @@ private struct CompassCard: View {
                         Rectangle()
                             .fill(i % 5 == 0 ? Color.white.opacity(0.85) : Color.white.opacity(0.25))
                             .frame(width: i % 5 == 0 ? 1.4 : 0.7, height: i % 5 == 0 ? 7 : 3)
-                            .offset(y: expanded ? -32 : -41)
+                            .offset(y: expanded ? -30 : -41)
                             .rotationEffect(.degrees(Double(i) * 6))
                     }
                     ForEach(0..<4) { i in
@@ -484,7 +468,7 @@ private struct CompassCard: View {
                         .foregroundStyle(.orange)
                         .shadow(color: .orange.opacity(0.6), radius: 4)
                 }
-                .frame(width: expanded ? 76 : 94, height: expanded ? 76 : 94)
+                .frame(width: expanded ? 72 : 94, height: expanded ? 72 : 94)
             }
         }
         .modifier(IslandPanel(tint: .orange))

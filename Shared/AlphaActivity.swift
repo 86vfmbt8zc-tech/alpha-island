@@ -107,3 +107,138 @@ struct RunZapIntent: LiveActivityIntent {
         return .result()
     }
 }
+
+
+// MARK: - Shared instruments, used by the app and Live Activity
+
+struct ChargeRail: View {
+    var level: Double
+    var charging: Bool
+    var compact = false
+
+    private var progress: CGFloat { CGFloat(level.isFinite ? min(max(level / 100, 0), 1) : 0) }
+    private var tint: Color { level <= 20 ? .red : .green }
+
+    var body: some View {
+        GeometryReader { geo in
+            let badge: CGFloat = compact ? 48 : 64
+            let width = max(0, geo.size.width - badge)
+            let x = badge / 2 + width * progress
+            let center = geo.size.height / 2
+            let rail: CGFloat = compact ? 7 : 10
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(.white.opacity(0.13))
+                    .frame(width: max(0, geo.size.width - badge / 2), height: rail)
+                    .position(x: geo.size.width / 2, y: center)
+                Capsule()
+                    .fill(LinearGradient(colors: [tint.opacity(0.65), tint], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(0, x - badge / 4), height: rail)
+                    .position(x: (x + badge / 4) / 2, y: center)
+                HStack(spacing: 2) {
+                    if charging {
+                        Image(systemName: "bolt.fill").font(.system(size: compact ? 10 : 14, weight: .bold))
+                    }
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: compact ? 13 : 17, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(.white)
+                .frame(width: badge, height: compact ? 25 : 34)
+                .background(tint, in: Capsule())
+                .shadow(color: tint.opacity(0.7), radius: compact ? 7 : 12)
+                .position(x: x, y: center)
+            }
+        }
+        .frame(height: compact ? 37 : 56)
+        .environment(\.layoutDirection, .leftToRight)
+        .animation(.easeInOut(duration: 0.35), value: progress)
+    }
+}
+
+struct TiltDial: View {
+    var roll: Double?
+    var compact = false
+
+    var body: some View {
+        GeometryReader { g in
+            let d = min(g.size.width, g.size.height)
+            let radius = d * 0.40
+            let angle = roll ?? 0
+            let accent = Color.orange
+            ZStack {
+                Circle().fill(RadialGradient(colors: [accent.opacity(0.15), .clear], center: .center, startRadius: 0, endRadius: d * 0.5))
+                ForEach(0..<36) { i in
+                    Capsule()
+                        .fill(i >= 9 && i <= 27 ? accent.opacity(roll == nil ? 0.2 : 0.85) : .white.opacity(0.16))
+                        .frame(width: i % 9 == 0 ? d * 0.045 : d * 0.026, height: i % 9 == 0 ? d * 0.10 : d * 0.065)
+                        .offset(y: -radius)
+                        .rotationEffect(.degrees(Double(i) * 10))
+                }
+                Image(systemName: "car.fill")
+                    .font(.system(size: d * 0.33, weight: .semibold))
+                    .foregroundStyle(roll == nil ? .gray : .white)
+                    .rotationEffect(.degrees(max(-90, min(90, angle))))
+                    .shadow(color: accent.opacity(0.35), radius: 5)
+            }
+            .frame(width: d, height: d)
+            .position(x: g.size.width / 2, y: g.size.height / 2)
+        }
+        .frame(width: compact ? 53 : 118, height: compact ? 53 : 118)
+        .animation(.easeOut(duration: 0.3), value: roll)
+        .accessibilityLabel("مقياس الميل الجانبي")
+    }
+}
+
+struct DriveInstrument: View {
+    var state: AlphaAttributes.ContentState
+    var compact = false
+
+    private var roll: Double? { state.label2 == "—" || state.label2.isEmpty ? nil : state.number2 }
+
+    var body: some View {
+        HStack(spacing: compact ? 9 : 18) {
+            VStack(spacing: 2) {
+                TiltDial(roll: roll, compact: compact)
+                Text(roll.map { "\(Int($0.rounded()))°" } ?? "—")
+                    .font(.system(size: compact ? 12 : 22, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.orange)
+                    .contentTransition(.numericText())
+            }
+            VStack(alignment: .leading, spacing: compact ? 3 : 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(state.value)
+                        .font(.system(size: compact ? 25 : 47, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText())
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    Text("كم/س").font(.system(size: compact ? 10 : 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: compact ? 8 : 13) {
+                    reading("الارتفاع", state.label1, "mountain.2.fill")
+                    reading("الميل الطولي", state.label2, "angle")
+                }
+                Text(state.detail)
+                    .font(.system(size: compact ? 9 : 12, weight: .medium))
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func reading(_ title: String, _ value: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: compact ? 8 : 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+            Text(value.isEmpty ? "—" : value)
+                .font(.system(size: compact ? 12 : 18, weight: .semibold, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+}

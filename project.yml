@@ -29,10 +29,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, location]
         NSMicrophoneUsageDescription: يستخدم الميكروفون لقياس الضجيج ولإبقاء الجزيرة تعمل في الخلفية.
-        NSMotionUsageDescription: يستخدم حساسات الحركة لحارس الهاتف.
-        NSLocationWhenInUseUsageDescription: لعرض الاتجاه والإحداثيات في البوصلة.
+        NSMotionUsageDescription: يستخدم حساسات الحركة لحارس الهاتف وقياس ميل الهاتف أثناء القيادة.
+        NSLocationWhenInUseUsageDescription: لعرض الاتجاه والإحداثيات وسرعة القيادة والارتفاع من الموقع.
         NFCReaderUsageDescription: لقراءة بطاقات NFC والكتابة عليها.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

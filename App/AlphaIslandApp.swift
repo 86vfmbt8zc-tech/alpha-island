@@ -25,6 +25,7 @@ final class Hub: ObservableObject {
     let compass = CompassTool()
     let nfc = NFCTool()
     let zapier = ZapierTool()
+    let drive = DriveTool()
 
     @Published var islandTool: ToolID? = ToolID(rawValue: UserDefaults.standard.string(forKey: "island.tool") ?? "") {
         didSet {
@@ -32,6 +33,8 @@ final class Hub: ObservableObject {
             // A tool shown in the island should be live, not "stopped".
             if islandTool == .compass, !compass.running { compass.start() }
             if islandTool == .noise, !noise.running { noise.start() }
+            if islandTool == .drive, !drive.running { drive.start() }
+            if oldValue == .drive, islandTool != .drive { drive.stop() }
             restartActivity()
         }
     }
@@ -42,6 +45,7 @@ final class Hub: ObservableObject {
     private var ticker: Task<Void, Never>?
 
     init() {
+        if islandTool == .drive { drive.start() }
         restartActivity()
         ticker = Task { [weak self] in
             while !Task.isCancelled {
@@ -60,6 +64,7 @@ final class Hub: ObservableObject {
         case .compass: return compass
         case .nfc: return nfc
         case .zapier: return zapier
+        case .drive: return drive
         }
     }
 
@@ -68,6 +73,7 @@ final class Hub: ObservableObject {
         guardian.tick()
         network.tick()
         noise.tick()
+        drive.tick()
         pushIsland()
     }
 
@@ -113,36 +119,128 @@ final class Hub: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject private var hub: Hub
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Picker(selection: $hub.islandTool) {
-                        Text("لا شيء").tag(ToolID?.none)
-                        ForEach(ToolID.allCases) { id in
-                            Label(id.title, systemImage: id.symbol).tag(ToolID?.some(id))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("ألفا / أدوات حية")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Text("الجزيرة")
+                                .font(.system(size: 43, weight: .heavy))
+                                .tracking(-1.5)
+                            Text("لوحة تحكم الهاتف")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
-                    } label: {
-                        SettingsRow(symbol: "capsule.fill", color: .black, title: "في الجزيرة")
+                        Spacer(minLength: 0)
+                        Image("AlphaSticker")
+                            .resizable().scaledToFit()
+                            .frame(width: 105, height: 105)
+                            .rotationEffect(.degrees(-5))
+                            .accessibilityHidden(true)
                     }
-                } footer: {
-                    Text(hub.islandMessage.isEmpty
-                         ? "الأداة المختارة تظهر في Dynamic Island وتبقى تعمل في الخلفية (تظهر نقطة الميكروفون البرتقالية)."
-                         : hub.islandMessage)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 24))
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label("في الجزيرة الآن", systemImage: "capsule.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Circle().fill(hub.islandTool == nil ? Color.gray : Color.green)
+                                .frame(width: 7, height: 7)
+                        }
+                        Picker("الأداة المختارة", selection: $hub.islandTool) {
+                            Text("لا شيء").tag(ToolID?.none)
+                            ForEach(ToolID.allCases) { id in
+                                Label(id.title, systemImage: id.symbol).tag(ToolID?.some(id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(.white)
+                        Text(hub.islandMessage.isEmpty ? "تظهر الأداة المختارة في الجزيرة وشاشة القفل." : hub.islandMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.065)))
+                    Text("الأدوات").font(.title2.weight(.bold))
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        tile(.charge, hub.charge) { ChargeScreen(tool: hub.charge) }
+                        tile(.drive, hub.drive) { DriveScreen(tool: hub.drive) }
+                        tile(.network, hub.network) { NetworkScreen(tool: hub.network) }
+                        tile(.guardian, hub.guardian) { GuardScreen(tool: hub.guardian) }
+                        tile(.noise, hub.noise) { NoiseScreen(tool: hub.noise) }
+                        tile(.compass, hub.compass) { CompassScreen(tool: hub.compass) }
+                        tile(.nfc, hub.nfc) { NFCScreen(tool: hub.nfc) }
+                        tile(.zapier, hub.zapier) { ZapierScreen(tool: hub.zapier) }
+                    }
+                    Text("القياسات تُحدَّث من الهاتف. قد تظهر نقطة الميكروفون عند تشغيل الجزيرة.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
                 }
-
-                Section("الأدوات") {
-                    NavigationLink { ChargeScreen(tool: hub.charge) } label: { ToolRow(id: .charge, value: LiveValue(tool: hub.charge)) }
-                    NavigationLink { GuardScreen(tool: hub.guardian) } label: { ToolRow(id: .guardian, value: LiveValue(tool: hub.guardian)) }
-                    NavigationLink { NetworkScreen(tool: hub.network) } label: { ToolRow(id: .network, value: LiveValue(tool: hub.network)) }
-                    NavigationLink { NoiseScreen(tool: hub.noise) } label: { ToolRow(id: .noise, value: LiveValue(tool: hub.noise)) }
-                    NavigationLink { CompassScreen(tool: hub.compass) } label: { ToolRow(id: .compass, value: LiveValue(tool: hub.compass)) }
-                    NavigationLink { NFCScreen(tool: hub.nfc) } label: { ToolRow(id: .nfc, value: LiveValue(tool: hub.nfc)) }
-                    NavigationLink { ZapierScreen(tool: hub.zapier) } label: { ToolRow(id: .zapier, value: LiveValue(tool: hub.zapier)) }
-                }
+                .padding(16)
             }
+            .background(Color(red: 0.055, green: 0.06, blue: 0.075))
             .navigationTitle("الجزيرة")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func tile<T: ObservableObject & IslandTool, Destination: View>(_ id: ToolID, _ tool: T, @ViewBuilder destination: () -> Destination) -> some View {
+        NavigationLink(destination: destination) {
+            DashboardTile(id: id, tool: tool, selected: hub.islandTool == id)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct DashboardTile<T: ObservableObject & IslandTool>: View {
+    let id: ToolID
+    @ObservedObject var tool: T
+    let selected: Bool
+
+    var body: some View {
+        let tint = Tint.color(tool.island.tint)
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Image(systemName: tool.island.symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "chevron.left")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? tint : .white.opacity(0.28))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tool.island.value)
+                    .font(.system(size: 23, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText())
+                Text(id.title).font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 20)
+                .fill(LinearGradient(colors: [tint.opacity(0.12), Color.white.opacity(0.045)], startPoint: .topTrailing, endPoint: .bottomLeading))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(0.08), lineWidth: 1)
         }
     }
 }
@@ -174,10 +272,10 @@ struct SettingsRow: View {
             Text(title)
         } icon: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 29, height: 29)
-                .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 34, height: 34)
+                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 }
@@ -205,15 +303,30 @@ struct ChargeScreen: View {
     var body: some View {
         List {
             Section {
-                Gauge(value: Double(tool.level), in: 0...100) {
-                    Image(systemName: "bolt.fill")
-                } currentValueLabel: {
-                    Text("\(tool.level)%").monospacedDigit()
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Label(tool.isCharging ? "يشحن" : "البطارية", systemImage: tool.isCharging ? "bolt.fill" : "battery.75percent")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(tool.level <= 20 ? .red : .green)
+                        Spacer()
+                        Text("\(tool.level)%")
+                            .font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText())
+                    }
+                    ChargeRail(level: Double(tool.level), charging: tool.isCharging)
+                    HStack {
+                        Text(tool.island.label1)
+                        Spacer()
+                        Text(tool.isCharging ? "حتى الامتلاء: \(tool.island.label2)" : "غير موصول")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .tint(.green)
-                .scaleEffect(2)
-                .frame(maxWidth: .infinity, minHeight: 130)
+                .padding(14)
+                .foregroundStyle(.white)
+                .background(.black, in: RoundedRectangle(cornerRadius: 22))
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
             Section {
                 ValueRow(title: "الحالة", value: tool.isCharging ? "يشحن" : "غير موصول")
@@ -408,5 +521,48 @@ struct CompassScreen: View {
             Section { IslandToggle(id: .compass) }
         }
         .navigationTitle(ToolID.compass.title)
+    }
+}
+
+
+struct DriveScreen: View {
+    @ObservedObject var tool: DriveTool
+    @EnvironmentObject private var hub: Hub
+
+    var body: some View {
+        List {
+            Section {
+                DriveInstrument(state: tool.island)
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.black, in: RoundedRectangle(cornerRadius: 23))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
+            Section {
+                Button(tool.running ? "إيقاف القياس" : "بدء القياس") {
+                    if tool.running {
+                        if hub.islandTool == .drive { hub.islandTool = nil }
+                        tool.stop()
+                    } else { tool.start() }
+                }
+                .foregroundStyle(tool.running ? .red : .orange)
+                Button {
+                    tool.calibrate()
+                } label: {
+                    Label("معايرة الميل إلى الصفر", systemImage: "scope")
+                }
+                .disabled(!tool.running || tool.roll == nil)
+                ValueRow(title: "المعايرة", value: tool.calibrated ? "تمت" : "لم تتم")
+                ValueRow(title: "السرعة من الموقع", value: tool.speed.map { "\(Int($0.rounded())) كم/س" } ?? "—")
+                ValueRow(title: "الارتفاع", value: tool.island.label1)
+                ValueRow(title: "الميل الجانبي", value: tool.roll.map { "\(Int($0.rounded()))°" } ?? "—")
+                ValueRow(title: "الميل الطولي", value: tool.island.label2)
+            } footer: {
+                Text("ثبّت الهاتف عموديًا في حامل ثابت وعايره والسيارة متوقفة على سطح مستوٍ. الميل تقريبي من حساسات الهاتف وليس من نظام السيارة. استخدمه دون لمس الهاتف أثناء القيادة.")
+            }
+            Section { IslandToggle(id: .drive) }
+        }
+        .navigationTitle("القيادة")
     }
 }

@@ -7,7 +7,7 @@ import Network
 import UIKit
 
 enum ToolID: String, CaseIterable, Identifiable {
-    case charge, guardian, network, noise, compass, nfc, zapier
+    case charge, guardian, network, noise, compass, nfc, zapier, drive
     var id: String { rawValue }
 
     var title: String {
@@ -19,6 +19,7 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .compass: return "البوصلة"
         case .nfc: return "قارئ البطاقات"
         case .zapier: return "أزرار الأتمتة"
+        case .drive: return "القيادة"
         }
     }
 
@@ -31,6 +32,7 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .compass: return "location.north.circle.fill"
         case .nfc: return "wave.3.right"
         case .zapier: return "bolt.horizontal.fill"
+        case .drive: return "car.fill"
         }
     }
 
@@ -43,6 +45,7 @@ enum ToolID: String, CaseIterable, Identifiable {
         case .compass: return "red"
         case .nfc: return "teal"
         case .zapier: return "orange"
+        case .drive: return "orange"
         }
     }
 }
@@ -135,6 +138,7 @@ final class ChargeTool: ObservableObject, IslandTool {
         var st = ToolID.charge.state(value: "\(level)%", detail: parts.joined(separator: " · "),
                                      since: lastChange, progress: Double(level) / 100)
         st.number = Double(level)
+        st.tint = level <= 20 ? "red" : "green"
         st.label1 = adapterWatts.map { "\($0) واط" } ?? estimatedWatts.map { "≈\($0) واط" } ?? "—"
         st.label2 = minutesToFull.map { $0 >= 60 ? "\($0 / 60)س \($0 % 60)د" : "\($0)د" } ?? (isCharging ? "—" : "غير موصول")
         st.number2 = isCharging ? 1 : 0
@@ -581,6 +585,148 @@ final class CompassTool: NSObject, ObservableObject, IslandTool, CLLocationManag
             st.label1 = Self.dms(c.latitude, pos: "ش", neg: "ج")
             st.label2 = Self.dms(c.longitude, pos: "ق", neg: "غ")
         }
+        return st
+    }
+}
+
+
+// MARK: - Driving (GPS speed and altitude, calibrated phone attitude)
+@MainActor
+final class DriveTool: NSObject, ObservableObject, IslandTool, CLLocationManagerDelegate {
+    @Published private(set) var running = false
+    @Published private(set) var speed: Double?
+    @Published private(set) var altitude: Double?
+    @Published private(set) var roll: Double?
+    @Published private(set) var pitch: Double?
+    @Published private(set) var calibrated = false
+    @Published private(set) var since = Date()
+    @Published private(set) var status = "متوقف"
+
+    private let location = CLLocationManager()
+    private let motion = CMMotionManager()
+    private var lastFix: Date?
+    private var zeroRoll = 0.0
+    private var zeroPitch = 0.0
+
+    override init() {
+        super.init()
+        location.delegate = self
+        location.activityType = .automotiveNavigation
+        location.desiredAccuracy = kCLLocationAccuracyBest
+        location.distanceFilter = kCLDistanceFilterNone
+        location.pausesLocationUpdatesAutomatically = false
+    }
+
+    func start() {
+        guard !running else { return }
+        running = true
+        since = Date()
+        status = "بانتظار الموقع"
+        calibrated = false
+        zeroRoll = 0
+        zeroPitch = 0
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 0.1
+            motion.startDeviceMotionUpdates()
+        }
+        applyAuthorization()
+    }
+
+    private func applyAuthorization() {
+        guard running else { return }
+        switch location.authorizationStatus {
+        case .notDetermined:
+            location.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse:
+            location.allowsBackgroundLocationUpdates = true
+            location.showsBackgroundLocationIndicator = true
+            location.startUpdatingLocation()
+        case .denied, .restricted:
+            speed = nil
+            altitude = nil
+            status = "الموقع غير مسموح"
+        @unknown default:
+            status = "الموقع غير متاح"
+        }
+    }
+
+    func stop() {
+        running = false
+        location.stopUpdatingLocation()
+        location.allowsBackgroundLocationUpdates = false
+        motion.stopDeviceMotionUpdates()
+        speed = nil
+        altitude = nil
+        roll = nil
+        pitch = nil
+        lastFix = nil
+        status = "متوقف"
+    }
+
+    func calibrate() {
+        guard running, let attitude = motion.deviceMotion?.attitude else { return }
+        zeroRoll = attitude.roll
+        zeroPitch = attitude.pitch
+        calibrated = true
+        tick()
+    }
+
+    private func degrees(_ radians: Double) -> Double {
+        var angle = radians * 180 / .pi
+        while angle > 180 { angle -= 360 }
+        while angle < -180 { angle += 360 }
+        return angle
+    }
+
+    func tick() {
+        guard running else { return }
+        if let attitude = motion.deviceMotion?.attitude {
+            roll = degrees(attitude.roll - zeroRoll)
+            pitch = degrees(attitude.pitch - zeroPitch)
+        }
+        if let lastFix, Date().timeIntervalSince(lastFix) > 12 {
+            speed = nil
+            altitude = nil
+            status = "بانتظار الموقع"
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in self.applyAuthorization() }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let fix = locations.last, fix.horizontalAccuracy >= 0,
+              abs(fix.timestamp.timeIntervalSinceNow) < 12 else { return }
+        let measuredSpeed = fix.speed >= 0 && fix.speed.isFinite ? fix.speed * 3.6 : nil
+        let measuredAltitude = fix.verticalAccuracy >= 0 && fix.altitude.isFinite ? fix.altitude : nil
+        let timestamp = fix.timestamp
+        Task { @MainActor in
+            guard self.running else { return }
+            self.speed = measuredSpeed
+            self.altitude = measuredAltitude
+            self.lastFix = timestamp
+            self.status = measuredSpeed == nil ? "بانتظار السرعة" : "الموقع متصل"
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            guard self.running else { return }
+            self.status = "الموقع غير متاح مؤقتًا"
+            self.speed = nil
+            self.altitude = nil
+            self.lastFix = nil
+        }
+    }
+
+    var island: AlphaAttributes.ContentState {
+        let v = speed.map { "\(Int($0.rounded()))" } ?? "—"
+        var st = ToolID.drive.state(value: v, detail: status, since: since)
+        st.number = speed ?? 0
+        st.number2 = roll ?? 0
+        st.label1 = altitude.map { "\(Int($0.rounded())) م" } ?? "—"
+        st.label2 = pitch.map { "\(Int($0.rounded()))°" } ?? "—"
         return st
     }
 }
