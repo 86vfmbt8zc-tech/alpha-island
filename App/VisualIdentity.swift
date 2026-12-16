@@ -1,11 +1,13 @@
 import SwiftUI
 
+let holdingsGold = Color(red: 0.87, green: 0.70, blue: 0.39)
+
 struct AlphaBackdrop: View {
     var accent: Color = .cyan
     var body: some View {
         ZStack {
-            Color(red: 0.025, green: 0.035, blue: 0.055)
-            RadialGradient(colors: [accent.opacity(0.17), .clear], center: .topTrailing, startRadius: 0, endRadius: 430)
+            Color(red: 0.018, green: 0.021, blue: 0.029)
+            RadialGradient(colors: [holdingsGold.opacity(0.11), .clear], center: .topTrailing, startRadius: 0, endRadius: 430)
             Canvas { ctx, size in
                 var grid = Path()
                 let step: CGFloat = 28
@@ -43,7 +45,7 @@ private struct AlphaPanelModifier: ViewModifier {
             }
             .overlay {
                 RoundedRectangle(cornerRadius:22,style:.continuous)
-                    .strokeBorder(LinearGradient(colors:[tint.opacity(0.32),.white.opacity(0.07),.white.opacity(0.035)],startPoint:.topTrailing,endPoint:.bottomLeading),lineWidth:1)
+                    .strokeBorder(LinearGradient(colors:[holdingsGold.opacity(0.28),tint.opacity(0.14),.white.opacity(0.04)],startPoint:.topTrailing,endPoint:.bottomLeading),lineWidth:1)
             }
     }
 }
@@ -54,53 +56,77 @@ extension View {
     }
 }
 
+
 struct AlphaMark: View {
     var body: some View {
         ZStack {
-            Circle().strokeBorder(.cyan.opacity(0.13),lineWidth:1)
-            Circle().strokeBorder(.cyan.opacity(0.25),lineWidth:1).padding(10)
-            RoundedRectangle(cornerRadius:22,style:.continuous)
-                .strokeBorder(.white.opacity(0.18),lineWidth:1)
-                .rotationEffect(.degrees(45)).padding(18)
-            Capsule().fill(Color.black)
-                .overlay(Capsule().strokeBorder(.cyan.opacity(0.85),lineWidth:1.5))
-                .frame(width:64,height:25)
-                .shadow(color:.cyan.opacity(0.40),radius:14)
-            Circle().fill(.cyan).frame(width:7,height:7).offset(x:21)
-        }
-        .frame(width:110,height:110)
-        .accessibilityHidden(true)
+            Circle().strokeBorder(holdingsGold.opacity(0.26),lineWidth:0.8)
+            Circle().strokeBorder(holdingsGold.opacity(0.10),lineWidth:1).padding(6)
+            Text("DH")
+                .font(.system(size:42,weight:.medium,design:.serif))
+                .tracking(-5).offset(x:-2)
+                .foregroundStyle(LinearGradient(colors:[.white,holdingsGold,Color(red:0.48,green:0.28,blue:0.10)],startPoint:.top,endPoint:.bottom))
+                .shadow(color:holdingsGold.opacity(0.22),radius:8)
+        }.frame(width:92,height:92)
+        .accessibilityLabel("الظاهري القابضة")
     }
 }
-
-struct AlphaIntro: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible = false
+struct HoldingsHorizon: View {
     var body: some View {
-        ZStack {
-            AlphaBackdrop(accent:.cyan)
-            VStack(spacing:16) {
-                AlphaMark()
-                Text("الجزيرة")
-                    .font(.system(size:48,weight:.heavy))
-                    .foregroundStyle(.white)
-                Text("ألفا • مركز الحساسات")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.cyan)
-                Image("AlphaSticker")
-                    .resizable().scaledToFit()
-                    .frame(width:86,height:86)
-                    .clipShape(RoundedRectangle(cornerRadius:17))
-                    .accessibilityHidden(true)
-                HStack(spacing:4) {
-                    ForEach(0..<5) { i in
-                        Capsule().fill(.cyan.opacity(0.25+Double(i)*0.14)).frame(width:14,height:3)
-                    }
+        Canvas { context,size in
+            let center=CGPoint(x:size.width*0.53,y:size.height*2.15)
+            let radius=size.height*1.77
+            let shape=Path(ellipseIn:CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2))
+            context.fill(shape,with:.linearGradient(Gradient(colors:[Color(red:0.15,green:0.23,blue:0.34),.black]),startPoint:CGPoint(x:0,y:size.height*0.37),endPoint:CGPoint(x:0,y:size.height)))
+            context.stroke(shape,with:.color(holdingsGold.opacity(0.50)),lineWidth:1)
+            for i in 0..<90 {
+                let x=size.width*CGFloat((i*73+11)%97)/97
+                let y=size.height*CGFloat((i*41+7)%91)/91
+                if shape.contains(CGPoint(x:x,y:y)) {
+                    let r:CGFloat=i%7 == 0 ? 1.2 : 0.55
+                    context.fill(Path(ellipseIn:CGRect(x:x,y:y,width:r*2,height:r*2)),with:.color(holdingsGold.opacity(i%3 == 0 ? 0.65 : 0.22)))
                 }
             }
-            .opacity(visible ? 1 : 0)
-            .scaleEffect(visible || reduceMotion ? 1 : 0.92)
-        }
-        .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.6)) { visible=true } }
+        }.accessibilityHidden(true)
+    }
+}
+struct HoldingsHeader: View {
+    var body: some View {
+        VStack(spacing:5) {
+            AlphaMark().scaleEffect(0.82).frame(height:76)
+            Text("DHAHRI HOLDINGS")
+                .font(.system(size:19,weight:.medium,design:.serif)).tracking(3)
+                .foregroundStyle(holdingsGold).minimumScaleFactor(0.55).lineLimit(1)
+                .environment(\.layoutDirection,.leftToRight)
+            Text("الجزيرة • مركز الحساسات").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+            Link(destination:URL(string:"https://dhahriholdings.com")!) {
+                Label("موقع الشركة",systemImage:"arrow.up.right")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(holdingsGold)
+                    .padding(.horizontal,12).padding(.vertical,7)
+                    .background(.black.opacity(0.66),in:Capsule())
+            }.padding(.top,5)
+        }.padding(.vertical,15).padding(.horizontal,12).frame(maxWidth:.infinity)
+        .background(alignment:.bottom) { HoldingsHorizon().frame(height:105).clipped() }
+        .background(Color.black,in:RoundedRectangle(cornerRadius:22))
+        .clipShape(RoundedRectangle(cornerRadius:22))
+        .overlay { RoundedRectangle(cornerRadius:22).strokeBorder(holdingsGold.opacity(0.28),lineWidth:1) }
+    }
+}
+struct AlphaIntro: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible=false
+    var body: some View {
+        ZStack {
+            AlphaBackdrop(accent:holdingsGold)
+            VStack { Spacer(); HoldingsHorizon().frame(height:180) }.ignoresSafeArea()
+            VStack(spacing:14) {
+                AlphaMark()
+                Text("DHAHRI HOLDINGS").font(.system(size:22,weight:.medium,design:.serif)).tracking(3)
+                    .foregroundStyle(holdingsGold).environment(\.layoutDirection,.leftToRight)
+                Text("الجزيرة").font(.system(size:42,weight:.heavy)).foregroundStyle(.white)
+                Text("مركز الحساسات").font(.caption).foregroundStyle(.secondary)
+                Capsule().fill(holdingsGold.opacity(0.6)).frame(width:42,height:2)
+            }.opacity(visible ? 1 : 0).scaleEffect(visible || reduceMotion ? 1 : 0.90)
+        }.onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration:0.7)) { visible=true } }
     }
 }

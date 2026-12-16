@@ -183,28 +183,7 @@ struct HomeView: View {
         NavigationStack(path: $route) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("ألفا • مركز الحساسات")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Text("الجزيرة")
-                                .font(.system(size: 43, weight: .heavy))
-                                .tracking(-1.5)
-                            Text("استكشف ما يقيسه الآيفون")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image("AlphaSticker")
-                            .resizable().scaledToFit()
-                            .frame(width: 105, height: 105)
-                            .rotationEffect(.degrees(-5))
-                            .accessibilityHidden(true)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .alphaPanel(.cyan)
+                    HoldingsHeader()
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Label("في الجزيرة الآن", systemImage: "capsule.fill")
@@ -226,7 +205,7 @@ struct HomeView: View {
                             .foregroundStyle(.secondary)
                     }
                     .padding(16)
-                    .alphaPanel(.cyan)
+                    .alphaPanel(holdingsGold)
                     Text("الأدوات").font(.title2.weight(.bold))
                     LazyVGrid(columns: columns, spacing: 10) {
                         tile(.charge, hub.charge)
@@ -256,7 +235,7 @@ struct HomeView: View {
                 }
                 .padding(16)
             }
-             .background(AlphaBackdrop(accent: .cyan))
+             .background(AlphaBackdrop(accent: holdingsGold))
             .navigationTitle("الجزيرة")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { raw in
@@ -317,6 +296,9 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(selected ? tint : .white.opacity(0.28))
             }
+            DashboardArtwork(state: tool.island)
+                .frame(height: 60)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(tool.island.value)
                     .font(.system(size: 23, weight: .bold, design: .rounded).monospacedDigit())
@@ -336,13 +318,13 @@ private struct DashboardTile<T: ObservableObject & IslandTool>: View {
             }
         }
         .padding(13)
-        .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 177, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 20)
                 .fill(LinearGradient(colors: [tint.opacity(0.12), Color.white.opacity(0.045)], startPoint: .topTrailing, endPoint: .bottomLeading))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? tint.opacity(0.65) : .white.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20).strokeBorder(selected ? holdingsGold.opacity(0.75) : holdingsGold.opacity(0.12), lineWidth: 1)
         }
     }
 }

@@ -159,29 +159,7 @@ struct SensorInstrument: View {
     private var tint: Color { Tint.color(state.tint) }
     var body: some View {
         if compact {
-            HStack(spacing: 10) {
-                SensorGeometry(state: state)
-                    .frame(width: 68, height: 64)
-                VStack(alignment: .leading, spacing: 3) {
-                    readout
-                    Text(guide.title)
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(guide.color)
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                    if state.kind == "thermal" {
-                        thermalScale
-                    } else if state.kind == "bluetooth" || state.kind == "magnetic" || state.kind == "force" || state.kind == "vibration" {
-                        SensorTrace(state: state).frame(height: 13)
-                    } else {
-                        Text(state.label2.isEmpty ? state.label1 : state.label2)
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .lineLimit(1).minimumScaleFactor(0.6)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
+            WideSensorInstrument(state: state)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 SensorGeometry(state: state)
@@ -256,7 +234,7 @@ struct SensorInstrument: View {
     }
 }
 
-private struct SensorTrace: View {
+struct SensorTrace: View {
     var state: AlphaAttributes.ContentState
     var body: some View {
         Canvas { context, size in
@@ -298,7 +276,7 @@ private struct SensorTrace: View {
     }
 }
 
-private struct SensorGeometry: View {
+struct SensorGeometry: View {
     var state: AlphaAttributes.ContentState
     var body: some View {
         Canvas { ctx, size in

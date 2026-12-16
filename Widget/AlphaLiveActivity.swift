@@ -45,7 +45,7 @@ struct AlphaLiveActivity: Widget {
                         .environment(\.isIslandExpanded, true)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 3)
-                        .padding(.bottom, 9)
+                        .padding(.bottom, 6)
                 }
             } compactLeading: {
                 Image(systemName: s.symbol)
@@ -151,8 +151,8 @@ private struct IslandPanel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 7)
-            .padding(.vertical, expanded ? 3 : 6)
+            .padding(.horizontal, expanded ? 2 : 7)
+            .padding(.vertical, expanded ? 1 : 6)
             .background {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(RadialGradient(colors: [tint.opacity(0.13), Color.black],
@@ -304,7 +304,7 @@ private struct DriveCard: View {
             if !expanded {
                 IslandHeader(title: "القيادة", symbol: "car.fill", detail: "", tint: .orange)
             }
-            DriveInstrument(state: s, compact: expanded)
+            if expanded { WideDriveInstrument(state: s) } else { DriveInstrument(state: s, compact: false) }
         }
         .modifier(IslandPanel(tint: .orange))
     }
@@ -615,7 +615,7 @@ private struct SensorCard: View {
             if !expanded {
                 IslandHeader(title: s.title, symbol: s.symbol, detail: "", tint: Tint.color(s.tint))
             }
-            SensorInstrument(state: s, compact: true)
+            WideSensorInstrument(state: s)
         }
         .modifier(IslandPanel(tint: Tint.color(s.tint)))
     }

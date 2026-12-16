@@ -29,7 +29,7 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
     private let altimeter = CMAltimeter()
     private let pedometer = CMPedometer()
     private var central: CBCentralManager?
-    private var seen: [UUID: (name: String, rssi: Int, date: Date)] = [:]
+    private var seen: [UUID: (name: String, rssi: Int, date: Date, family: String, icon: String)] = [:]
     private var peak = 0.0
     private var energy = 0.0
     private var samples = 0
@@ -263,10 +263,10 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
             strongestRSSI = nearby.first?.rssi
             label1 = nearby.first.map { "\($0.rssi) dBm" } ?? "لا إشارات"
             label2 = "أقوى إشارة"
-            history = nearby.prefix(10).map { min(max(Double($0.rssi + 100) / 70, 0), 1) }
+            history = nearby.prefix(8).map { min(max(Double($0.rssi + 105) / 70, 0.04), 1) }
             devices = nearby.prefix(30).map { "\($0.name) · \($0.rssi) dBm" }
             signals = seen.sorted { $0.value.rssi > $1.value.rssi }.prefix(30).map {
-                SignalReading(id: $0.key, name: $0.value.name, rssi: $0.value.rssi)
+                SignalReading(id: $0.key, name: $0.value.name, rssi: $0.value.rssi, family: $0.value.family, icon: $0.value.icon)
             }
         case .steps:
             if day != Calendar.current.startOfDay(for: Date()) { startSteps() }
@@ -328,9 +328,17 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? "جهاز غير مسمّى"
         let signal = RSSI.intValue
         guard signal < 0 && signal >= -127 else { return }
+        let manufacturer = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        let code = manufacturer.flatMap { bytes -> Int? in
+            guard bytes.count >= 2 else { return nil }
+            return Int(bytes[bytes.startIndex]) | (Int(bytes[bytes.index(after: bytes.startIndex)]) << 8)
+        }
+        let guess = SignalReading.classify(name: name, company: code)
         Task { @MainActor in
             guard self.running, self.central === central else { return }
-            self.seen[identifier] = (name, signal, Date())
+            let previous = self.seen[identifier]
+            let smoothed = previous.map { Int((Double($0.rssi) * 0.55 + Double(signal) * 0.45).rounded()) } ?? signal
+            self.seen[identifier] = (name, smoothed, Date(), guess.family, guess.icon)
         }
     }
 
@@ -338,7 +346,11 @@ final class SensorTool: NSObject, ObservableObject, IslandTool, CBCentralManager
         var st = id.state(value: value, detail: detail, since: since)
         st.label1 = label1; st.label2 = label2
         st.number = number; st.series = history
-        if id == .bluetooth { st.number2 = Double(strongestRSSI ?? 0) }
+        if id == .bluetooth {
+            st.number2 = Double(strongestRSSI ?? 0)
+            st.label2 = signals.first.map { $0.family } ?? "لا إشارات"
+        }
+        if id == .steps { st.progress = min(max(number / 6000, 0), 1) }
         if id == .magnetic || id == .force || id == .vibration {
             let scale = max(id == .magnetic ? 1 : 0.05, axes.map { abs($0) }.max() ?? 1)
             st.series2 = axes.map { 0.5 + 0.5 * min(max($0 / scale, -1), 1) }
@@ -352,6 +364,22 @@ struct SignalReading: Identifiable {
     let id: UUID
     let name: String
     let rssi: Int
+    let family: String
+    let icon: String
+    static func classify(name: String, company: Int?) -> (family: String, icon: String) {
+        let n = name.lowercased()
+        if n.contains("airpods") { return ("سماعات Apple محتملة", "airpodspro") }
+        if n.contains("iphone") { return ("آيفون محتمل", "iphone") }
+        if n.contains("ipad") { return ("آيباد محتمل", "ipad") }
+        if n.contains("macbook") || n.contains("mac mini") { return ("حاسوب Mac محتمل", "laptopcomputer") }
+        if n.contains("galaxy") || n.contains("pixel") || n.contains("android") || n.contains("xiaomi") { return ("أندرويد محتمل", "smartphone") }
+        if n.contains("laptop") || n.contains("desktop") || n.contains("thinkpad") { return ("حاسوب محتمل", "laptopcomputer") }
+        if n.contains("watch") { return ("ساعة محتملة", "applewatch") }
+        if n.contains("headphone") || n.contains("buds") || n.contains("speaker") { return ("جهاز صوت محتمل", "headphones") }
+        if company == 0x004C { return ("إعلان Apple محتمل", "apple.logo") }
+        if company == 0x0075 { return ("إعلان Samsung محتمل", "antenna.radiowaves.left.and.right") }
+        return ("نوع غير معروف", "questionmark.circle")
+    }
 }
 
 struct SensorCameraView: UIViewRepresentable {
@@ -395,6 +423,9 @@ struct SensorScreen: View {
                             .foregroundStyle(tool.running ? .green : .gray)
                     }
                     SensorInstrument(state: state, compact: false)
+                    if tool.id == .steps {
+                        Text("هدف العرض: 6000 خطوة").font(.caption).foregroundStyle(.secondary)
+                    }
                     if !tool.rawHistory.isEmpty {
                         HStack {
                             Text("أدنى / أعلى قراءة")
@@ -462,16 +493,18 @@ struct SensorScreen: View {
                 if tool.id == .bluetooth && !tool.signals.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("الإشارات القريبة").font(.headline)
+                        Text("النوع تخمين من الاسم أو رمز الشركة المعلن، وليس تعريفًا مؤكدًا للنظام.").font(.caption2).foregroundStyle(.secondary)
                         ForEach(tool.signals) { signal in
                             let strength = SignalGuide.strength(signal.rssi)
                             HStack(spacing: 10) {
-                                Image(systemName: "antenna.radiowaves.left.and.right")
+                                Image(systemName: signal.icon)
                                     .foregroundStyle(strength.color)
                                     .frame(width: 34, height: 34)
                                     .background(strength.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(signal.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                    Text(strength.title).font(.caption).foregroundStyle(strength.color)
+                                    Text(signal.family).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(strength.title).font(.caption2).foregroundStyle(strength.color)
                                 }
                                 Spacer(minLength: 0)
                                 VStack(alignment: .trailing, spacing: 4) {
