@@ -1,0 +1,47 @@
+#define name مصاريفي
+#define color green
+#define glyph walletPass
+#include 'actions/calendar'
+#include 'actions/storage'
+#include 'actions/documents'
+#include 'actions/math'
+#include 'actions/text'
+
+// يخدم عند كل دفع بـ Apple Pay. يحفظ المبلغ ويبعث إشعار بالمصروف والباقي.
+
+@today = currentDate()
+@dayKey = formatDate("{@today}", "Custom", "yyyy-MM-dd")
+@monthKey = formatDate("{@today}", "Custom", "yyyy-MM")
+
+// الميزانية الشهرية: تتسأل مرة وحدة وتتحفظ
+@budgetFile = getFile("Shortcuts/masarif-budget.txt", nil, false)
+@hasBudget = count(@budgetFile)
+if @hasBudget == 0 {
+    @asked = prompt("شنوّة ميزانيتك الشهرية؟", "Number")
+    appendToFile("Shortcuts/masarif-budget.txt", @asked)
+    @budgetFile = getFile("Shortcuts/masarif-budget.txt")
+}
+@budget = getNumbers(@budgetFile)
+
+// مبلغ الدفعة من المعاملة، وإذا ما لقيناهوش نسأل
+@amount = getNumbers(ShortcutInput)
+@found = count(@amount)
+if @found == 0 {
+    @amount = prompt("قدّاش المبلغ؟", "Number")
+}
+@amt = number(@amount)
+
+@line = "{@amt}\n"
+appendToFile("Shortcuts/masarif-{@dayKey}.txt", @line)
+appendToFile("Shortcuts/masarif-{@monthKey}.txt", @line)
+
+@dayFile = getFile("Shortcuts/masarif-{@dayKey}.txt")
+@dayNums = getNumbers(@dayFile)
+@dayTotal = statistic("Sum", @dayNums)
+
+@monthFile = getFile("Shortcuts/masarif-{@monthKey}.txt")
+@monthNums = getNumbers(@monthFile)
+@monthTotal = statistic("Sum", @monthNums)
+
+@left = @budget - @monthTotal
+showNotification("اليوم: {@dayTotal}  |  الشهر: {@monthTotal}  |  باقي: {@left}", "مصاريفي")

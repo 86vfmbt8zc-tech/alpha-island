@@ -1,0 +1,27 @@
+name: sign-shortcut
+on:
+  push:
+    branches: [shortcut-sign]
+    paths: ['shortcuts/unsigned/**', '.github/workflows/sign-shortcut.yml']
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign
+        run: |
+          mkdir -p shortcuts/signed
+          for f in shortcuts/unsigned/*.shortcut; do
+            n=$(basename "$f")
+            shortcuts sign --mode anyone --input "$f" --output "shortcuts/signed/$n" 2>&1 | tee -a shortcuts/signed/log.txt
+          done
+          ls -la shortcuts/signed
+      - name: Commit signed file
+        run: |
+          git config user.name "shortcut-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add shortcuts/signed
+          git commit -m "signed shortcut" || echo nothing
+          git push
