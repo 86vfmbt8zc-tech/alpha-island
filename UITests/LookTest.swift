@@ -27,7 +27,8 @@ final class LookTest: XCTestCase {
     func testApp() {
         app.launchEnvironment = ["TJ_KEY": ""]
         app.launch(); sleep(2)
-        see("asks for the key when there is none", "المفتاح نفسه", seconds: 30); shot("a-first")
+        shot("a-first"); let card = app.buttons["احصل على مفتاح مجاني"].firstMatch.waitForExistence(timeout: 30) || app.links["احصل على مفتاح مجاني"].firstMatch.exists
+        note("\(card ? "ok  " : "FAIL") asks for the key when there is none"); if !card { try? app.debugDescription.write(toFile: "/tmp/tj-\(look)-first.txt", atomically: true, encoding: .utf8) }
         app.terminate()
 
         app.launchEnvironment = ["TJ_KEY": "test-key", "TJ_IMAGE": "/tmp/bill.png"]

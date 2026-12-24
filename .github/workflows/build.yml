@@ -80,11 +80,19 @@ jobs:
           find "$APP" -name "*.appex"
           mkdir Payload && cp -R "$APP" Payload/
           zip -qry Turjuman.ipa Payload && ls -la Turjuman.ipa
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "turjuman-${{ github.run_number }}" Turjuman.ipa --title "ترجمان 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target turjuman
+
+  shortcut:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
       - name: Sign the shortcut
-        continue-on-error: true
         run: |
           python3 Shortcut/make.py /tmp/screen.shortcut
           shortcuts sign --mode anyone --input /tmp/screen.shortcut --output Screen.shortcut; ls -la Screen.shortcut
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "turjuman-${{ github.run_number }}" Turjuman.ipa $(ls Screen.shortcut 2>/dev/null) --title "ترجمان 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target turjuman
+        run: gh release create "turjuman-shortcut-${{ github.run_number }}" Screen.shortcut --title "اختصار الشاشة" --notes "اختصار موقّع" --prerelease --target turjuman
