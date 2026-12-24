@@ -38,15 +38,21 @@ final class LookTest: XCTestCase {
         }
         settings.launch(); sleep(3)
         tap("General"); tap("Keyboard"); tap("Keyboards"); shot("s1")
-        tap("Add New Keyboard", "Add New Keyboard…"); sleep(2); shot("s2")
-        tap(ours); sleep(1); shot("s3")
+        if !settings.staticTexts[ours].exists {
+            tap("Add New Keyboard", "Add New Keyboard…"); sleep(2); shot("s2")
+            tap(ours); sleep(1); shot("s3")
+        }
         tap(ours); sleep(1); shot("s4")
         let access = settings.switches.firstMatch
-        if access.waitForExistence(timeout: 5), access.value as? String != "1" {
-            access.switches.firstMatch.exists ? access.switches.firstMatch.tap() : access.tap()
-            sleep(2); shot("s5")
-            if settings.alerts.firstMatch.exists { settings.alerts.buttons["Allow"].tap(); sleep(1) }
+        _ = access.waitForExistence(timeout: 10)
+        // The question comes up late on a slow machine, so the switch is asked again until it stays on.
+        for _ in 0..<4 where access.value as? String != "1" {
+            access.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            let allow = settings.alerts.buttons["Allow"]
+            if allow.waitForExistence(timeout: 15) { shot("s5"); allow.tap() }
+            sleep(4)
         }
+        XCTAssertEqual(access.value as? String, "1", "full access")
         note("full access switch: \(access.exists ? "\(access.value ?? "?")" : "missing")")
         shot("s6")
     }
