@@ -15,6 +15,9 @@ jobs:
   look:
     runs-on: macos-latest
     timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: { look: [light, dark] }
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -35,7 +38,7 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
+          for A in Lawha OldHost; do xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/$A.app; done
           xcrun simctl privacy "$UDID" grant microphone com.dh4hr1.lawha
           S="xcrun simctl spawn $UDID defaults write"
           for d in com.apple.Preferences com.apple.keyboard.preferences; do
@@ -61,14 +64,14 @@ jobs:
           REC=$!
           set +e
           CODE=0
-          for L in light dark; do
-            xcrun simctl ui "$UDID" appearance $L; sleep 3
-            TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
-              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $([ $L = dark ] && echo "-only-testing:LawhaUITests/LookTest/testPlanes -only-testing:LawhaUITests/LookTest/testMore" || echo "-skip-testing:LawhaUITests/LookTest/testEnable") \
-              test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
-          done
+          L=${{ matrix.look }}
+          xcrun simctl ui "$UDID" appearance $L; sleep 3
+          ONLY=$([ $L = dark ] && echo "testPlanes testMore" || echo "testLook testArrival testReal testPlanes testOld")
+          TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
+            test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
           kill -INT $REC; sleep 4; kill $MOCK
-          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji)|error|fault|capture|denied" | cut -c1-300 | tail -n 900 > /tmp/kb-system.txt || true
+          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place)|error|fault|capture|denied" | cut -c1-700 | tail -n 900 > /tmp/kb-system.txt || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lawha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
           cat /tmp/kb-*-notes.txt
           grep -hE "error:|Test Case.*(passed|failed)" /tmp/kb-test-*.txt | cut -c1-300
@@ -78,8 +81,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out && cp /tmp/kb* out/ && (cd out && zip -qr ../look.zip .)
-          gh release create "keyboard-look-${{ github.run_number }}" look.zip $(ls /tmp/kb-*preview*.png /tmp/kb-*letters.png 2>/dev/null) --title "keyboard-look-${{ github.run_number }}" --notes "صور لوحة ألفا من المحاكي" --prerelease --target keyboard
+          mkdir -p out && cp /tmp/kb* out/ && { mv out/kb-system.txt out/kb-system-${{ matrix.look }}.txt || true; } && (cd out && zip -qr ../look.zip .)
+          gh release create "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" look.zip $(ls /tmp/kb-*preview*.png /tmp/kb-*letters.png 2>/dev/null) --title "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" --notes "صور لوحة ألفا من المحاكي" --prerelease --target keyboard
 
   ipa:
     runs-on: xcode-27

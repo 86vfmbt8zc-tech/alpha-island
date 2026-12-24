@@ -4,6 +4,7 @@ import UIKit
 final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate {
     var onUse: ((Clip) -> Void)?
     var onLetters: (() -> Void)?
+    var onFonts: (() -> Void)?
 
     private final class Flow: UICollectionViewFlowLayout {
         override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
@@ -15,7 +16,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let back = UIButton(type: .system)
     private let edit = UIButton(type: .system)
     private let clear = UIButton(type: .system)
-    private let title = UILabel()
+    private let tabs = UISegmentedControl(items: ["المحفظة", "الخطوط"])
     private let empty = UILabel()
     private var editing = false { didSet { refresh() } }
 
@@ -51,16 +52,15 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             self?.editing = false
         }, for: .touchUpInside)
         for b in [back, edit] { b.tintColor = .label }
-        title.text = "المحفظة"
-        title.font = .systemFont(ofSize: 16)
-        title.textColor = .secondaryLabel
-        title.textAlignment = .center
+        tabs.semanticContentAttribute = .forceRightToLeft
+        tabs.selectedSegmentIndex = 0
+        tabs.addAction(UIAction { [weak self] _ in self?.onFonts?() }, for: .valueChanged)
         empty.text = "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
         empty.font = .systemFont(ofSize: 15)
         empty.textColor = .secondaryLabel
         empty.textAlignment = .center
         empty.numberOfLines = 0
-        for v in [back, edit, clear, title, empty] { addSubview(v) }
+        for v in [back, edit, clear, tabs, empty] { addSubview(v) }
         refresh()
     }
 
@@ -72,7 +72,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         edit.setTitle(editing ? "تم" : "تعديل", for: .normal)
         edit.isHidden = !any
         clear.isHidden = !editing || clips.all.allSatisfy(\.pinned)
-        title.isHidden = editing
+        tabs.isHidden = editing
         empty.isHidden = any
         grid.reloadData()
     }
@@ -87,8 +87,8 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         empty.frame = grid.frame.insetBy(dx: 40, dy: 20)
         back.frame = CGRect(x: m, y: bar, width: 56, height: h)
         edit.frame = CGRect(x: w - m - 64, y: bar, width: 64, height: h)
-        title.frame = CGRect(x: 90, y: bar, width: w - 180, height: h)
-        clear.frame = title.frame
+        tabs.frame = CGRect(x: w / 2 - 95, y: bar + h / 2 - 16, width: 190, height: 32)
+        clear.frame = CGRect(x: 90, y: bar, width: w - 180, height: h)
     }
 
     // MARK: Cards

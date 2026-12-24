@@ -47,6 +47,9 @@ enum Cap: Equatable {
 
 /// Sizes in points, measured on Apple's Arabic keyboard on a 440-point-wide screen.
 enum Metrics {
+    /// Space over the strip. Apps in the design of iOS 26 give a keyboard 16 points of their own there; the older ones
+    /// give none, and nothing tells a keyboard which it is in.
+    static let air: CGFloat = 6
     static let strip: CGFloat = 38
     static let top: CGFloat = 8
     /// The system adds its own space under a keyboard that is not Apple's; with 5 more the keys land where Apple's do.
@@ -87,7 +90,7 @@ enum Metrics {
     /// Where a row begins; 0 is the first one under the digits, 3 the one with the space bar.
     static func row(_ r: Int, _ width: CGFloat) -> CGFloat { top + numberPitch + CGFloat(r) * pitch(width) }
     static func keys(_ width: CGFloat) -> CGFloat { row(4, width) - 11 + bottom }
-    static func total(_ width: CGFloat) -> CGFloat { strip + keys(width) }
+    static func total(_ width: CGFloat) -> CGFloat { air + strip + keys(width) }
 }
 
 /// Apple's Arabic and English layouts, left to right.

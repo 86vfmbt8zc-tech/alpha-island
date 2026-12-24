@@ -36,24 +36,73 @@ final class Clips: @unchecked Sendable {
 
     // MARK: Taking in what was copied
 
-    /// Looks at the pasteboard if something new is on it. iOS may ask the person first, so this waits off the main thread.
+    /// What the pasteboard holds that has not been used yet. iOS tells that something is there, but may ask the person
+    /// before it tells what; so a copy is offered unread, and read when it is asked for.
+    enum Offer: Equatable {
+        case unread(picture: Bool)
+        case clip(Clip)
+    }
+
+    private struct Copy {
+        var count = -1
+        var at = Date.distantPast
+    }
+
+    /// Shared by all the keyboards of this process: iOS often puts a new one on screen after it has asked its question.
+    private var newest = Copy()
+    private var latest: (count: Int, clip: Clip)?
+    private var reading: Date?
+    private static let freelyKey = "lawha.readsFreely"
+    private static let offered: TimeInterval = 180
+
+    /// Whether iOS lets this keyboard read without asking. Learned from how long a reading takes: a question takes time.
+    var readsFreely: Bool { UserDefaults.standard.bool(forKey: Self.freelyKey) }
+
+    /// A copy is offered for three minutes, or until it is used.
+    func offer() -> Offer? {
+        let board = UIPasteboard.general, count = board.changeCount
+        if count != newest.count { newest = Copy(count: count, at: Date()) }
+        guard count != UserDefaults.standard.integer(forKey: seenKey), Date().timeIntervalSince(newest.at) < Self.offered else { return nil }
+        if let l = latest, l.count == count { return .clip(l.clip) }
+        guard board.hasStrings || board.hasImages || board.hasURLs else { return nil }
+        return .unread(picture: board.hasImages)
+    }
+
+    /// The copy on the pasteboard has been used.
+    func settle() { UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: seenKey) }
+
+    var hasUnread: Bool { UIPasteboard.general.changeCount != latest?.count }
+
+    /// Reads the pasteboard and keeps what it finds; nil when there is nothing or iOS was told not to allow it.
     /// `secret` gets a copied key or settings line, which is never kept here.
-    func takeNew(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip) -> Void) {
-        let board = UIPasteboard.general
-        let count = board.changeCount
-        guard count != UserDefaults.standard.integer(forKey: seenKey), board.hasStrings || board.hasImages || board.hasURLs else { return }
-        UserDefaults.standard.set(count, forKey: seenKey)
+    func read(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip?) -> Void) {
+        if let r = reading, Date().timeIntervalSince(r) < 20 { return }
+        reading = Date()
+        let board = UIPasteboard.general, count = board.changeCount
         queue.async {
+            let start = Date()
             let found = Self.read(board)
+            let quick = Date().timeIntervalSince(start) < 0.35
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let found else { return }
-                    if let text = found.clip.text, Handshake.isSecret(text) { return secret(text) }
-                    done(self.keep(found.clip, found.data))
+                    self.reading = nil
+                    // A picture may be slow for its size alone, so it proves nothing when it is.
+                    if quick || found?.data == nil { UserDefaults.standard.set(quick && found != nil, forKey: Self.freelyKey) }
+                    guard let found else { return done(nil) }
+                    if let text = found.clip.text, Handshake.isSecret(text) {
+                        UserDefaults.standard.set(count, forKey: self.seenKey)
+                        return secret(text)
+                    }
+                    let clip = self.keep(found.clip, found.data)
+                    self.latest = (count, clip)
+                    done(clip)
                 }
             }
         }
     }
+
+    /// Takes in a picture made here.
+    func add(_ data: Data, type: String) -> Clip { keep(Clip(type: type), data) }
 
     private static func read(_ board: UIPasteboard) -> (clip: Clip, data: Data?)? {
         // What a password manager marks as secret is not for keeping.
@@ -126,7 +175,8 @@ final class Clips: @unchecked Sendable {
     func copyBack(_ c: Clip) {
         guard let type = c.type, let data = try? Data(contentsOf: file(c)) else { return }
         UIPasteboard.general.setData(data, forPasteboardType: type)
-        UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: seenKey)
+        settle()
+        latest = (UIPasteboard.general.changeCount, c)
     }
 
     /// A small copy for the card. Read straight from the bytes, so the full picture is never held in memory if it can be helped.

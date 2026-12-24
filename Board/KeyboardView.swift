@@ -44,8 +44,8 @@ final class KeyboardView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.strip)
-        let rest = CGRect(x: 0, y: Metrics.strip, width: bounds.width, height: bounds.height - Metrics.strip)
+        strip.frame = CGRect(x: 0, y: Metrics.air, width: bounds.width, height: Metrics.strip)
+        let rest = CGRect(x: 0, y: strip.frame.maxY, width: bounds.width, height: bounds.height - strip.frame.maxY)
         keys.frame = rest
         page?.frame = rest
     }

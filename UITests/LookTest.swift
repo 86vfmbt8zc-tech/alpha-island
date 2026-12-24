@@ -78,8 +78,10 @@ final class LookTest: XCTestCase {
 
     private let rows = ["ض ص ث ق ف غ ع ه خ ح ج", "ش س ي ب ل ا ت ن م ك ة", "ء ظ ط ذ د ز ر و ى"].map { $0.split(separator: " ").map(String.init) }
 
+    /// The app whose screen is touched.
+    private lazy var front = app
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+        front.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
     private func row(_ r: Int) -> CGFloat { 663 + 22 + CGFloat(r) * 56 }
     private func key(_ s: String) -> XCUICoordinate {
@@ -169,11 +171,33 @@ final class LookTest: XCTestCase {
         note("without a key Enter gives «\(text)»")
         delete.tap(); delete.tap()
         UIPasteboard.general.string = "test-copied"
-        sleep(4); allowPaste(); sleep(2); shot("0-copied")
-        middle.tap(); sleep(2); allowPaste(); sleep(3)
+        sleep(3); shot("0-copied")
+        pasteFromStrip(); sleep(3)
         key("س").tap(); sleep(1); enter.tap()
         expect("the key arrives by copying it", sea)
         app.launchEnvironment = [:]
+    }
+
+    /// In an app of the older design, where the system leaves no space over a keyboard.
+    func testOld() {
+        open()
+        reachOurs()
+        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
+        old.launch(); sleep(4)
+        front = old
+        let t = old.textViews["old"]
+        t.tap(); sleep(3)
+        for i in 0..<5 {
+            shot("s-old\(i)")
+            key("س").tap(); sleep(1); scriptButton.tap(); sleep(1); latinKey("q").tap(); sleep(1)
+            let v = t.value as? String ?? ""
+            note("old design, round \(i): «\(v)»")
+            // Only on ours does the button on the strip change the alphabet.
+            if v == "سq" { shot("s-old-ours"); return }
+            t.tap(); while (t.value as? String ?? "").isEmpty == false { delete.tap(); usleep(200_000) }
+            at(42, 916).tap(); sleep(4)
+        }
+        XCTFail("our keyboard was not found in the old design")
     }
 
     func testReal() {
@@ -247,15 +271,22 @@ final class LookTest: XCTestCase {
     private func swipe(_ a: XCUICoordinate, _ b: XCUICoordinate) { a.press(forDuration: 0.02, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.05) }
 
     /// iOS asks before a keyboard reads what another app copied.
-    private func allowPaste() {
+    private func allowPaste(_ yes: Bool = true) {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for host in [home, app] {
-            for n in ["Allow Paste", "السماح باللصق"] {
-                let b = host.buttons[n].firstMatch
-                if b.exists { shot("n-question"); b.tap(); note("iOS asked before pasting"); sleep(2); return }
-            }
+            let all = host.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Paste' OR label CONTAINS 'اللصق' OR label CONTAINS 'باللصق'")).allElementsBoundByIndex
+            guard all.count > 1 else { continue }
+            let no = all.first { $0.label.contains("Don") || $0.label.contains("عدم") || $0.label.contains("لا ") }
+            let b = yes ? all.first { $0.label != no?.label } : no
+            shot("n-question")
+            note("iOS asks: \(all.map(\.label)), answer «\(b?.label ?? "?")»")
+            b?.tap(); sleep(2)
+            return
         }
     }
+
+    /// Taps the offer on the strip and answers iOS.
+    private func pasteFromStrip(_ yes: Bool = true) { sleep(3); middle.tap(); sleep(2); allowPaste(yes); sleep(1) }
 
     private func clearField() {
         for _ in 0..<6 where !text.isEmpty { delete.press(forDuration: 4) }
@@ -307,19 +338,24 @@ final class LookTest: XCTestCase {
 
         // Copied in another app
         UIPasteboard.general.string = "السحب يكون أنعم"
-        sleep(4); allowPaste(); sleep(2); shot("n-paste")
-        middle.tap()
-        expect("paste from the strip", "السحب يكون أنعم")
+        sleep(3); shot("n-paste")
+        pasteFromStrip(false)
+        expect("refused, nothing is typed", "", seconds: 2)
+        sleep(3)
+        pasteFromStrip()
+        expect("a second tap pastes after a refusal", "السحب يكون أنعم")
         clearField()
         let r = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
         UIPasteboard.general.image = r.image { c in
             UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
             UIColor.systemOrange.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 180, y: 80, width: 240, height: 240))
         }
-        sleep(4); allowPaste(); sleep(2); shot("n-picture")
+        sleep(3); shot("n-picture")
+        pasteFromStrip(); shot("n-picture-tapped")
         UIPasteboard.general.string = "https://dh4hr1.com"
-        sleep(4); allowPaste(); sleep(2)
-        walletButton.tap(); sleep(2); shot("o-wallet")
+        sleep(3)
+        // Opening the wallet takes in what was just copied.
+        walletButton.tap(); sleep(2); allowPaste(); sleep(1); shot("o-wallet")
         at(365, 650).tap()
         expect("a card types its text", "https://dh4hr1.com")
         // The second card is the picture: held, then carried up into the field.
@@ -334,8 +370,7 @@ final class LookTest: XCTestCase {
         // A line longer than what the app shows the keyboard at once.
         let long = (1...40).map { "جملة رقم \($0) في رسالة طويلة" }.joined(separator: " ")
         UIPasteboard.general.string = long
-        sleep(4); allowPaste(); sleep(2)
-        middle.tap()
+        pasteFromStrip()
         expect("a long text is pasted", long)
         enter.tap()
         // The language is whichever the last test left.
@@ -344,6 +379,23 @@ final class LookTest: XCTestCase {
         sleep(1); middle.tap()
         expect("and comes back whole", long, seconds: 25)
         delete.press(forDuration: 3); shot("q-long")
+        app.terminate(); app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        reachOurs(); sleep(2)
+
+        // A sentence in another hand
+        for c in ["س", "ل", "ا", "م"] { key(c).tap() }
+        walletButton.tap(); sleep(2); allowPaste()
+        at(175, row(3)).tap(); sleep(2); shot("r-fonts")
+        at(408, row(3)).tap(); sleep(1); at(408, row(3)).tap(); sleep(2); shot("r-fonts-gold")
+        at(330, 640).tap(); sleep(3); shot("r-picked")
+        expect("the line makes room for its picture", "")
+        field.press(forDuration: 1.2); sleep(1); shot("r-menu")
+        for n in ["Paste", "لصق"] where app.menuItems[n].exists { app.menuItems[n].tap(); break }
+        sleep(3); shot("r-pasted")
+        note("the picture in the field: \(text.contains("\u{FFFC}") ? "ok   it landed" : "it did not land") «\(text)»")
+        middle.tap(); sleep(2); shot("r-undo")
         app.terminate(); app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
         _ = field.waitForExistence(timeout: 20)
