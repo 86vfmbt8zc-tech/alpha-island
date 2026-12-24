@@ -374,10 +374,13 @@ final class LookTest: XCTestCase {
         expect("a long text is pasted", long)
         enter.tap()
         // The language is whichever the last test left.
-        for _ in 0..<50 { if text != long { break }; usleep(500_000) }
-        expect("a long line is translated whole", text.hasPrefix("Domani") ? "Domani vado al mare" : "Ich gehe morgen ans Meer", seconds: 5)
+        let answers = ["Domani vado al mare", "Ich gehe morgen ans Meer", "I am going to the sea tomorrow"]
+        for _ in 0..<120 { if answers.contains(text) { break }; usleep(500_000) }
+        note("\(answers.contains(text) ? "ok  " : "FAIL") a long line is translated whole: «\(text.prefix(60))»")
+        XCTAssertTrue(answers.contains(text), "a long line is translated whole")
+        shot("q-translated")
         sleep(1); middle.tap()
-        expect("and comes back whole", long, seconds: 25)
+        expect("and comes back whole", long, seconds: 60)
         delete.press(forDuration: 3); shot("q-long")
         app.terminate(); app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()

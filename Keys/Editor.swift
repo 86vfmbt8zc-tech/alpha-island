@@ -11,14 +11,17 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
-    /// Waits, three seconds at most, until the app shows what is expected of it.
-    private func wait(_ ready: () -> Bool) async -> Bool {
-        for _ in 0..<150 {
+    /// Waits until the app shows what is expected of it, for three seconds unless told otherwise.
+    private func wait(_ ms: Int = 3000, _ ready: () -> Bool) async -> Bool {
+        for _ in 0..<(ms / 20) {
             if ready() { return true }
             await settle(20)
         }
         return false
     }
+
+    private var rawBefore: String { proxy.documentContextBeforeInput ?? "" }
+    private var rawAfter: String { proxy.documentContextAfterInput ?? "" }
 
     /// The end of the text back to the last line break, and whether there was one.
     private func tail(_ s: String) -> (line: String, broke: Bool) {
@@ -38,25 +41,34 @@ final class Editor {
         let first = tail(proxy.documentContextBeforeInput ?? "")
         let end = after
         guard !first.broke, first.line.utf16.count > 100 else { return first.line + end }
-        var line = first.line
+        var line = ""
         var moved = 0
         var sure = true
-        for _ in 0..<40 {
-            let old = proxy.documentContextBeforeInput ?? ""
-            let step = old.utf16.count
-            guard step > 0 else { break }
-            let passed = String(old.prefix(20))
-            proxy.adjustTextPosition(byCharacterOffset: -step)
-            moved += step
-            sure = await wait { (proxy.documentContextAfterInput ?? "").hasPrefix(passed) && (proxy.documentContextBeforeInput ?? "") != old }
+        for _ in 0..<60 {
+            let chunk = rawBefore
+            if chunk.isEmpty {
+                // The start of the text, or only a moment's silence; and iOS may keep silent about a last few letters.
+                // One step more tells: at the start the cursor stays where it is.
+                if await wait(300, { !rawBefore.isEmpty }) { continue }
+                let there = rawAfter
+                proxy.adjustTextPosition(byCharacterOffset: -1)
+                guard await wait(400, { rawAfter != there }), let c = rawAfter.first else { break }
+                line = String(c) + line
+                moved += 1
+                continue
+            }
+            let (part, broke) = tail(chunk)
+            line = part + line
+            if broke { break }
+            let passed = String(chunk.prefix(20))
+            proxy.adjustTextPosition(byCharacterOffset: -chunk.utf16.count)
+            moved += chunk.utf16.count
+            sure = await wait { rawAfter.hasPrefix(passed) && rawBefore != chunk }
             guard sure else { break }
-            let more = tail(proxy.documentContextBeforeInput ?? "")
-            line = more.line + line
-            if more.broke || more.line.isEmpty { break }
         }
         proxy.adjustTextPosition(byCharacterOffset: moved)
         let back = String(first.line.suffix(20))
-        let returned = await wait { (proxy.documentContextBeforeInput ?? "").hasSuffix(back) }
+        let returned = await wait { rawBefore.hasSuffix(back) }
         return sure && returned ? line + end : nil
     }
 
