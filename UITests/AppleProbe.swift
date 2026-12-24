@@ -25,20 +25,19 @@ final class AppleProbe: XCTestCase {
     }
     func col(_ i: Int) -> CGFloat { 6.67 + CGFloat(i) * 39.333 + 16.7 }
 
-    func testPlanes() {
-        open(); shot("ar"); tree("ar")
-        at(30, 3).tap(); sleep(1); shot("num"); tree("num")
-        at(30, 2).tap(); sleep(1); shot("sym"); tree("sym")
+    /// The English keyboard: capitals, digits, symbols, and what long presses hide.
+    func testEnglish() {
+        open(); shot("en"); tree("en")
+        at(31, 2).tap(); sleep(1); shot("en-shift")
+        at(31, 2).doubleTap(); sleep(1); shot("en-caps")
+        at(31, 2).tap(); sleep(1)
+        at(30, 3).tap(); sleep(1); shot("en-num"); tree("en-num")
+        at(30, 2).tap(); sleep(1); shot("en-sym"); tree("en-sym")
         at(30, 3).tap(); sleep(1)
-        at(300, 3).tap(); sleep(1); shot("tashkeel"); tree("tashkeel")
-    }
-    func testPresses() {
-        open()
-        for r in 0..<3 { for c in 0..<(r == 2 ? 9 : 11) { press(at(col(c), r), "ar-\(r)-\(c)") } }
-        press(at(300, 3), "ar-3-tashkeel")
-        press(at(190, 3), "ar-3-space")
-        at(30, 3).tap(); sleep(1)
-        for r in 0..<2 { for c in 0..<10 { press(at(6.67 + CGFloat(c) * 43.3 + 18, r), "num-\(r)-\(c)") } }
+        let u: CGFloat = 43.4
+        for (i, l) in "qwertyuiop".enumerated() where "eruio".contains(l) { press(at(6.67 + CGFloat(i) * u + 18, 0), "en-\(l)") }
+        for (i, l) in "asdfghjkl".enumerated() where "asl".contains(l) { press(at(28.3 + CGFloat(i) * u + 18, 1), "en-\(l)") }
+        press(at(71.3 + 2 * u + 18, 2), "en-c"); press(at(71.3 + 5 * u + 18, 2), "en-n")
     }
     func press(_ c: XCUICoordinate, _ n: String) {
         let done = expectation(description: n)

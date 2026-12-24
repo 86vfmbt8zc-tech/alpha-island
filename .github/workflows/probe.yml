@@ -26,11 +26,8 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
           S="xcrun simctl spawn $UDID defaults write -g"
-          $S AppleKeyboards -array "ar@sw=Arabic;hw=Automatic" "en_US@sw=QWERTY;hw=Automatic" "emoji@sw=Emoji"
-          $S AppleLanguages -array ar en
-          $S AppleLocale "ar_IT@numbers=arab"
-          xcrun simctl spawn $UDID defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
-          xcrun simctl shutdown "$UDID"; xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          $S AppleKeyboards -array "en_US@sw=QWERTY;hw=Automatic" "ar@sw=Arabic;hw=Automatic" "emoji@sw=Emoji"
+          for d in com.apple.Preferences com.apple.keyboard.preferences; do xcrun simctl spawn $UDID defaults write $d DidShowContinuousPathIntroduction -bool true; done
           xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
           xcrun simctl launch "$UDID" com.dh4hr1.lawha; sleep 20; xcrun simctl terminate "$UDID" com.dh4hr1.lawha || true
       - name: Probe
