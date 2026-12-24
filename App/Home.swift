@@ -6,6 +6,11 @@ struct Home: View {
     @AppStorage("lawha.key") private var key = ""
     @AppStorage("lawha.name") private var name = ""
     @AppStorage("lawha.words") private var words = ""
+    @AppStorage("lawha.theme") private var theme = Theme.apple.id
+    @AppStorage("lawha.haptic") private var haptic = true
+    @AppStorage("lawha.live") private var live = true
+    @AppStorage("lawha.shortcuts") private var saved = Data()
+    @State private var shortcuts: [Teaching.Shortcut] = []
     @State private var verdict: String?
     @State private var asking = false
     @State private var mic = AVAudioApplication.shared.recordPermission
@@ -13,7 +18,10 @@ struct Home: View {
     private var teaching: Teaching {
         Teaching(key: key.trimmingCharacters(in: .whitespacesAndNewlines),
                  name: name.trimmingCharacters(in: .whitespaces),
-                 words: words.split(whereSeparator: { "،,\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+                 words: words.split(whereSeparator: { "،,\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
+                 shortcuts: shortcuts.map { .init(id: $0.id, short: $0.short.trimmingCharacters(in: .whitespaces), long: $0.long.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                     .filter { !$0.short.isEmpty && !$0.long.isEmpty },
+                 theme: theme, haptic: haptic, live: live)
     }
 
     /// Leaves the settings where the keyboard looks for them each time it opens.
@@ -65,6 +73,32 @@ struct Home: View {
                     Text("لا تصحّح اللوحة هذه الكلمات أبدًا.")
                 }
 
+                Section {
+                    NavigationLink { PreviewScreen(theme: $theme) } label: { LabeledContent("الألوان والمعاينة", value: Theme.named(theme).name) }
+                    Toggle("الترجمة أثناء الكتابة", isOn: $live)
+                    Toggle("اهتزاز خفيف مع كل حرف", isOn: $haptic)
+                } header: {
+                    Text("المظهر والكتابة")
+                } footer: {
+                    Text("تظهر الترجمة فوق الحروف كلما توقفت قليلًا، ونقرة عليها تضعها مكان النص.")
+                }
+
+                Section {
+                    ForEach($shortcuts) { $s in
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("الاختصار، مثل: عنواني", text: $s.short).font(.headline)
+                            TextField("النص الكامل", text: $s.long, axis: .vertical).lineLimit(1...4)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .onDelete { shortcuts.remove(atOffsets: $0) }
+                    Button("إضافة اختصار", systemImage: "plus") { shortcuts.append(.init()) }
+                } header: {
+                    Text("الاختصارات")
+                } footer: {
+                    Text("تكتب الاختصار ثم مسافة، فتكتب اللوحة النص كاملًا.")
+                }
+
                 Section("الميكروفون") {
                     switch mic {
                     case .granted:
@@ -83,7 +117,6 @@ struct Home: View {
                 Section {
                     NavigationLink("تركيب المفتاح والتجربة") { TryScreen(line: Handshake.line(teaching)) }
                         .disabled(teaching.key.isEmpty)
-                    NavigationLink("معاينة اللوحة") { PreviewScreen() }
                 } header: {
                     Text("اللوحة")
                 } footer: {
@@ -100,14 +133,18 @@ struct Home: View {
             }
             .navigationTitle("لوحة ألفا")
             .onAppear {
+                if shortcuts.isEmpty { shortcuts = (try? JSONDecoder().decode([Teaching.Shortcut].self, from: saved)) ?? [] }
                 if key.isEmpty, let t = Vault.read() {
                     key = t.key
                     if name.isEmpty { name = t.name }
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
+                    if shortcuts.isEmpty { shortcuts = t.shortcuts }
+                    (theme, haptic, live) = (t.theme, t.haptic, t.live)
                 }
                 handOver()
                 AppleFonts.fetch()          // so that they are on the phone when the keyboard asks
             }
+            .onChange(of: shortcuts) { _, new in saved = (try? JSONEncoder().encode(new)) ?? Data() }
             .onChange(of: teaching) { old, new in
                 if old.key != new.key { verdict = nil }
                 // A key taken out on purpose must not come back by itself.

@@ -145,7 +145,7 @@ final class Bubble: UIView {
         path.lineWidth = 1 / 3
         path.stroke()
         if let s = single {
-            Glyph.draw(s.text, size: s.size, script: script, center: path.bounds.midX, baseline: s.baseline, color: .label, in: ctx)
+            Glyph.draw(s.text, size: s.size, script: script, center: path.bounds.midX, baseline: s.baseline, color: Palette.ink, in: ctx)
         }
         for (i, c) in cells.enumerated() {
             let on = i == selected
@@ -154,7 +154,7 @@ final class Bubble: UIView {
                 UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
             }
             let shown = Layout.shown(list[i]), mark = Glyph.isMark(shown)
-            Glyph.draw(shown, size: mark ? 24.6 : 21.2, script: script, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : .label, in: ctx)
+            Glyph.draw(shown, size: mark ? 24.6 : 21.2, script: script, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : Palette.ink, in: ctx)
         }
     }
 }

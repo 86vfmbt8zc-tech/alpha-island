@@ -1,6 +1,6 @@
 """Stands in for Gemini while the keyboard is tested in the simulator.
 
-It answers the three questions the keyboard asks with fixed text, so what is tested is the keyboard:
+It answers the questions the keyboard asks with fixed text, so what is tested is the keyboard:
 that it asks, reads the answer and writes it in the right place. It says nothing about language quality.
 """
 import base64
@@ -17,9 +17,22 @@ def answer(system: str, parts: list) -> str:
         with open("/tmp/kb-heard.wav", "wb") as f:
             f.write(base64.b64decode(parts[-1]["inlineData"]["data"]))
         return "ابعثلي voice note توا"
-    if "Translate the message" in system:
-        return next(out for name, out in SEA.items() if f"into {name}" in system)
-    return json.dumps({"fixes": [{"wrong": "للبحرر", "right": "للبحر"}] if "للبحرر" in text else []}, ensure_ascii=False)
+    if "Listen to the recording" in system:
+        return json.dumps({"said": "نجي بعد ساعة", "out": "Ich komme in einer Stunde"}, ensure_ascii=False)
+    if "They copied a message" in system:
+        return json.dumps({"meaning": "يسألك إن كنت تستطيع العمل غدًا من السادسة صباحًا بدل زميلك المريض.", "replies": [
+            {"text": "Ja, das geht. Bis morgen!", "arabic": "نعم، أستطيع. إلى الغد!"},
+            {"text": "Leider kann ich morgen nicht.", "arabic": "للأسف لا أستطيع غدًا."},
+            {"text": "Ab sieben Uhr würde es gehen.", "arabic": "أستطيع من السابعة."}]}, ensure_ascii=False)
+    if "Rewrite the message" in system:
+        return "تحية طيبة وبعد"
+    into = next((n for n in SEA if f"into {n}" in system), None)
+    if "Translate the message." in system:
+        return SEA.get(into, "…")
+    out = {"fixes": [{"wrong": "للبحرر", "right": "للبحر"}] if "للبحرر" in text else []}
+    if '"translation"' in system:
+        out["translation"] = SEA.get(into, "…")
+    return json.dumps(out, ensure_ascii=False)
 
 
 class Handler(BaseHTTPRequestHandler):

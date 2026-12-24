@@ -59,6 +59,128 @@ final class Swipe: @unchecked Sendable {
         }
         // Words the owner uses count as common ones.
         for (w, n) in own { add(w, min(6, 4.6 + log10(Float(max(1, n))))) }
+        spell()
+    }
+
+    // MARK: Letter by letter
+
+    /// The words once more, spelled in keys and put in order, to know what may follow the letters typed so far.
+    private var letters: [UInt8] = []
+    private var starts: [Int32] = [0]
+    private var order: [Int32] = []
+    private var first: [Float] = []
+
+    private func keysOf(_ text: String) -> [UInt8]? {
+        var out: [UInt8] = []
+        for c in text.lowercased() {
+            guard let i = keys.index[Self.base[c] ?? c] else {
+                if c == "'" || c.isEmptyMark { continue }
+                return nil
+            }
+            out.append(UInt8(i))
+        }
+        return out
+    }
+
+    private func spell() {
+        letters.reserveCapacity(path.count * 5 / 4)
+        starts.reserveCapacity(words.count + 1)
+        for w in words {
+            letters += keysOf(w.text) ?? []
+            starts.append(Int32(letters.count))
+        }
+        order = Array(0..<Int32(words.count))
+        letters.withUnsafeBufferPointer { l in
+            starts.withUnsafeBufferPointer { s in
+                order.sort { a, b in
+                    var i = Int(s[Int(a)]), j = Int(s[Int(b)])
+                    let m = Int(s[Int(a) + 1]), n = Int(s[Int(b) + 1])
+                    while i < m, j < n {
+                        if l[i] != l[j] { return l[i] < l[j] }
+                        i += 1
+                        j += 1
+                    }
+                    return m - i < n - j
+                }
+            }
+        }
+        first = count(after: [])
+    }
+
+    /// Where in `order` the words that begin like this are.
+    private func beginning(_ p: [UInt8]) -> Range<Int> {
+        func compare(_ w: Int32) -> Int {
+            let a = Int(starts[Int(w)]), b = Int(starts[Int(w) + 1])
+            for (i, k) in p.enumerated() {
+                if a + i >= b { return -1 }
+                if letters[a + i] != k { return letters[a + i] < k ? -1 : 1 }
+            }
+            return 0
+        }
+        func edge(_ past: Int) -> Int {
+            var low = 0, high = order.count
+            while low < high {
+                let m = (low + high) / 2
+                if compare(order[m]) < past { low = m + 1 } else { high = m }
+            }
+            return low
+        }
+        return edge(0)..<edge(1)
+    }
+
+    private func count(after p: [UInt8]) -> [Float] {
+        var out = [Float](repeating: 0, count: keys.middles.count)
+        for o in beginning(p) {
+            let w = Int(order[o]), at = Int(starts[w]) + p.count
+            if at < Int(starts[w + 1]) { out[Int(letters[at])] += pow(10, words[w].score - 3) }
+        }
+        return out
+    }
+
+    /// How likely each letter is after these, 0…1 and never quite 0: people write words no list has.
+    func chances(after typed: String) -> [Character: Float] {
+        let p = keysOf(typed)
+        let found = typed.isEmpty ? first : p.map(count) ?? []
+        let sum = found.reduce(0, +), even = 1 / Float(max(1, keys.middles.count))
+        // A beginning that few words have says little about the next letter.
+        let sure = sum / (sum + 3) * 0.88
+        return keys.index.mapValues { i in (1 - sure) * even + (sum > 0 ? sure * found[i] / sum : 0) }
+    }
+
+    /// The commonest words that begin with these letters, and when there are none, those one neighbouring key away.
+    func complete(_ typed: String, count n: Int = 3) -> [String] {
+        guard let p = keysOf(typed), p.count > 1 else { return [] }
+        var best: [(Float, Int)] = []
+        func offer(_ w: Int, _ score: Float) {
+            guard words[w].text != typed, !best.contains(where: { words[$0.1].text == words[w].text }) else { return }
+            best.append((score, w))
+            best.sort { $0.0 > $1.0 }
+            if best.count > n { best.removeLast() }
+        }
+        let range = beginning(p)
+        for o in range {
+            let w = Int(order[o]), more = Int(starts[w + 1]) - Int(starts[w]) - p.count
+            offer(w, words[w].score - (more > 4 ? 0.3 : 0))
+        }
+        guard best.isEmpty, p.count > 2 else { return best.map { words[$0.1].text } }
+        for w in words.indices where Int(starts[w + 1]) - Int(starts[w]) == p.count {
+            var wrong = 0, far: Float = 0
+            let a = Int(starts[w])
+            for i in p.indices where letters[a + i] != p[i] {
+                wrong += 1
+                let d = distance(keys.middles[Int(letters[a + i])], keys.middles[Int(p[i])])
+                far += d
+                if wrong > 1, p.count < 6 || wrong > 2 || d > 1.7 { wrong = 9; break }
+                if d > 1.7 { wrong = 9; break }
+            }
+            if wrong < 3 { offer(w, words[w].score - far * 0.9) }
+        }
+        return best.map { words[$0.1].text }
+    }
+
+    func knows(_ word: String) -> Bool {
+        guard let p = keysOf(word) else { return false }
+        return beginning(p).contains { Int(starts[Int(order[$0]) + 1]) - Int(starts[Int(order[$0])]) == p.count }
     }
 
     private func add(_ text: String, _ score: Float) {

@@ -15,8 +15,13 @@ final class StripView: UIView {
         case listening
         /// What a swipe may have meant; the first is already typed.
         case words([String])
-        /// Something just copied: a tap types it.
-        case paste(String, caption: String, image: UIImage?)
+        /// Something just copied: a tap types it, and the button beside it explains it.
+        case paste(String, caption: String, image: UIImage?, explain: Bool)
+        /// Words that may finish the one being typed.
+        case complete([String])
+        /// The text as it would read in the other language: a tap puts it in the place of the text.
+        /// `fix` is a word that seems misspelled, corrected; it has a button of its own.
+        case live(String, fix: String?)
     }
 
     var onLang: (() -> Void)?
@@ -25,6 +30,10 @@ final class StripView: UIView {
     var onWallet: (() -> Void)?
     var onScript: (() -> Void)?
     var onWord: ((Int) -> Void)?
+    /// The small button beside the middle: explain what was copied, or correct a word.
+    var onSide: (() -> Void)?
+    /// Speech that comes out in the other language at once.
+    var onLongMic: (() -> Void)?
 
     private let lang = UIButton(type: .system)
     /// Holds the three small buttons, in the same shape as the language on the other side.
@@ -40,7 +49,10 @@ final class StripView: UIView {
     private var dividers: [UIView] = []
     private let picture = UIImageView()
     private let caption = UILabel()
+    private let side = UIButton(type: .system)
     private(set) var show: Show = .idle("")
+    /// When it came up: a finger already on its way was meant for what stood here before.
+    private(set) var since = Date()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -50,7 +62,7 @@ final class StripView: UIView {
         var pill = UIButton.Configuration.plain()
         pill.background.backgroundColor = Palette.key
         pill.cornerStyle = .capsule
-        pill.baseForegroundColor = .label
+        pill.baseForegroundColor = Palette.ink
         pill.image = UIImage(systemName: "chevron.up.chevron.down")
         pill.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
         pill.imagePlacement = .trailing
@@ -75,14 +87,33 @@ final class StripView: UIView {
 
         mic.accessibilityIdentifier = "mic"
         mic.addAction(UIAction { [weak self] _ in self?.onMic?() }, for: .touchUpInside)
+        let long = UILongPressGestureRecognizer(target: self, action: #selector(longMic))
+        long.minimumPressDuration = 0.4
+        mic.addGestureRecognizer(long)
+
+        var c = UIButton.Configuration.plain()
+        c.baseForegroundColor = Palette.ink
+        c.background.backgroundColor = Palette.key
+        c.cornerStyle = .capsule
+        c.background.backgroundInsets = .init(top: 3, leading: 0, bottom: 3, trailing: 0)
+        c.contentInsets = .init(top: 3, leading: 11, bottom: 3, trailing: 11)
+        c.titleLineBreakMode = .byTruncatingTail
+        c.titleTextAttributesTransformer = .init { a in
+            var a = a
+            a.font = .systemFont(ofSize: 14, weight: .semibold)
+            return a
+        }
+        side.configuration = c
+        side.accessibilityIdentifier = "side"
+        side.addAction(UIAction { [weak self] _ in self?.onSide?() }, for: .touchUpInside)
 
         wallet.setImage(Self.icon("square.on.square"), for: .normal)
-        wallet.tintColor = .label
+        wallet.tintColor = Palette.ink
         wallet.accessibilityIdentifier = "wallet"
         wallet.accessibilityLabel = "المحفظة"
         wallet.addAction(UIAction { [weak self] _ in self?.onWallet?() }, for: .touchUpInside)
 
-        scriptButton.tintColor = .label
+        scriptButton.tintColor = Palette.ink
         scriptButton.accessibilityIdentifier = "script"
         scriptButton.addAction(UIAction { [weak self] _ in self?.onScript?() }, for: .touchUpInside)
 
@@ -123,12 +154,25 @@ final class StripView: UIView {
         spinner.hidesWhenStopped = true
         wave.isUserInteractionEnabled = false
         wave.isHidden = true
-        for v in [middle, label, caption, picture, spinner, wave, lang, mic, wallet, scriptButton] { addSubview(v) }
+        for v in [middle, label, caption, picture, spinner, wave, lang, mic, wallet, scriptButton, side] { addSubview(v) }
         setScript(.arabic)
         set(.idle(""))
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func longMic(_ g: UILongPressGestureRecognizer) { if g.state == .began { onLongMic?() } }
+
+    /// Takes the colours of the theme.
+    func recolour() {
+        lang.configuration?.background.backgroundColor = Palette.key
+        lang.configuration?.baseForegroundColor = Palette.ink
+        side.configuration?.background.backgroundColor = Palette.key
+        side.configuration?.baseForegroundColor = Palette.ink
+        group.backgroundColor = Palette.key
+        for b in [wallet, scriptButton] { b.tintColor = Palette.ink }
+        set(show)
+    }
 
     func setLang(_ name: String) {
         lang.configuration?.title = name
@@ -168,8 +212,10 @@ final class StripView: UIView {
     }
 
     func set(_ s: Show) {
+        if s != show { since = Date() }
         show = s
-        for v in wordButtons + dividers + [picture, caption] { v.isHidden = true }
+        for v in wordButtons + dividers + [picture, caption, side] { v.isHidden = true }
+        label.numberOfLines = 1
         spinner.stopAnimating()
         wave.isHidden = true
         label.isHidden = false
@@ -213,14 +259,23 @@ final class StripView: UIView {
         case .listening:
             label.isHidden = true
             wave.isHidden = false
-        case .words(let list):
+        case .live(let t, let fix):
+            if let fix { lend("✓ \u{2068}\(fix)\u{2069}", "صحّح إلى \(fix)") }
+            // The end is what is being written; the beginning is known.
+            label.text = t.count > 74 ? "…" + t.suffix(72).drop { !$0.isWhitespace } : t
+            label.textColor = .label
+            label.font = .systemFont(ofSize: 14)
+            label.numberOfLines = 2
+            middle.isEnabled = true
+        case .words(let list), .complete(let list):
             label.isHidden = true
             for (i, b) in wordButtons.enumerated() where i < list.count {
                 b.setTitle(list[i], for: .normal)
                 b.isHidden = false
             }
             for (i, d) in dividers.enumerated() { d.isHidden = i + 1 >= list.count }
-        case .paste(let text, let under, let image):
+        case .paste(let text, let under, let image, let can):
+            if can { lend("افهم", "افهم ما نسخته") }
             label.text = text
             label.font = .systemFont(ofSize: 15)
             label.textColor = .label
@@ -234,9 +289,23 @@ final class StripView: UIView {
 
         let on = s == .listening
         mic.setImage(on ? UIImage(systemName: "stop.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20)) : Self.icon("waveform"), for: .normal)
-        mic.tintColor = on ? .systemRed : .label
+        mic.tintColor = on ? .systemRed : Palette.ink
         mic.accessibilityLabel = on ? "أوقف التسجيل" : "تكلّم"
         setNeedsLayout()
+    }
+
+    /// Shows the small button with this on it.
+    private func lend(_ title: String, _ spoken: String) {
+        side.configuration?.title = title
+        side.accessibilityLabel = spoken
+        side.isHidden = false
+    }
+
+    private var choices: [String]? {
+        switch show {
+        case .words(let l), .complete(let l): l
+        default: nil
+        }
     }
 
     func level(_ rms: Float) { wave.push(CGFloat(rms)) }
@@ -257,7 +326,7 @@ final class StripView: UIView {
         middle.frame = CGRect(x: start, y: 0, width: lang.frame.minX - start - 5, height: h)
         wave.frame = middle.frame.insetBy(dx: 12, dy: 5)
         label.frame = middle.frame.insetBy(dx: 4, dy: 0)
-        if case .words(let list) = show, !list.isEmpty {
+        if let list = choices, !list.isEmpty {
             // The likeliest on the right, where Arabic starts reading.
             let part = middle.frame.width / CGFloat(list.count)
             for (i, b) in wordButtons.enumerated() where i < list.count {
@@ -267,8 +336,15 @@ final class StripView: UIView {
                 d.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: 7, width: 1 / 3, height: h - 14)
             }
         }
-        if case .paste(_, _, let image) = show {
-            var room = middle.frame.insetBy(dx: 4, dy: 0)
+        var room = middle.frame.insetBy(dx: 4, dy: 0)
+        if !side.isHidden {
+            let w = min(96, side.sizeThatFits(CGSize(width: 120, height: h)).width)
+            side.frame = CGRect(x: room.minX - 2, y: 0, width: w, height: h)
+            room.origin.x += w + 3
+            room.size.width -= w + 3
+            label.frame = room
+        }
+        if case .paste(_, _, let image, _) = show {
             if image != nil {
                 picture.frame = CGRect(x: room.maxX - h + 4, y: 2, width: h - 4, height: h - 4)
                 room.size.width -= h + 4

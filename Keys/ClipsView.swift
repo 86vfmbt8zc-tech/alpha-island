@@ -4,7 +4,7 @@ import UIKit
 final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate {
     var onUse: ((Clip) -> Void)?
     var onLetters: (() -> Void)?
-    var onFonts: (() -> Void)?
+    var onTab: ((Tab) -> Void)?
 
     private final class Flow: UICollectionViewFlowLayout {
         override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
@@ -16,7 +16,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let back = UIButton(type: .system)
     private let edit = UIButton(type: .system)
     private let clear = UIButton(type: .system)
-    private let tabs = UISegmentedControl(items: ["المحفظة", "الخطوط"])
+    private lazy var tabs = Tab.control(.wallet) { [weak self] in self?.onTab?($0) }
     private let empty = UILabel()
     private var editing = false { didSet { refresh() } }
 
@@ -52,9 +52,6 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             self?.editing = false
         }, for: .touchUpInside)
         for b in [back, edit] { b.tintColor = .label }
-        tabs.semanticContentAttribute = .forceRightToLeft
-        tabs.selectedSegmentIndex = 0
-        tabs.addAction(UIAction { [weak self] _ in self?.onFonts?() }, for: .valueChanged)
         empty.text = "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
         empty.font = .systemFont(ofSize: 15)
         empty.textColor = .secondaryLabel
@@ -88,7 +85,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         empty.frame = grid.frame.insetBy(dx: 40, dy: 20)
         back.frame = CGRect(x: m, y: bar, width: 56, height: h)
         edit.frame = CGRect(x: w - m - 64, y: bar, width: 64, height: h)
-        tabs.frame = CGRect(x: w / 2 - 95, y: bar + h / 2 - 16, width: 190, height: 32)
+        Tab.place(tabs, in: w)
         clear.frame = CGRect(x: 90, y: bar, width: w - 180, height: h)
     }
 
@@ -152,7 +149,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             contentView.clipsToBounds = true
             label.numberOfLines = 4
             label.font = .systemFont(ofSize: 13)
-            label.textColor = .label
+            label.textColor = Palette.ink
             picture.contentMode = .scaleAspectFill
             pinned.tintColor = .secondaryLabel
             pin.configuration = Self.round("pin.fill", .systemBlue)

@@ -13,7 +13,21 @@ enum Store {
         if let data = try? JSONEncoder().encode(t) { d.set(data, forKey: kTeach) }
     }
     static func tongue() -> Tongue { Tongue(rawValue: d.string(forKey: kTongue) ?? "") ?? .german }
-    static func setTongue(_ t: Tongue) { d.set(t.rawValue, forKey: kTongue) }
+    static func setTongue(_ t: Tongue) {
+        d.set(t.rawValue, forKey: kTongue)
+        if t != .off { d.set(([t] + tongues().filter { $0 != t }).prefix(4).map(\.rawValue), forKey: "lawha.tongues") }
+    }
+    /// The ones chosen lately, the last one first.
+    static func tongues() -> [Tongue] {
+        (d.stringArray(forKey: "lawha.tongues") ?? [Tongue.german.rawValue]).compactMap(Tongue.init)
+    }
+
+    /// Where the fingers land. Distances only, never what was typed.
+    static func aim() -> Aim {
+        guard let data = d.data(forKey: "lawha.aim"), let a = try? JSONDecoder().decode(Aim.self, from: data) else { return Aim() }
+        return a
+    }
+    static func save(_ a: Aim) { if let data = try? JSONEncoder().encode(a) { d.set(data, forKey: "lawha.aim") } }
 
     static func script() -> Script { Script(rawValue: d.string(forKey: "lawha.script") ?? "") ?? .arabic }
     static func setScript(_ s: Script) { d.set(s.rawValue, forKey: "lawha.script") }

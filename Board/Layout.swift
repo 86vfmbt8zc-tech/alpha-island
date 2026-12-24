@@ -11,6 +11,9 @@ enum Cap: Equatable {
     case letter(String)
     case delete, digits, letters, symbols, emoji, globe, space, marks, enter, shift
 
+    /// The letter as the word lists and the habits know it.
+    var letter: String? { if case .letter(let s) = self { s.lowercased() } else { nil } }
+
     var id: String {
         switch self {
         case .letter(let s): "key.\(s)"

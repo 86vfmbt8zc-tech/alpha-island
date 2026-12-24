@@ -15,7 +15,24 @@ final class KeyboardVC: UIInputViewController {
     private var resting: Task<Void, Never>?
     private var fixes: [Fix] = []
     private var checked = ""
-    private var translated: (from: String, to: String)?
+    /// What was last put in the place of the text.
+    private struct Change {
+        let from: String, to: String
+        /// Enter sends it as it is; otherwise Enter still translates it.
+        var final = true
+    }
+    private var change: Change?
+    /// The text in the other language, asked for while it was being typed.
+    private var draft: (text: String, tongue: Tongue, out: String)?
+    /// What a tap on the strip may write in place of the last `gone` letters.
+    private struct Option { let title: String, gone: Int, add: String }
+    private var options: [Option] = []
+    /// A chosen word has brought its own space.
+    private var spaced = false
+    private var swipedAt = Date.distantPast
+    /// This recording comes out in the other language.
+    private var interprets = false
+    private var reading: Task<Void, Never>?
     private var lastSpace = Date.distantPast
 
     private var script = Store.script()
@@ -52,9 +69,12 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        dress()
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.keys.onKeys = { [weak self] in self?.loadWords($0) }
         board.keys.script = script
+        board.keys.aim = Store.aim()
+        board.keys.word = { [weak self] in self?.wordSoFar }
         board.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(board)
         let height = view.heightAnchor.constraint(equalToConstant: Metrics.total(UIScreen.main.bounds.width))
@@ -69,12 +89,14 @@ final class KeyboardVC: UIInputViewController {
         ])
 
         board.act = { [weak self] in self?.press($0) }
-        board.strip.onLang = { [weak self] in self?.nextTongue() }
+        board.strip.onLang = { [weak self] in self?.openTongues() }
+        board.strip.onSide = { [weak self] in self?.side() }
+        board.strip.onLongMic = { [weak self] in self?.microphone(interpreting: true) }
         board.strip.onMic = { [weak self] in self?.microphone() }
         board.strip.onMiddle = { [weak self] in self?.middle() }
         board.strip.onWallet = { [weak self] in self?.wallet() }
         board.strip.onScript = { [weak self] in self?.changeScript() }
-        board.strip.onWord = { [weak self] in self?.choose($0) }
+        board.strip.onWord = { [weak self] in self?.pick($0) }
         board.strip.setLang(tongue.name)
         board.strip.setScript(script)
         recorder.onStarted = { [weak self] in self?.board.strip.set(.listening) }
@@ -113,10 +135,12 @@ final class KeyboardVC: UIInputViewController {
         watch?.invalidate()
         recorder.cool()
         checking?.cancel()
+        reading?.cancel()
         job?.cancel()
         board.keys.letGo()
         board.cover(with: nil)
         Store.saveWords()
+        Store.save(board.keys.aim)
     }
 
     #if DEBUG
@@ -168,8 +192,7 @@ final class KeyboardVC: UIInputViewController {
             show(.busy("تصل الإعدادات"))
             // Usually the keychain has brought the settings already, and the line only has to go.
             if Vault.read()?.key.isEmpty ?? true, let line = await editor.wholeLine(), let t = Handshake.read(line) {
-                teaching = t
-                Store.save(t)
+                take(t)
                 Vault.write(t)
             }
             guard !teaching.key.isEmpty else { return idle() }
@@ -185,10 +208,27 @@ final class KeyboardVC: UIInputViewController {
         #if !targetEnvironment(simulator)
         guard !t.key.isEmpty else { return }
         #endif
-        teaching = t
-        Store.save(t)
+        take(t)
         idle()
     }
+
+    private func take(_ t: Teaching) {
+        teaching = t
+        Store.save(t)
+        dress()
+    }
+
+    /// The colours, and whether the keys can be felt.
+    private func dress() {
+        board.keys.haptic = teaching.haptic && hasFullAccess
+        let theme = Theme.named(teaching.theme)
+        guard theme != Palette.theme || !dressed else { return }
+        Palette.theme = theme
+        dressed = true
+        board.keys.recolour()
+        board.strip.recolour()
+    }
+    private var dressed = false
 
     /// A copied key, or a copied settings line. A bare key is taken by itself only when there is none yet.
     private func learnCopied(_ text: String, asked: Bool = false) {
@@ -197,8 +237,7 @@ final class KeyboardVC: UIInputViewController {
             return
         }
         guard asked || teaching.key.isEmpty || Handshake.read(text) != nil else { return idle() }
-        teaching = t
-        Store.save(t)
+        take(t)
         Vault.write(t)
         flash("وصل المفتاح، لوحتك جاهزة")
     }
@@ -217,7 +256,8 @@ final class KeyboardVC: UIInputViewController {
 
     private func show(_ s: StripView.Show) {
         resting?.cancel()
-        board.strip.set(s)
+        resting = nil
+        if board.strip.show != s { board.strip.set(s) }
     }
 
     private func flash(_ text: String) {
@@ -228,28 +268,57 @@ final class KeyboardVC: UIInputViewController {
         }
     }
 
+    /// The strip shows what matters most right now.
     private func idle() {
         if recorder.isOn { return }
+        let live = liveNow
+        if let live, live.fresh { return show(.live(live.out, fix: fixes.first?.right)) }
         if let f = fixes.first { return show(.fix(wrong: f.wrong, right: f.right)) }
         if let w = swiped { return show(.words(w.words)) }
+        if !options.isEmpty { return show(.complete(options.map(\.title))) }
         switch offer {
-        case .clip(let c)?: return show(.paste(c.text.map(Self.oneLine) ?? "صورة", caption: c.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(c)))
-        case .unread(let picture)?: return show(.paste("لصق", caption: picture ? "الصورة المنسوخة" : "ما نسخته", image: nil))
+        case .clip(let c)?: return show(.paste(c.text.map(Self.oneLine) ?? "صورة", caption: c.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(c), explain: c.type == nil && canAsk))
+        case .unread(let picture)?: return show(.paste("لصق", caption: picture ? "الصورة المنسوخة" : "ما نسخته", image: nil, explain: !picture && canAsk))
         case nil: break
         }
+        if let live { return show(.live(live.out, fix: nil)) }
         if !hasFullAccess { return show(.note("فعّل «السماح بالوصول الكامل»")) }
         if teaching.key.isEmpty { return show(.ask("انسخ المفتاح ثم اضغط هنا")) }
-        show(.idle("الإدخال يترجم إلى \(tongue.into)"))
+        show(.idle(tongue == .off ? "بلا ترجمة" : "الإدخال يترجم إلى \(tongue.into)"))
+    }
+
+    /// What is in the field, as far as the app shows it.
+    private var seen: String { (editor.before + editor.after).trimmingCharacters(in: .whitespaces) }
+
+    /// The translation to show, and whether it is that of the text as it stands. While a sentence grows, the last one stays up.
+    private var liveNow: (out: String, fresh: Bool)? {
+        guard let d = draft, d.tongue == tongue, d.out != d.text else { return nil }
+        let now = seen
+        guard !now.isEmpty else { return nil }
+        return now == d.text ? (d.out, true) : now.hasPrefix(d.text.prefix(12)) ? (d.out, false) : nil
     }
 
     private var canAsk: Bool { hasFullAccess && !teaching.key.isEmpty }
 
-    private func nextTongue() {
-        tongue = tongue.next
-        Store.setTongue(tongue)
-        board.strip.setLang(tongue.name)
-        translated = nil
-        if job == nil { idle() }
+    private func openTongues() {
+        guard job == nil, !recorder.isOn else { return }
+        if board.page is TonguesView { return board.cover(with: nil) }
+        let v = TonguesView(script: script, now: tongue, recent: Store.tongues()) { [weak self] in self?.setTongue($0) }
+        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        board.cover(with: v)
+    }
+
+    private func setTongue(_ t: Tongue) {
+        tongue = t
+        Store.setTongue(t)
+        board.strip.setLang(t.name)
+        board.cover(with: nil)
+        // What is already in the field may be translated again, into the new language.
+        change = nil
+        draft = nil
+        checked = ""
+        idle()
+        checkSoon()
     }
 
     private func middle() {
@@ -258,8 +327,33 @@ final class KeyboardVC: UIInputViewController {
         case .undo: undo()
         case .paste: usePasted()
         case .ask: pasteKey()
+        case .live: if settled { translate(orEnter: false) }
         default: break
         }
+    }
+
+    /// False just after the strip has changed: the finger was already on its way to something else.
+    private var settled: Bool { Date().timeIntervalSince(board.strip.since) > 0.4 }
+
+    private func side() {
+        switch board.strip.show {
+        case .paste: explainCopied()
+        case .live: if settled { takeFix() }
+        default: break
+        }
+    }
+
+    private func pick(_ i: Int) {
+        guard case .complete = board.strip.show else { return choose(i) }
+        guard options.indices.contains(i) else { return }
+        let o = options[i]
+        for _ in 0..<o.gone { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(o.add)
+        if o.add.hasSuffix(" ") {
+            spaced = true
+            if o.gone > 0, !isPrivate { Store.count(String(o.add.dropLast()), script) }
+        }
+        typed()
     }
 
     // MARK: Keys
@@ -270,12 +364,28 @@ final class KeyboardVC: UIInputViewController {
             // After a swiped word a letter or a digit starts the next one; a sign belongs to the last.
             if swiped != nil, let c = s.first, c.isLetter || c.isNumber { textDocumentProxy.insertText(" ") }
             if s.first?.isLetter != true { rememberWord() }
-            textDocumentProxy.insertText(s)
+            // The space a chosen word brought gives way to a full stop or a comma.
+            if spaced, let c = s.first, ".,!?:;،؟؛)".contains(c), textDocumentProxy.documentContextBeforeInput?.hasSuffix(" ") == true {
+                textDocumentProxy.deleteBackward()
+                textDocumentProxy.insertText(s + " ")
+            } else {
+                textDocumentProxy.insertText(s)
+            }
+            spaced = false
             typed()
         case .words(let list):
             swipedWord(list)
         case .space:
             rememberWord()
+            if expand() {
+                textDocumentProxy.insertText(" ")
+                return typed()
+            }
+            // A chosen word already has its space.
+            if spaced {
+                spaced = false
+                return
+            }
             // Two quick spaces end a sentence, as on Apple's.
             if Date().timeIntervalSince(lastSpace) < 0.6, let b = textDocumentProxy.documentContextBeforeInput,
                b.hasSuffix(" "), let c = b.dropLast().last, c.isLetter || c.isNumber {
@@ -288,6 +398,7 @@ final class KeyboardVC: UIInputViewController {
             }
             typed()
         case .delete:
+            spaced = false
             // The first delete after a swipe takes the whole word back.
             for _ in 0..<(swiped?.typed.count ?? 1) { textDocumentProxy.deleteBackward() }
             typed()
@@ -311,14 +422,57 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func typed() {
-        if translated != nil || !fixes.isEmpty || resting != nil || swiped != nil {
-            translated = nil
-            fixes = []
-            swiped = nil
-            if job == nil { idle() }
-        }
+        change = nil
+        fixes = []
+        swiped = nil
+        if seen.isEmpty { draft = nil }
+        suggest()
+        if job == nil { idle() }
         capitals()
         checkSoon()
+    }
+
+    // MARK: Finishing words, sums and shortcuts
+
+    /// The letters of the word being typed, "" between words, nil where nothing may be guessed.
+    private var wordSoFar: String? {
+        guard !isPrivate else { return nil }
+        return String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { $0.isLetter }.reversed())
+    }
+
+    private func suggest() {
+        options = []
+        guard let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else { return }
+        if let s = shortcut(at: before) {
+            options = [Option(title: s.long, gone: s.short.count, add: s.long + " ")]
+            return
+        }
+        if before.last == "=" {
+            if let r = Sum.result(atEndOf: before.dropLast()) { options = [Option(title: r, gone: 0, add: r)] }
+            return
+        }
+        guard word.count > 1, textDocumentProxy.documentContextAfterInput?.first?.isLetter != true, let reader = board.keys.swipe else { return }
+        let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
+        options = reader.complete(word).map {
+            let w = loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0
+            return Option(title: w, gone: word.count, add: w + " ")
+        }
+    }
+
+    private func shortcut(at before: String) -> Teaching.Shortcut? {
+        teaching.shortcuts.first { s in
+            guard !s.short.isEmpty, !s.long.isEmpty, before.hasSuffix(s.short) else { return false }
+            let c = before.dropLast(s.short.count).last
+            return c.map { !$0.isLetter && !$0.isNumber } ?? true
+        }
+    }
+
+    /// Writes a shortcut out in full, as iOS does after a space.
+    private func expand() -> Bool {
+        guard !isPrivate, let s = shortcut(at: textDocumentProxy.documentContextBeforeInput ?? "") else { return false }
+        for _ in 0..<s.short.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(s.long)
+        return true
     }
 
     // MARK: Alphabets
@@ -383,9 +537,12 @@ final class KeyboardVC: UIInputViewController {
         let glued = last.map { !$0.isWhitespace && !"([{«“\"'".contains($0) } ?? false
         let text = (glued ? " " : "") + first
         textDocumentProxy.insertText(text)
-        translated = nil
+        change = nil
         fixes = []
+        options = []
+        spaced = false
         swiped = (text, list)
+        swipedAt = Date()
         if job == nil { idle() }
         capitals()
         checkSoon()
@@ -400,6 +557,7 @@ final class KeyboardVC: UIInputViewController {
         var words = s.words
         words.insert(words.remove(at: i), at: 0)
         swiped = (lead + words[0], words)
+        swipedAt = Date()
         if !isPrivate { Store.count(words[0], script) }
         idle()
         checkSoon()
@@ -483,7 +641,7 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func wallet() {
-        if board.page is ClipsView || board.page is FontsView { return board.cover(with: nil) }
+        if board.page is ClipsView || board.page is FontsView || board.page is StyleView { return board.cover(with: nil) }
         guard hasFullAccess else { return idle() }
         openClips()
         if Clips.shared.hasUnread { readCopied() }
@@ -493,8 +651,119 @@ final class KeyboardVC: UIInputViewController {
         let v = ClipsView(script: script)
         v.onUse = { [weak self] in self?.use($0) }
         v.onLetters = { [weak self] in self?.board.cover(with: nil) }
-        v.onFonts = { [weak self] in self?.openFonts() }
+        v.onTab = { [weak self] in self?.open($0) }
         board.cover(with: v)
+    }
+
+    private func open(_ t: Tab) {
+        switch t {
+        case .wallet: openClips()
+        case .fonts: openFonts()
+        case .style:
+            let v = StyleView(script: script, onTab: { [weak self] in self?.open($0) }) { [weak self] in self?.restyle($0) }
+            v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+            board.cover(with: v)
+        }
+    }
+
+    // MARK: Understanding a message
+
+    /// Shows what the copied message says, and three ways to answer it.
+    private func explainCopied() {
+        guard canAsk, job == nil else { return }
+        switch offer {
+        case .clip(let c)?:
+            Clips.shared.settle()
+            offer = nil
+            if let t = c.text { openLetter(t) } else { idle() }
+        case .unread?:
+            show(.busy("يقرأ ما نسخته"))
+            readCopied { [weak self] clip in
+                guard let self else { return }
+                guard let t = clip?.text else { return self.flash("اضغط «السماح» لأقرأ ما نسخته") }
+                guard self.isUp else { return }
+                Clips.shared.settle()
+                self.offer = nil
+                self.openLetter(t)
+            }
+        case nil: idle()
+        }
+    }
+
+    private func openLetter(_ text: String) {
+        let v = LetterView(script: script) { [weak self] in self?.answer($0) }
+        v.onLetters = { [weak self] in
+            self?.reading?.cancel()
+            self?.board.cover(with: nil)
+        }
+        board.cover(with: v)
+        idle()
+        reading?.cancel()
+        reading = Task { [weak v, teaching] in
+            do {
+                let letter = try await Brain.read(text, teaching)
+                v?.show(letter)
+            } catch is CancellationError {
+            } catch {
+                v?.fail((error as? AIError)?.arabic ?? "تعذّرت القراءة")
+            }
+        }
+    }
+
+    private func answer(_ r: Brain.Letter.Reply) {
+        board.cover(with: nil)
+        guard job == nil else { return }
+        write(r.text, instead: nil, "كُتب الرد")
+    }
+
+    /// Writes something that is already in its final language. Undo leaves `instead` in its place.
+    private func write(_ text: String, instead: String?, _ done: String) {
+        let before = editor.before, after = editor.after
+        let lead = before.last.map { !$0.isWhitespace } ?? false ? " " : ""
+        textDocumentProxy.insertText(lead + text)
+        // Counted back only in a short line: of a long one the app shows a part.
+        guard before.utf16.count <= 100 else { return typed() }
+        change = Change(from: before + (instead.map { lead + $0 } ?? "") + after, to: before + lead + text + after)
+        startOver()
+        show(.undo(done))
+    }
+
+    // MARK: Another manner
+
+    private func restyle(_ m: StyleView.Manner) {
+        board.cover(with: nil)
+        guard canAsk, !isPrivate, job == nil else { return idle() }
+        checking?.cancel()
+        job = Task {
+            defer { job = nil }
+            guard let line = await editor.wholeLine() else { return flash("لم أقرأ النص كاملًا، أعد الضغط") }
+            guard line.contains(where: \.isLetter) else { return flash("اكتب رسالتك أولًا، ثم اختر الأسلوب") }
+            show(.busy("يعيد الكتابة"))
+            do {
+                let out = try await Brain.restyle(line.trimmingCharacters(in: .whitespaces), m.wish, teaching)
+                guard await editor.stillShows(line) else { return flash("تغيّر النص، أعد الضغط") }
+                // A text already translated stays ready to send.
+                let ready = change?.final == true && change?.to == line
+                await editor.replaceLine(line, with: out)
+                change = Change(from: line, to: out, final: ready)
+                startOver()
+                show(.undo("الأسلوب: \(m.name)"))
+            } catch is CancellationError {
+                idle()
+            } catch {
+                flash((error as? AIError)?.arabic ?? "تعذّرت إعادة الكتابة")
+            }
+        }
+    }
+
+    /// The text has just been rewritten: nothing found in the old one holds any more.
+    private func startOver() {
+        fixes = []
+        swiped = nil
+        options = []
+        draft = nil
+        spaced = false
+        checked = seen
     }
 
     // MARK: Writing in another hand
@@ -505,7 +774,7 @@ final class KeyboardVC: UIInputViewController {
             let v = FontsView(script: script, text: line)
             v.onPick = { [weak self] in self?.send($0, line) }
             v.onLetters = { [weak self] in self?.board.cover(with: nil) }
-            v.onWallet = { [weak self] in self?.openClips() }
+            v.onTab = { [weak self] in self?.open($0) }
             board.cover(with: v)
         }
     }
@@ -523,10 +792,8 @@ final class KeyboardVC: UIInputViewController {
                 return flash("اضغط مطوّلًا في الخانة ثم «لصق»")
             }
             await editor.replaceLine(whole, with: "")
-            fixes = []
-            swiped = nil
-            translated = (whole, "")
-            checked = editor.before
+            change = Change(from: whole, to: "")
+            startOver()
             job = nil
             show(.undo("اضغط مطوّلًا ثم «لصق»"))
         }
@@ -535,27 +802,38 @@ final class KeyboardVC: UIInputViewController {
     // MARK: Correcting
 
     /// Asks only when typing pauses, and never twice for the same text: the free allowance is counted per question.
+    /// The answer brings the mistakes and, when wanted, the translation.
     private func checkSoon() {
         checking?.cancel()
         guard canAsk, !isPrivate, !recorder.isOn else { return }
         checking = Task {
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled, job == nil else { return }
-            let text = editor.before
+            let text = seen
             guard text.count >= 3, text.contains(where: \.isLetter), text != checked, !text.contains(Handshake.tail) else { return }
             checked = text
-            guard let found = try? await Brain.fixes(text, teaching), !Task.isCancelled, job == nil, editor.before == text else { return }
-            fixes = found.filter { Editor.find($0.wrong, in: text) != nil }
-            if !fixes.isEmpty { idle() }
+            let into = teaching.live && tongue != .off ? tongue : nil
+            guard let found = try? await Brain.look(text, to: into, teaching), !Task.isCancelled, job == nil, seen == text else { return }
+            // The other words of a swipe stay long enough to be chosen.
+            let rest = 2.5 - Date().timeIntervalSince(swipedAt)
+            if swiped != nil, rest > 0 { try? await Task.sleep(nanoseconds: UInt64(rest * 1e9)) }
+            guard !Task.isCancelled, job == nil, seen == text, change == nil else { return }
+            let before = editor.before
+            fixes = found.fixes.filter { Editor.find($0.wrong, in: before) != nil }
+            if let into, let out = found.translation { draft = (text, into, out) }
+            if !fixes.isEmpty || draft != nil { idle() }
         }
     }
 
     private func takeFix() {
         guard job == nil, let f = fixes.first else { return }
         fixes.removeFirst()
+        let was = seen
         job = Task {
             _ = await editor.swap(f)
-            checked = editor.before
+            // The translation was made from the meaning, so it holds for the corrected text too.
+            if draft?.text == was { draft?.text = seen }
+            checked = seen
             job = nil
             idle()
         }
@@ -566,29 +844,43 @@ final class KeyboardVC: UIInputViewController {
     /// The first Enter turns the line into the chosen language; Enter on a translated line is an ordinary Enter.
     private func enter() {
         guard job == nil, !recorder.isOn else { return }
-        guard canAsk, !isPrivate, !isSearchOrAddress else { return textDocumentProxy.insertText("\n") }
-        checking?.cancel()
-        fixes = []
-        swiped = nil
         rememberWord()
+        if expand() { change = nil }
+        spaced = false
+        guard canAsk, tongue != .off, !isPrivate, !isSearchOrAddress else {
+            textDocumentProxy.insertText("\n")
+            return typed()
+        }
+        translate(orEnter: true)
+    }
+
+    private func translate(orEnter: Bool) {
+        guard job == nil, tongue != .off else { return }
+        checking?.cancel()
         job = Task {
             defer { job = nil }
             guard let line = await editor.wholeLine() else { return flash("لم أقرأ النص كاملًا، أعد الضغط") }
-            guard line.contains(where: \.isLetter), line != translated?.to else {
-                translated = nil
-                textDocumentProxy.insertText("\n")
-                return idle()
+            let text = line.trimmingCharacters(in: .whitespaces)
+            func leave() {
+                if orEnter { textDocumentProxy.insertText("\n") }
+                change = nil
+                startOver()
+                idle()
             }
-            show(.busy("يترجم إلى \(tongue.into)"))
+            guard line.contains(where: \.isLetter), !(change?.final == true && line == change?.to) else { return leave() }
             do {
-                let out = try await Brain.translate(line.trimmingCharacters(in: .whitespaces), to: tongue, teaching)
-                if out == line.trimmingCharacters(in: .whitespaces) {
-                    textDocumentProxy.insertText("\n")
-                    return idle()
+                let out: String
+                if let d = draft, d.text == text, d.tongue == tongue {
+                    out = d.out
+                } else {
+                    show(.busy("يترجم إلى \(tongue.into)"))
+                    out = try await Brain.translate(text, to: tongue, teaching)
                 }
+                if out == text { return leave() }
                 guard await editor.stillShows(line) else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
-                translated = (line, out)
+                change = Change(from: line, to: out)
+                startOver()
                 show(.undo("تُرجم إلى \(tongue.into)"))
             } catch is CancellationError {
                 idle()
@@ -615,11 +907,11 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func undo() {
-        guard job == nil, let t = translated else { return }
+        guard job == nil, let t = change else { return }
         job = Task {
             if let line = await editor.wholeLine(), line == t.to { await editor.replaceLine(line, with: t.from) }
-            translated = nil
-            checked = editor.before
+            change = nil
+            startOver()
             job = nil
             idle()
         }
@@ -627,14 +919,18 @@ final class KeyboardVC: UIInputViewController {
 
     // MARK: Speaking
 
-    private func microphone() {
+    /// A tap writes down what is said; held, the button writes it in the other language.
+    private func microphone(interpreting: Bool = false) {
         guard job == nil else { return }
         if recorder.isOn { return finishDictation() }
+        if interpreting, tongue == .off { return flash("اختر لغة أولًا، من الزر على اليمين") }
+        interprets = interpreting
         guard canAsk else { return idle() }
         guard AVAudioApplication.shared.recordPermission == .granted else { return flash("اسمح بالميكروفون من تطبيق «لوحة ألفا»") }
         checking?.cancel()
         fixes = []
         swiped = nil
+        options = []
         show(.busy("يفتح الميكروفون"))
         recorder.start(in: board)
     }
@@ -648,6 +944,7 @@ final class KeyboardVC: UIInputViewController {
         let pcm = recorder.stop()
         // Less than a third of a second is a slip of the finger.
         guard pcm.count > 10_000 else { return flash("لم أسمع شيئًا") }
+        if interprets { return interpret(pcm) }
         show(.busy("يكتب ما قلته"))
         job = Task {
             defer { job = nil }
@@ -656,8 +953,25 @@ final class KeyboardVC: UIInputViewController {
                 guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
                 let glued = editor.before.last.map { !$0.isWhitespace } ?? false
                 textDocumentProxy.insertText((glued ? " " : "") + text)
-                translated = nil
+                job = nil
+                typed()
+            } catch is CancellationError {
                 idle()
+            } catch {
+                flash((error as? AIError)?.arabic ?? "تعذّر تحويل الصوت")
+            }
+        }
+    }
+
+    private func interpret(_ pcm: Data) {
+        let into = tongue
+        show(.busy("يكتبه ب\(into.into)"))
+        job = Task {
+            defer { job = nil }
+            do {
+                let r = try await Brain.interpret(Brain.wav(pcm), to: into, teaching)
+                guard !r.out.isEmpty else { return flash("لم أسمع كلامًا") }
+                write(r.out, instead: r.said, "كُتب ب\(into.into)")
             } catch is CancellationError {
                 idle()
             } catch {

@@ -65,12 +65,15 @@ final class LookTest: XCTestCase {
         app.buttons["جرّب المفتاح"].firstMatch.tap()
         XCTAssertTrue(app.buttons["المفتاح يعمل"].firstMatch.waitForExistence(timeout: 20), "the app tries the key")
         shot("home")
-        app.buttons["معاينة اللوحة"].firstMatch.tap()
+        app.swipeUp(); sleep(1); shot("home-more"); app.swipeDown(); sleep(1)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'الألوان والمعاينة'")).firstMatch.tap()
         _ = app.otherElements["preview"].waitForExistence(timeout: 20)
         sleep(1); shot("preview-light")
         at(30, row(3)).tap(); sleep(1); shot("preview-digits")
         at(30, row(2)).tap(); sleep(1); shot("preview-symbols")
         at(30, row(3)).tap()
+        for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
+        app.buttons["theme.apple"].tap()
         app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
     }
 
@@ -92,6 +95,11 @@ final class LookTest: XCTestCase {
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
     private func digitKey(_ d: Int) -> XCUICoordinate { at(20 / 3 + CGFloat((d + 9) % 10) * 43.267 + 18.6, 635) }
     private var middle: XCUICoordinate { at(240, 588) }
+    /// The small button beside the middle.
+    private var side: XCUICoordinate { at(162, 588) }
+    /// The languages as they stand on their page, the first at the top right.
+    private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
+    private func tab(_ i: Int) -> XCUICoordinate { at(300 - CGFloat(i) * 80, row(3)) }
     private var mic: XCUICoordinate { at(28, 588) }
     private var walletButton: XCUICoordinate { at(66, 588) }
     private var scriptButton: XCUICoordinate { at(104, 588) }
@@ -229,18 +237,22 @@ final class LookTest: XCTestCase {
 
         type("نمشي للبحرر غدوة")
         expect("typing", "نمشي للبحرر غدوة")
-        sleep(4); shot("2-fix")
-        middle.tap()
-        expect("correction", "نمشي للبحر غدوة")
+        sleep(4); shot("2-live")
+        side.tap()
+        expect("correction beside the live translation", "نمشي للبحر غدوة")
         sleep(1); shot("3-fixed")
-
-        enter.tap()
-        expect("translation", "Ich gehe morgen ans Meer")
+        middle.tap()
+        expect("a tap takes the live translation", "Ich gehe morgen ans Meer")
         sleep(1); shot("4-german")
         middle.tap()
         expect("undo", "نمشي للبحر غدوة")
+        enter.tap()
+        expect("Enter translates", "Ich gehe morgen ans Meer")
+        middle.tap()
+        expect("undo again", "نمشي للبحر غدوة")
 
-        lang.tap(); sleep(1); shot("5-italian")
+        lang.tap(); sleep(1); shot("5-tongues")
+        tongue(1).tap(); sleep(4); shot("5-italian")
         enter.tap()
         expect("second language", "Domani vado al mare")
         enter.tap()
@@ -403,7 +415,7 @@ final class LookTest: XCTestCase {
         // A sentence in another hand
         for c in ["س", "ل", "ا", "م"] { key(c).tap() }
         walletButton.tap(); sleep(2); allowPaste()
-        at(175, row(3)).tap(); sleep(2); shot("r-fonts")
+        tab(1).tap(); sleep(2); shot("r-fonts")
         at(408, row(3)).tap(); sleep(1); at(408, row(3)).tap(); sleep(2); shot("r-fonts-gold")
         at(330, 640).tap(); sleep(3); shot("r-picked")
         expect("the line makes room for its picture", "")
@@ -420,7 +432,7 @@ final class LookTest: XCTestCase {
         UIPasteboard.general.string = "نحبّك برشة، ونشوفك غدوة إن شاء الله"
         pasteFromStrip()
         walletButton.tap(); sleep(2); allowPaste()
-        at(172, row(3)).tap(); sleep(2); shot("r-sentence")
+        tab(1).tap(); sleep(2); shot("r-sentence")
         at(330, 760).press(forDuration: 0.05, thenDragTo: at(330, 590), withVelocity: .slow, thenHoldForDuration: 0.3); sleep(1); shot("r-sentence-more")
         at(110, 640).tap(); sleep(3)
         field.press(forDuration: 1.2); sleep(1)
@@ -438,6 +450,83 @@ final class LookTest: XCTestCase {
         at(30, row(3)).tap(); sleep(1); shot("p-back")
         key("س").tap()
         expect("alive after all the emoji", "س")
+    }
+
+    // MARK: Finishing words, sums, shortcuts, messages, manners, speech and colours
+
+    func testNew() {
+        let mine = #"[{"id":"8A2C5B0E-5B1D-4C0B-9A55-0D2C1F6E7A10","short":"عن","long":"شارع الورد ٥"}]"#
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", "royal", "-lawha.shortcuts", "<" + mine.utf8.map { String(format: "%02x", $0) }.joined() + ">"]
+        app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        sleep(4)
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(4); shot("t-royal")
+        hold(key("س"), "t-royal-hold")
+        clearField()
+
+        type("نم"); usleep(400_000); shot("t-words")
+        at(310, 588).tap(); sleep(1)
+        let word = text
+        note("\(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3 ? "ok  " : "FAIL") a word is finished: «\(word)»")
+        XCTAssertTrue(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3, "a word is finished")
+        clearField()
+
+        digitKey(2).tap(); digitKey(5).tap()
+        at(30, row(3)).tap(); sleep(1)
+        at(20 / 3 + 8 * 43.267 + 18.6, row(0)).tap()
+        digitKey(8).tap()
+        at(20 / 3 + 9 * 43.267 + 18.6, row(0)).tap(); usleep(500_000); shot("t-sum")
+        middle.tap(); sleep(1)
+        note("a sum: «\(text)»")
+        XCTAssertTrue(["25+8=33", "٢٥+٨=٣٣"].contains(text), "a sum: \(text)")
+        at(30, row(3)).tap(); sleep(1)
+        clearField()
+
+        type("عن"); usleep(400_000); shot("t-shortcut")
+        key(" ").tap()
+        expect("a shortcut is written out", "شارع الورد ٥ ")
+        clearField()
+
+        UIPasteboard.general.string = "Kannst du morgen ab 6 für Marco arbeiten? Er ist krank."
+        sleep(3); shot("t-copied")
+        side.tap(); sleep(2); allowPaste(); sleep(4); shot("t-letter")
+        at(220, 607 + 46 + 26).tap()
+        expect("an answer is written", "Ja, das geht. Bis morgen!")
+        sleep(1); shot("t-answered")
+        enter.tap()
+        expect("and Enter sends it as it is", "Ja, das geht. Bis morgen!\n")
+        clearField()
+
+        type("سلام"); sleep(3)
+        walletButton.tap(); sleep(2); allowPaste(); shot("t-wallet")
+        tab(2).tap(); sleep(1); shot("t-style")
+        at(329, 645).tap()
+        expect("another manner", "تحية طيبة وبعد")
+        sleep(1); shot("t-restyled")
+        middle.tap()
+        expect("and back", "سلام")
+        clearField()
+
+        mic.press(forDuration: 1); sleep(5); shot("t-interpreting"); mic.tap()
+        expect("speech comes out in the other language", "Ich komme in einer Stunde", seconds: 20)
+        sleep(1); shot("t-interpreted")
+        middle.tap()
+        expect("undo gives what was said", "نجي بعد ساعة")
+        clearField()
+
+        lang.tap(); sleep(1); shot("t-tongues")
+        at(220, 760).press(forDuration: 0.05, thenDragTo: at(220, 500), withVelocity: .fast, thenHoldForDuration: 0.1); sleep(1); shot("t-tongues-end")
+        // Without a translation Enter is only Enter. The last one on the page.
+        at(440 - 6.7 - 51 - CGFloat((22 - 1) % 4) * 108.2, 607 + 220 - 6 - 22).tap(); sleep(1); shot("t-off")
+        key("س").tap(); sleep(1); enter.tap()
+        expect("without a translation Enter is Enter", "س\n")
+        clearField()
+        lang.tap(); sleep(1); tongue(0).tap(); sleep(1)
+        at(30, row(3)).tap(); sleep(1); shot("t-royal-digits"); at(30, row(3)).tap()
+        at(85, row(3)).tap(); sleep(2); shot("t-royal-emoji")
     }
 
     private func hold(_ c: XCUICoordinate, _ n: String) {

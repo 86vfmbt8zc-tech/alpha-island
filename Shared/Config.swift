@@ -3,45 +3,95 @@ import Foundation
 
 /// The language a message comes out in when Enter is pressed.
 enum Tongue: String, Codable, CaseIterable {
-    case german, italian, english
+    case german, italian, english, french, spanish, portuguese, turkish, dutch, russian, ukrainian, polish, romanian, swedish, greek
+    case chinese, japanese, korean, hindi, urdu, persian, standard, off
 
-    var name: String {
+    /// On the button, «إلى …» and what the model is told.
+    private var words: (name: String, into: String, prompt: String) {
         switch self {
-        case .german: "ألماني"
-        case .italian: "إيطالي"
-        case .english: "إنجليزي"
+        case .german: ("ألماني", "الألمانية", "German")
+        case .italian: ("إيطالي", "الإيطالية", "Italian")
+        case .english: ("إنجليزي", "الإنجليزية", "English")
+        case .french: ("فرنسي", "الفرنسية", "French")
+        case .spanish: ("إسباني", "الإسبانية", "Spanish")
+        case .portuguese: ("برتغالي", "البرتغالية", "Portuguese")
+        case .turkish: ("تركي", "التركية", "Turkish")
+        case .dutch: ("هولندي", "الهولندية", "Dutch")
+        case .russian: ("روسي", "الروسية", "Russian")
+        case .ukrainian: ("أوكراني", "الأوكرانية", "Ukrainian")
+        case .polish: ("بولندي", "البولندية", "Polish")
+        case .romanian: ("روماني", "الرومانية", "Romanian")
+        case .swedish: ("سويدي", "السويدية", "Swedish")
+        case .greek: ("يوناني", "اليونانية", "Greek")
+        case .chinese: ("صيني", "الصينية", "Simplified Chinese")
+        case .japanese: ("ياباني", "اليابانية", "Japanese")
+        case .korean: ("كوري", "الكورية", "Korean")
+        case .hindi: ("هندي", "الهندية", "Hindi")
+        case .urdu: ("أردو", "الأردية", "Urdu")
+        case .persian: ("فارسي", "الفارسية", "Persian")
+        case .standard: ("فصحى", "العربية الفصحى", "Modern Standard Arabic")
+        case .off: ("بلا ترجمة", "", "")
         }
     }
 
-    /// «إلى …»
-    var into: String {
-        switch self {
-        case .german: "الألمانية"
-        case .italian: "الإيطالية"
-        case .english: "الإنجليزية"
-        }
-    }
-
-    /// What the model is told.
-    var prompt: String {
-        switch self {
-        case .german: "German"
-        case .italian: "Italian"
-        case .english: "English"
-        }
-    }
-
-    var next: Tongue {
-        let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
-    }
+    var name: String { words.name }
+    var into: String { words.into }
+    var prompt: String { words.prompt }
 }
 
-/// What the app teaches the keyboard: the key and what it should know about its owner.
+/// What the app teaches the keyboard: the key, what it should know about its owner, and how it should look and feel.
 struct Teaching: Codable, Equatable {
+    struct Shortcut: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var short = ""
+        var long = ""
+    }
+
     var key = ""
     var name = ""
     var words: [String] = []
+    var shortcuts: [Shortcut] = []
+    var theme = Theme.apple.id
+    var haptic = true
+    /// Translate while typing, before Enter is pressed.
+    var live = true
+
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, live: Bool = true) {
+        (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.live) = (key, name, words, shortcuts, theme, haptic, live)
+    }
+
+    /// Settings written by an older version lack the newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        words = try c.decodeIfPresent([String].self, forKey: .words) ?? []
+        shortcuts = try c.decodeIfPresent([Shortcut].self, forKey: .shortcuts) ?? []
+        theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? Theme.apple.id
+        haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
+        live = try c.decodeIfPresent(Bool.self, forKey: .live) ?? true
+    }
+}
+
+/// The colours of the keys. The backdrop is always the system's: a keyboard cannot paint all of it, and half would show.
+struct Theme: Equatable, Identifiable {
+    let id: String, name: String
+    /// Red, green, blue. Nil keeps Apple's own.
+    var key: [Double]?
+    var ink: [Double] = [1, 1, 1]
+
+    static let apple = Theme(id: "apple", name: "آبل")
+    static let all = [
+        apple,
+        Theme(id: "royal", name: "ملكي", key: [0.075, 0.125, 0.43], ink: [0.91, 0.78, 0.49]),
+        Theme(id: "gilt", name: "ذهبي", key: [0.85, 0.71, 0.41], ink: [0.06, 0.09, 0.33]),
+        Theme(id: "night", name: "ليلي", key: [0.10, 0.10, 0.12], ink: [0.94, 0.93, 0.90]),
+        Theme(id: "emerald", name: "زمردي", key: [0.04, 0.33, 0.27], ink: [0.93, 0.96, 0.90]),
+        Theme(id: "wine", name: "نبيذي", key: [0.40, 0.08, 0.17], ink: [0.98, 0.91, 0.87]),
+        Theme(id: "sea", name: "بحري", key: [0.06, 0.39, 0.53], ink: [0.95, 0.98, 0.98]),
+        Theme(id: "sand", name: "رملي", key: [0.90, 0.84, 0.73], ink: [0.27, 0.19, 0.12]),
+    ]
+    static func named(_ id: String) -> Theme { all.first { $0.id == id } ?? apple }
 }
 
 /// Sideloaded apps lose App Groups when they are re-signed, so the app hands its settings over

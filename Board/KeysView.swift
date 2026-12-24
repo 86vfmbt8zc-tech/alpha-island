@@ -54,12 +54,12 @@ final class KeyCell: UIView {
         let w = bounds.width, h = bounds.height, k = h / 45
         switch face {
         case .text(let s, let size, let baseline):
-            Glyph.draw(s, size: size, script: script, center: w / 2, baseline: baseline * k, color: .label, in: ctx)
+            Glyph.draw(s, size: size, script: script, center: w / 2, baseline: baseline * k, color: Palette.ink, in: ctx)
         case .symbol(let image):
-            guard let i = image?.withTintColor(.label, renderingMode: .alwaysOriginal) else { break }
+            guard let i = image?.withTintColor(Palette.ink, renderingMode: .alwaysOriginal) else { break }
             i.draw(at: CGPoint(x: (w - i.size.width) / 2, y: (h - i.size.height) / 2))
         case .smile:
-            drawSmile(CGPoint(x: w / 2, y: h / 2 - 0.7), dark: traitCollection.userInterfaceStyle == .dark, in: ctx)
+            drawSmile(CGPoint(x: w / 2, y: h / 2 - 0.7), dark: Palette.theme.key != nil || traitCollection.userInterfaceStyle == .dark, in: ctx)
         case .none:
             break
         }
@@ -74,7 +74,7 @@ final class KeyCell: UIView {
         ctx.saveGState()
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         ctx.translateBy(x: c.x, y: c.y)
-        UIColor.label.set()
+        Palette.ink.set()
         let ring = UIBezierPath(ovalIn: CGRect(x: -9.5, y: -9.5, width: 19, height: 19))
         if dark {
             ring.fill()
@@ -132,6 +132,15 @@ final class KeysView: UIView {
     private var swipeKeys: Swipe.Keys?
     private let trail = Trail()
 
+    /// Where this person's fingers land; the owner of the view keeps it between times.
+    var aim = Aim()
+    /// The letters typed so far of the word at the cursor. Nil where nothing should be read into them, as in a password.
+    var word: (() -> String?)?
+    /// The last touch that typed a letter, until the next key shows that it was right.
+    private var fresh: (letter: String, at: CGPoint)?
+    /// The touch behind a letter that has just been deleted: the next one tells what it was meant to be.
+    private var mistake: (letter: String, at: CGPoint)?
+
     private(set) var plane = Plane.letters
     private var typedInPlane = false
     private var rows: [[KeyCell]] = []
@@ -145,6 +154,7 @@ final class KeysView: UIView {
         var bubble: Bubble?
         var origin = CGPoint.zero
         var steps = 0
+        var slid = false
         var line: [CGPoint] = []
         init(_ c: KeyCell) { cell = c }
     }
@@ -159,6 +169,13 @@ final class KeysView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// A tap to feel under the finger; iOS allows it only with full access.
+    var haptic = false { didSet { tapper = haptic ? UIImpactFeedbackGenerator(style: .light) : nil } }
+    private var tapper: UIImpactFeedbackGenerator?
+
+    /// Draws everything again in the colours of the theme.
+    func recolour() { rebuild() }
 
     func show(_ p: Plane) {
         plane = p
@@ -323,12 +340,51 @@ final class KeysView: UIView {
         return rows.joined().min { distance($0.frame) < distance($1.frame) }
     }
 
+    /// The key a touch was meant for: the nearest one, unless letters are in question. Then the finger's habits and the word count too.
+    private func meant(_ p: CGPoint) -> KeyCell? {
+        guard let close = nearest(p), plane == .letters, let step = letterStep, case .letter(let s) = close.cap else { return nearest(p) }
+        let typed = word?()
+        let inWord = typed?.isEmpty == false
+        // In the middle of a word a touch on the lower edge of a digit was for the letter under it.
+        guard s.first?.isLetter == true || inWord && p.y > close.frame.maxY - 7 else { return close }
+        let cells = rows.dropFirst().joined().filter { if case .letter(let l) = $0.cap { l.first?.isLetter == true } else { false } }
+        let chances = typed.flatMap { swipe?.chances(after: $0) } ?? [:]
+        let keys = cells.map { c -> Aim.Key in
+            let l = c.cap.letter ?? ""
+            return Aim.Key(letter: l, x: Float(c.frame.midX / step), y: Float(c.frame.midY / step), w: Float(c.frame.width / 2 / step), h: Float(c.frame.height / 2 / step),
+                           chance: l.first.flatMap { chances[$0] } ?? 1 / Float(cells.count))
+        }
+        guard let i = aim.choose(Float(p.x / step), Float(p.y / step), keys) else { return close }
+        return cells[i]
+    }
+
+    private func learn(_ letter: String, _ at: CGPoint, weight: Float) {
+        guard let step = letterStep, let c = rows.joined().first(where: { $0.cap.letter == letter }) else { return }
+        aim.learn(letter, Float((at.x - c.frame.midX) / step), Float((at.y - c.frame.midY) / step), weight: weight)
+    }
+
+    /// Follows what happens to each letter: kept, it was meant; deleted and replaced by a neighbour, the neighbour was.
+    private func follow(_ cap: Cap, _ at: CGPoint, slid: Bool = false) {
+        if cap == .delete {
+            mistake = fresh
+            fresh = nil
+            return
+        }
+        if let f = fresh { learn(f.letter, f.at, weight: 1) }
+        fresh = nil
+        if let l = cap.letter, l.first?.isLetter == true, plane == .letters {
+            if let m = mistake, m.letter != l { learn(l, m.at, weight: 3) }
+            if slid { learn(l, at, weight: 2) } else { fresh = (l, at) }
+        }
+        mistake = nil
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             if presses.values.contains(where: { $0.mode == .swipe }) { continue }
             // The next finger is down before the last one is up: type the last letter now, in order.
             for (old, p) in presses where p.mode == .tap { finish(old, p) }
-            guard let c = nearest(t.location(in: self)) else { continue }
+            guard let c = meant(t.location(in: self)) else { continue }
             let p = Press(c)
             p.origin = t.location(in: self)
             p.line = [p.origin]
@@ -347,6 +403,7 @@ final class KeysView: UIView {
     private func begin(_ p: Press) {
         guard let c = p.cell else { return }
         UIDevice.current.playInputClick()
+        tapper?.impactOccurred(intensity: 0.7)
         switch c.cap {
         case .letter:
             rise(p)
@@ -355,6 +412,7 @@ final class KeysView: UIView {
             after(0.35, p) { [weak self] in self?.open($0, Layout.marks) }
         case .delete:
             c.isDown = true
+            follow(.delete, p.origin)
             act?(.delete)
             p.mode = .repeating
             after(0.5, p) { [weak self] in self?.keepDeleting($0, count: 0) }
@@ -431,9 +489,11 @@ final class KeysView: UIView {
                     trail.follow(p.line)
                     continue
                 }
-                // A finger that slides to a neighbour types the neighbour, as on Apple's.
+                // A finger that slides to a neighbour types the neighbour, as on Apple's. One that only rolls a little does not.
+                guard let step = letterStep ?? p.cell?.frame.width, hypot(at.x - p.origin.x, at.y - p.origin.y) > step * 0.3 else { continue }
                 guard let c = p.cell, case .letter = c.cap, let next = nearest(at), next !== c, case .letter = next.cap else { continue }
                 p.cell = next
+                p.slid = true
                 rise(p)
             }
         }
@@ -471,10 +531,12 @@ final class KeysView: UIView {
         case (.more, _):
             if let chosen { type(chosen) }
         case (.tap, .letter(let s)):
+            follow(c.cap, p.origin, slid: p.slid)
             type(s)
         case (.tap, .marks):
             type("\u{064B}")
         case (.tap, .space):
+            follow(.space, p.origin)
             act?(.space)
             if plane != .letters, typedInPlane { show(.letters) }
         case (.tap, .emoji), (.tap, .globe), (.tap, .enter):

@@ -98,7 +98,7 @@ enum Scribe {
 final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate {
     var onPick: ((Data) -> Void)?
     var onLetters: (() -> Void)?
-    var onWallet: (() -> Void)?
+    var onTab: ((Tab) -> Void)?
 
     private final class Flow: UICollectionViewFlowLayout {
         override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
@@ -109,7 +109,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let flow = Flow()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private let back = UIButton(type: .system)
-    private let tabs = UISegmentedControl(items: ["المحفظة", "الخطوط"])
+    private lazy var tabs = Tab.control(.fonts) { [weak self] in self?.onTab?($0) }
     private let colour = UIButton(type: .custom)
     private static let lookKey = "lawha.look"
     private var look = min(max(0, UserDefaults.standard.integer(forKey: lookKey)), Scribe.looks.count - 1)
@@ -135,9 +135,6 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         back.titleLabel?.font = .systemFont(ofSize: 18)
         back.tintColor = .label
         back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
-        tabs.semanticContentAttribute = .forceRightToLeft
-        tabs.selectedSegmentIndex = 1
-        tabs.addAction(UIAction { [weak self] _ in self?.onWallet?() }, for: .valueChanged)
         colour.addAction(UIAction { [weak self] _ in self?.nextLook() }, for: .touchUpInside)
         for v in [back, tabs, colour] { addSubview(v) }
         showLook()
@@ -180,7 +177,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         flow.itemSize = CGSize(width: ((w - 2 * m - 6) / 2).rounded(.down), height: 64)
         back.frame = CGRect(x: m, y: bar, width: 56, height: h)
         colour.frame = CGRect(x: w - m - 56, y: bar, width: 56, height: h)
-        tabs.frame = CGRect(x: w / 2 - 95, y: bar + h / 2 - 16, width: 190, height: 32)
+        Tab.place(tabs, in: w)
     }
 
     func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { hands.count }
