@@ -33,50 +33,56 @@ final class Editor {
     var before: String { tail(proxy.documentContextBeforeInput ?? "").line }
     var after: String { String((proxy.documentContextAfterInput ?? "").prefix { $0 != "\n" }) }
 
+    /// Counts the app's own reports. A move of the cursor is first only imagined on this side: the text around it is cut
+    /// from what was known before, with nothing beyond. What the app sends afterwards is the truth.
+    private var reports = 0
+    func reported() {
+        reports += 1
+        trace("report")
+    }
+
+    private func trace(_ what: String) {
+        #if DEBUG
+        NSLog("lawha edit %@ #%d before %d «%@» after %d «%@»", what, reports, rawBefore.utf16.count, String(rawBefore.suffix(12)), rawAfter.utf16.count, String(rawAfter.prefix(12)))
+        #endif
+    }
+
+    /// Moves the cursor and waits for the app's report of it.
+    private func move(_ n: Int) async -> Bool {
+        let seen = reports
+        proxy.adjustTextPosition(byCharacterOffset: n)
+        trace("move \(n)")
+        guard await wait(2000, { reports > seen }) else { trace("no report"); return false }
+        await settle(30)
+        trace("moved")
+        return true
+    }
+
     /// The whole line. An app may show the keyboard only the last few sentences, so a long line is
     /// read by walking the cursor back and then returning it. Every step is checked, because what is read here
-    /// is deleted later: after a step back, the text just passed must be what follows the cursor.
-    /// Nil when the app does not follow.
+    /// is deleted later. Nil when the app does not follow.
     func wholeLine() async -> String? {
-        let first = tail(proxy.documentContextBeforeInput ?? "")
+        let first = tail(rawBefore)
         let end = after
         guard !first.broke, first.line.utf16.count > 100 else { return first.line + end }
-        var line = ""
-        var moved = 0
-        var sure = true
+        var line = "", moved = 0, sure = true
         for _ in 0..<60 {
             let chunk = rawBefore
-            if chunk.isEmpty {
-                // The start of the text, or only a moment's silence; and iOS may keep silent about a last few letters.
-                // One step more tells: at the start the cursor stays where it is.
-                if await wait(300, { !rawBefore.isEmpty }) { continue }
-                let there = rawAfter
-                proxy.adjustTextPosition(byCharacterOffset: -1)
-                guard await wait(400, { rawAfter != there }), let c = rawAfter.first else { break }
-                line = String(c) + line
-                moved += 1
-                continue
-            }
             let (part, broke) = tail(chunk)
             line = part + line
-            if broke { break }
-            let passed = String(chunk.prefix(20))
-            proxy.adjustTextPosition(byCharacterOffset: -chunk.utf16.count)
+            if broke || chunk.isEmpty { break }
+            sure = await move(-chunk.utf16.count)
             moved += chunk.utf16.count
-            sure = await wait { rawAfter.hasPrefix(passed) && rawBefore != chunk }
-            guard sure else { break }
+            guard sure, rawAfter.hasPrefix(chunk.prefix(20)) else { sure = false; break }
         }
         // Back the same way: one long jump may stop halfway.
         while moved > 0 {
-            let ahead = rawAfter as NSString
-            let step = min(moved, ahead.length)
-            guard step > 0 else { return nil }
-            let passed = String((ahead.substring(to: step)).suffix(20)), old = rawBefore
-            proxy.adjustTextPosition(byCharacterOffset: step)
+            let step = min(moved, rawAfter.utf16.count)
+            guard step > 0, await move(step) else { trace("lost \(moved)"); return nil }
             moved -= step
-            guard await wait(3000, { rawBefore != old && rawBefore.hasSuffix(passed) }) else { return nil }
         }
-        return sure ? line + end : nil
+        trace("read \(line.utf16.count) sure \(sure)")
+        return sure && before.hasSuffix(first.line.suffix(20)) ? line + end : nil
     }
 
     /// Whether the text around the cursor is still that of `line`.

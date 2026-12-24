@@ -140,8 +140,14 @@ final class KeyboardVC: UIInputViewController {
         recorder.cool()
     }
 
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        editor.reported()
+    }
+
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        editor.reported()
         followHost()
     }
 
