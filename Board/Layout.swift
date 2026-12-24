@@ -77,10 +77,16 @@ enum Metrics {
         "^": (18.5, 27.1), "*": (31.5, 38), "+": (22.5, 27.5), "=": (18.8, 26.3), "<": (23, 27.3), ">": (23, 27.3), "•": (35.5, 31.7),
     ]
 
-    /// Distance from one row to the next: Apple uses 56 on the large phones and 54 on the others.
-    static func pitch(_ width: CGFloat) -> CGFloat { width >= 428 ? 56 : 54 }
+    /// The digits above the letters, which Apple does not have: lower than the other keys, so that the letters stay the main thing.
+    static let numberKey: CGFloat = 36
+    static let numberPitch: CGFloat = 46
+
+    /// Distance from one row to the next: Apple uses 56 on the large phones and 54 on the others. A phone on its side has little height.
+    static func pitch(_ width: CGFloat) -> CGFloat { width > 600 ? 43 : width >= 428 ? 56 : 54 }
     static func keyHeight(_ width: CGFloat) -> CGFloat { pitch(width) - 11 }
-    static func keys(_ width: CGFloat) -> CGFloat { top + 4 * pitch(width) - 11 + bottom }
+    /// Where a row begins; 0 is the first one under the digits, 3 the one with the space bar.
+    static func row(_ r: Int, _ width: CGFloat) -> CGFloat { top + numberPitch + CGFloat(r) * pitch(width) }
+    static func keys(_ width: CGFloat) -> CGFloat { row(4, width) - 11 + bottom }
     static func total(_ width: CGFloat) -> CGFloat { strip + keys(width) }
 }
 
@@ -98,13 +104,17 @@ enum Layout {
             ? [row("ض ص ث ق ف غ ع ه خ ح ج"), row("ش س ي ب ل ا ت ن م ك ة"), row("ء ظ ط ذ د ز ر و ى") + [.delete]]
             : [row("q w e r t y u i o p"), row("a s d f g h j k l"), [.shift] + row("z x c v b n m") + [.delete]]
     }
+    /// Always on top, whatever is under it.
+    static func numbers(_ script: Script) -> [Cap] { row(script == .arabic ? "١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠" : "1 2 3 4 5 6 7 8 9 0") }
+    /// Apple's two pages of signs. Its digits are on top already, so in their place come the signs of its second page,
+    /// and in the place of those a few that Apple hides.
     static func digits(_ script: Script) -> [[Cap]] {
         script == .arabic
-            ? [row("١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠"), row("- / : ؛ ( ) $ & @ \""), [.symbols] + row(". ، ؟ ! '") + [.delete]]
-            : [row("1 2 3 4 5 6 7 8 9 0"), row("- / : ; ( ) $ & @ \""), [.symbols] + row(". , ? ! '") + [.delete]]
+            ? [row("[ ] { } # ٪ ^ * + ="), row("- / : ؛ ( ) $ & @ \""), [.symbols] + row(". ، ؟ ! '") + [.delete]]
+            : [row("[ ] { } # % ^ * + ="), row("- / : ; ( ) $ & @ \""), [.symbols] + row(". , ? ! '") + [.delete]]
     }
     static func symbols(_ script: Script) -> [[Cap]] {
-        [row(script == .arabic ? "[ ] { } # ٪ ^ * + =" : "[ ] { } # % ^ * + ="), row("_ \\ | ~ < > € £ ¥ •"), [.digits] + row(". , ? ! '") + [.delete]]
+        [row("« » “ „ … – ° § × ÷"), row("_ \\ | ~ < > € £ ¥ •"), [.digits] + row(". , ? ! '") + [.delete]]
     }
 
     /// What a long press offers: the choices from left to right and which one the finger starts on.

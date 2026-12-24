@@ -88,11 +88,12 @@ final class LookTest: XCTestCase {
         fatalError("no key \(s)")
     }
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
-    private var middle: XCUICoordinate { at(235, 634) }
-    private var mic: XCUICoordinate { at(25, 634) }
-    private var walletButton: XCUICoordinate { at(67, 634) }
-    private var scriptButton: XCUICoordinate { at(107, 634) }
-    private var lang: XCUICoordinate { at(390, 634) }
+    private func digitKey(_ d: Int) -> XCUICoordinate { at(20 / 3 + CGFloat((d + 9) % 10) * 43.267 + 18.6, 635) }
+    private var middle: XCUICoordinate { at(240, 588) }
+    private var mic: XCUICoordinate { at(28, 588) }
+    private var walletButton: XCUICoordinate { at(66, 588) }
+    private var scriptButton: XCUICoordinate { at(104, 588) }
+    private var lang: XCUICoordinate { at(390, 588) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
 
@@ -276,6 +277,13 @@ final class LookTest: XCTestCase {
         expect("one delete takes the swiped word back", "في")
         clearField()
 
+        // The digits on top, in the letters page of both alphabets.
+        for i in [1, 5, 0] { digitKey(i).tap() }
+        let east = text.contains("١")
+        expect("digits above the Arabic letters", east ? "١٥٠" : "150")
+        hold(digitKey(5), "j-digit")
+        clearField()
+
         // English
         scriptButton.tap(); sleep(2); shot("k-english")
         for c in "hello" { latinKey(String(c)).tap() }
@@ -284,6 +292,9 @@ final class LookTest: XCTestCase {
         swipe(latinKey("t"), latinKey("e"))
         expect("English swipe", "Hello tree")
         shot("k-swipe")
+        digitKey(7).tap()
+        expect("a digit after a swiped word brings its space", "Hello tree 7")
+        delete.tap(); delete.tap()
         at(31, row(2)).tap(); sleep(1); shot("k-shift")
         at(31, row(2)).doubleTap(); sleep(1); shot("k-caps")
         at(31, row(2)).tap(); sleep(1)
@@ -309,10 +320,10 @@ final class LookTest: XCTestCase {
         UIPasteboard.general.string = "https://dh4hr1.com"
         sleep(4); allowPaste(); sleep(2)
         walletButton.tap(); sleep(2); shot("o-wallet")
-        at(365, 700).tap()
+        at(365, 650).tap()
         expect("a card types its text", "https://dh4hr1.com")
         // The second card is the picture: held, then carried up into the field.
-        at(220, 700).press(forDuration: 1.2, thenDragTo: at(220, 330), withVelocity: .slow, thenHoldForDuration: 1.5)
+        at(220, 650).press(forDuration: 1.2, thenDragTo: at(220, 330), withVelocity: .slow, thenHoldForDuration: 1.5)
         sleep(3); shot("o-dragged")
         note("after dragging the picture: \(text.contains("\u{FFFC}") ? "ok   it landed" : "it did not land") «\(text)»")
         at(400, row(3)).tap(); sleep(1); shot("o-edit")

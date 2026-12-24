@@ -87,9 +87,9 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, m = Metrics.margin
-        let bar = Metrics.top + 3 * Metrics.pitch(w), h = Metrics.keyHeight(w)
+        let bar = Metrics.row(3, w), h = Metrics.keyHeight(w)
         grid.frame = CGRect(x: 0, y: 2, width: w, height: bar - 6)
-        let side = ((bar - 6) / 4).rounded(.down)
+        let side = ((bar - 6) / 5).rounded(.down)
         if flow.itemSize.height != side {
             flow.itemSize = CGSize(width: (w - 2 * m) / 8, height: side)
             flow.sectionInset = UIEdgeInsets(top: 0, left: m, bottom: 0, right: m)

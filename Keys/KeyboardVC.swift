@@ -30,6 +30,13 @@ final class KeyboardVC: UIInputViewController {
         var enableInputClicksWhenVisible: Bool { true }
     }
 
+    private var tall: NSLayoutConstraint?
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate { [weak self] _ in self?.tall?.constant = Metrics.total(UIScreen.main.bounds.width) }
+    }
+
     /// This keyboard brings its own microphone; with this the system may leave its button out.
     override var hasDictationKey: Bool {
         get { true }
@@ -51,6 +58,7 @@ final class KeyboardVC: UIInputViewController {
         view.addSubview(board)
         let height = view.heightAnchor.constraint(equalToConstant: Metrics.total(UIScreen.main.bounds.width))
         height.priority = .init(999)
+        tall = height
         NSLayoutConstraint.activate([
             board.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             board.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -236,8 +244,8 @@ final class KeyboardVC: UIInputViewController {
     private func press(_ a: Act) {
         switch a {
         case .insert(let s):
-            // After a swiped word a letter starts the next one; a sign belongs to the last.
-            if swiped != nil, s.first?.isLetter == true { textDocumentProxy.insertText(" ") }
+            // After a swiped word a letter or a digit starts the next one; a sign belongs to the last.
+            if swiped != nil, let c = s.first, c.isLetter || c.isNumber { textDocumentProxy.insertText(" ") }
             if s.first?.isLetter != true { rememberWord() }
             textDocumentProxy.insertText(s)
             typed()

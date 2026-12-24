@@ -104,7 +104,7 @@ final class KeyCell: UIView {
     }
 }
 
-/// The four rows. Touches are read here rather than by each key, so the gaps between keys are never dead
+/// The row of digits and the four rows under it. Touches are read here rather than by each key, so the gaps between keys are never dead
 /// and two thumbs can overlap.
 final class KeysView: UIView {
     enum Plane { case letters, digits, symbols }
@@ -223,6 +223,13 @@ final class KeysView: UIView {
         }
     }
 
+    /// A key of the row on top, with a smaller digit in the middle of its lower key.
+    private func number(_ cap: Cap) -> KeyCell {
+        guard case .letter(let raw) = cap else { return cell(cap) }
+        let s = script == .arabic ? digit(raw) : raw
+        return KeyCell(.letter(s), .text(s, size: 20, baseline: 31), script: script)
+    }
+
     private func rebuild() {
         for r in rows { for c in r { c.removeFromSuperview() } }
         let caps: [[Cap]] = switch plane {
@@ -232,7 +239,7 @@ final class KeysView: UIView {
         }
         let letters = plane == .letters
         let bottom: [Cap] = [letters ? .digits : .letters] + (showsGlobe ? [.globe] : []) + [.emoji, .space] + (letters && script == .arabic ? [.marks] : []) + [.enter]
-        rows = (caps + [bottom]).map { $0.map(cell) }
+        rows = [Layout.numbers(script).map(number)] + (caps + [bottom]).map { $0.map(cell) }
         for r in rows { for c in r { insertSubview(c, at: 0) } }
         // At once: the next touch may come before the next frame, and it looks for the keys by their place.
         setNeedsLayout()
@@ -246,8 +253,9 @@ final class KeysView: UIView {
         /// The width of one of `n` equal keys filling a row.
         func unit(_ n: CGFloat) -> CGFloat { (w - 2 * m - (n - 1) * g) / n }
 
-        for (r, row) in rows.enumerated() {
-            let y = Metrics.top + CGFloat(r) * Metrics.pitch(w)
+        for (n, row) in rows.enumerated() {
+            let r = n - 1
+            let y = n == 0 ? Metrics.top : Metrics.row(r, w), h = n == 0 ? Metrics.numberKey : h
             var x = m
             func put(_ c: KeyCell, _ width: CGFloat) {
                 c.frame = CGRect(x: x, y: y, width: width, height: h)
@@ -291,7 +299,7 @@ final class KeysView: UIView {
         guard plane == .letters, let step = letterStep else { return }
         var k = Swipe.Keys(middles: [], index: [:])
         for c in rows.joined() {
-            guard case .letter(let s) = c.cap, let letter = s.lowercased().first else { continue }
+            guard case .letter(let s) = c.cap, let letter = s.lowercased().first, letter.isLetter else { continue }
             k.index[letter] = k.middles.count
             k.middles.append((Float(c.frame.midX / step), Float(c.frame.midY / step)))
         }
@@ -301,7 +309,7 @@ final class KeysView: UIView {
     }
 
     private var letterStep: CGFloat? {
-        guard let a = rows.first?.first, let b = rows.first?.dropFirst().first, b.frame.minX > a.frame.minX else { return nil }
+        guard rows.count > 1, let a = rows[1].first, let b = rows[1].dropFirst().first, b.frame.minX > a.frame.minX else { return nil }
         return b.frame.minX - a.frame.minX
     }
 
@@ -415,7 +423,7 @@ final class KeysView: UIView {
                 trail.follow(p.line)
             case .tap:
                 p.line.append(at)
-                if swipe != nil, plane == .letters, let c = p.cell, case .letter = c.cap, let step = letterStep,
+                if swipe != nil, plane == .letters, let c = p.cell, case .letter(let s) = c.cap, s.first?.isLetter == true, let step = letterStep,
                    hypot(at.x - p.origin.x, at.y - p.origin.y) > step * 0.9 {
                     p.mode = .swipe
                     p.timer?.invalidate()

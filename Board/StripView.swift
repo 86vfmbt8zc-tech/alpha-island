@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 /// The one thing this keyboard adds to Apple's: a bar above the keys, in the place of the suggestions.
@@ -26,6 +27,8 @@ final class StripView: UIView {
     var onWord: ((Int) -> Void)?
 
     private let lang = UIButton(type: .system)
+    /// Holds the three small buttons, in the same shape as the language on the other side.
+    private let group = UIView()
     private let mic = UIButton(type: .system)
     private let middle = UIButton(type: .custom)
     private let label = UILabel()
@@ -65,17 +68,20 @@ final class StripView: UIView {
         lang.accessibilityIdentifier = "lang"
         lang.addAction(UIAction { [weak self] _ in self?.onLang?() }, for: .touchUpInside)
 
-        mic.tintColor = .label
+        group.backgroundColor = Palette.key
+        group.layer.cornerRadius = 16
+        group.isUserInteractionEnabled = false
+        addSubview(group)
+
         mic.accessibilityIdentifier = "mic"
         mic.addAction(UIAction { [weak self] _ in self?.onMic?() }, for: .touchUpInside)
 
-        wallet.setImage(UIImage(systemName: "doc.on.clipboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)), for: .normal)
+        wallet.setImage(Self.icon("square.on.square"), for: .normal)
         wallet.tintColor = .label
         wallet.accessibilityIdentifier = "wallet"
         wallet.accessibilityLabel = "المحفظة"
         wallet.addAction(UIAction { [weak self] _ in self?.onWallet?() }, for: .touchUpInside)
 
-        scriptButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
         scriptButton.tintColor = .label
         scriptButton.accessibilityIdentifier = "script"
         scriptButton.addAction(UIAction { [weak self] _ in self?.onScript?() }, for: .touchUpInside)
@@ -130,9 +136,34 @@ final class StripView: UIView {
         setNeedsLayout()
     }
 
+    /// One size and one weight for all three.
+    private static func icon(_ name: String) -> UIImage? {
+        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.5, weight: .medium))
+    }
+
+    /// A letter in a small key of its own, drawn as thick as the symbols beside it.
+    private static func boxed(_ letter: String) -> UIImage {
+        let side: CGFloat = 18
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { c in
+            UIColor.black.setStroke()
+            let box = UIBezierPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: side - 1.5, height: side - 1.5), cornerRadius: 4.8)
+            box.lineWidth = 1.5
+            box.stroke()
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: letter, attributes: [
+                .font: UIFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UIColor.black,
+            ]))
+            let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            c.cgContext.textMatrix = .identity
+            c.cgContext.translateBy(x: side / 2 - ink.midX, y: side / 2 + ink.midY)
+            c.cgContext.scaleBy(x: 1, y: -1)
+            c.cgContext.textPosition = .zero
+            CTLineDraw(line, c.cgContext)
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
-        scriptButton.setTitle(s == .arabic ? "A" : "ع", for: .normal)
+        scriptButton.setImage(Self.boxed(s == .arabic ? "A" : "ع"), for: .normal)
         scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
     }
 
@@ -202,7 +233,7 @@ final class StripView: UIView {
         middle.accessibilityLabel = s == .listening ? "يسمعك" : label.text
 
         let on = s == .listening
-        mic.setImage(UIImage(systemName: on ? "stop.circle.fill" : "mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: on ? 25 : 20)), for: .normal)
+        mic.setImage(on ? UIImage(systemName: "stop.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20)) : Self.icon("waveform"), for: .normal)
         mic.tintColor = on ? .systemRed : .label
         mic.accessibilityLabel = on ? "أوقف التسجيل" : "تكلّم"
         setNeedsLayout()
@@ -214,12 +245,16 @@ final class StripView: UIView {
         super.layoutSubviews()
         // Drawn a little above the middle, because the system leaves space over the strip.
         let w = bounds.width, h = bounds.height - 4
-        mic.frame = CGRect(x: 4, y: 0, width: 42, height: h)
-        wallet.frame = CGRect(x: 46, y: 0, width: 42, height: h)
-        scriptButton.frame = CGRect(x: 88, y: 0, width: 38, height: h)
+        // The buttons are as high as the strip and touch each other; only the shape behind them is smaller.
+        let part: CGFloat = 38
+        group.frame = CGRect(x: Metrics.margin, y: 1, width: 3 * part + 4, height: 32)
+        for (i, b) in [mic, wallet, scriptButton].enumerated() {
+            b.frame = CGRect(x: Metrics.margin + 2 + CGFloat(i) * part, y: 0, width: part, height: h)
+        }
+        let start = group.frame.maxX + 5
         let pill = max(66, lang.sizeThatFits(CGSize(width: 200, height: 38)).width)
         lang.frame = CGRect(x: w - Metrics.margin - pill, y: 0, width: pill, height: bounds.height)
-        middle.frame = CGRect(x: 128, y: 0, width: lang.frame.minX - 128 - 6, height: h)
+        middle.frame = CGRect(x: start, y: 0, width: lang.frame.minX - start - 5, height: h)
         wave.frame = middle.frame.insetBy(dx: 12, dy: 5)
         label.frame = middle.frame.insetBy(dx: 4, dy: 0)
         if case .words(let list) = show, !list.isEmpty {

@@ -80,7 +80,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, m = Metrics.margin
-        let bar = Metrics.top + 3 * Metrics.pitch(w), h = Metrics.keyHeight(w)
+        let bar = Metrics.row(3, w), h = Metrics.keyHeight(w)
         grid.frame = CGRect(x: 0, y: 0, width: w, height: bar - 4)
         flow.sectionInset = UIEdgeInsets(top: 4, left: m, bottom: 6, right: m)
         flow.itemSize = CGSize(width: ((w - 2 * m - 12) / 3).rounded(.down), height: 74)
