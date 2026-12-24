@@ -143,7 +143,7 @@ final class KeyboardVC: UIInputViewController {
                 Vault.write(t)
             }
             guard !teaching.key.isEmpty else { return idle() }
-            await editor.erase(backTo: Handshake.head)
+            textDocumentProxy.insertText(Handshake.done)
             flash("وصلت الإعدادات، لوحتك جاهزة")
         }
     }

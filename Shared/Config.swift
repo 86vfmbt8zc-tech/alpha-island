@@ -48,6 +48,8 @@ struct Teaching: Codable, Equatable {
 enum Handshake {
     static let head = "لوحة٪"
     static let tail = "٪تم"
+    /// What the keyboard writes after the line once it has the settings; the app then empties its field.
+    static let done = "✓"
 
     static func line(_ t: Teaching) -> String {
         let body = (try? JSONEncoder().encode(t).base64EncodedString()) ?? ""

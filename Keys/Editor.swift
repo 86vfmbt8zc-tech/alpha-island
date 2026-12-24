@@ -11,15 +11,13 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
-    /// Waits until the app reports a text other than `old`, for half a second at most. Right after a change it
-    /// reports no text at all for a moment, so «nothing» counts only when it lasts.
+    /// Waits until the app reports that the cursor has moved from where the text before it was `old`, for a second at most.
+    /// In between it reports no text on either side, which is not the start of the text: there, something follows.
     private func change(from old: String) async {
-        var empty = 0
-        for _ in 0..<25 {
+        for _ in 0..<50 {
             await settle(20)
             let now = proxy.documentContextBeforeInput ?? ""
-            empty = now.isEmpty ? empty + 1 : 0
-            if now != old, !now.isEmpty || empty > 12 { return await settle(10) }
+            if now != old, !now.isEmpty || proxy.documentContextAfterInput?.isEmpty == false { return await settle(10) }
         }
     }
 
@@ -56,19 +54,6 @@ final class Editor {
         proxy.adjustTextPosition(byCharacterOffset: moved)
         await change(from: old)
         return line + end
-    }
-
-    /// Deletes everything before the cursor back to `mark` and `mark` itself, and never past the line it is on.
-    func erase(backTo mark: String) async {
-        for _ in 0..<200 {
-            let all = proxy.documentContextBeforeInput ?? ""
-            let (line, broke) = tail(all)
-            guard !line.isEmpty else { return }
-            let start = line.range(of: mark, options: .backwards)?.lowerBound
-            for _ in 0..<line.distance(from: start ?? line.startIndex, to: line.endIndex) { proxy.deleteBackward() }
-            await change(from: all)
-            if start != nil || broke { return }
-        }
     }
 
     /// Puts `text` in the place of the line. `line` must be what `wholeLine` has just returned.

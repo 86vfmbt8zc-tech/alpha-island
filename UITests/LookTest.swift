@@ -320,6 +320,22 @@ final class LookTest: XCTestCase {
         at(30, row(3)).tap(); sleep(1); shot("o-back")
         clearField()
 
+        // A line longer than what the app shows the keyboard at once.
+        let long = (1...40).map { "جملة رقم \($0) في رسالة طويلة" }.joined(separator: " ")
+        UIPasteboard.general.string = long
+        sleep(4); allowPaste(); sleep(2)
+        middle.tap()
+        expect("a long text is pasted", long)
+        enter.tap()
+        expect("a long line is translated whole", "Ich gehe morgen ans Meer", seconds: 25)
+        sleep(1); middle.tap()
+        expect("and comes back whole", long, seconds: 25)
+        delete.press(forDuration: 3); shot("q-long")
+        app.terminate(); app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        reachOurs(); sleep(2)
+
         // Every emoji page, end to end: this is where a keyboard could run out of memory.
         at(85, row(3)).tap(); sleep(1)
         for i in 1...8 {

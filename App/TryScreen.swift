@@ -62,7 +62,10 @@ struct TryScreen: View {
         final class Coordinator: NSObject, UITextViewDelegate {
             var text: Binding<String>
             init(text: Binding<String>) { self.text = text }
-            func textViewDidChange(_ v: UITextView) { text.wrappedValue = v.text }
+            func textViewDidChange(_ v: UITextView) {
+                if v.text.contains(Handshake.head), v.text.hasSuffix(Handshake.done) { v.text = "" }
+                text.wrappedValue = v.text
+            }
         }
     }
 }
