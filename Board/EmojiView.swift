@@ -57,7 +57,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         delete.addAction(UIAction { [weak self] _ in self?.startDeleting() }, for: .touchDown)
         delete.addAction(UIAction { [weak self] _ in self?.repeating?.invalidate() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         addSubview(delete)
-        open(recents.isEmpty ? 1 : 0)
+        open(recents.count < 16 ? 1 : 0)          // a nearly empty first page is no help
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

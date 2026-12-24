@@ -20,7 +20,7 @@ enum Glyph {
         CTLineDraw(line, ctx)
         ctx.restoreGState()
         // The font's dotted circle is fainter than the one on Apple's keys, so its dots are gone over.
-        guard s.hasPrefix(circle) else { return }
+        guard isMark(s) else { return }
         let k = size / 26.7, middle = CGPoint(x: x, y: y - 6.1 * k)
         ctx.setFillColor(color.cgColor)
         for i in 0..<16 {
@@ -30,6 +30,9 @@ enum Glyph {
     }
 
     static let circle = "\u{25CC}"
+
+    /// Asked of the first scalar: a circle and its mark count as one character.
+    static func isMark(_ s: String) -> Bool { s.unicodeScalars.first == circle.unicodeScalars.first }
 }
 
 /// What rises from a pressed key: the letter enlarged, or after a long press the letters hidden under it.
@@ -137,7 +140,7 @@ final class Bubble: UIView {
                 UIColor.systemBlue.setFill()
                 UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
             }
-            let shown = Layout.shown(list[i]), mark = shown.hasPrefix(Glyph.circle)
+            let shown = Layout.shown(list[i]), mark = Glyph.isMark(shown)
             Glyph.draw(shown, size: mark ? 24.6 : 21.2, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : .label, in: ctx)
         }
     }

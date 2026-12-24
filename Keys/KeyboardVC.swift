@@ -200,7 +200,7 @@ final class KeyboardVC: UIInputViewController {
     /// Asks only when typing pauses, and never twice for the same text: the free allowance is counted per question.
     private func checkSoon() {
         checking?.cancel()
-        guard canAsk, !recorder.isOn else { return }
+        guard canAsk, !isPrivate, !recorder.isOn else { return }
         checking = Task {
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled, job == nil else { return }
@@ -229,7 +229,7 @@ final class KeyboardVC: UIInputViewController {
     /// The first Enter turns the line into the chosen language; Enter on a translated line is an ordinary Enter.
     private func enter() {
         guard job == nil, !recorder.isOn else { return }
-        guard canAsk, !isSearchOrAddress else { return textDocumentProxy.insertText("\n") }
+        guard canAsk, !isPrivate, !isSearchOrAddress else { return textDocumentProxy.insertText("\n") }
         checking?.cancel()
         fixes = []
         job = Task {
@@ -255,16 +255,20 @@ final class KeyboardVC: UIInputViewController {
         }
     }
 
+    /// Fields whose text never leaves the phone.
+    private var isPrivate: Bool {
+        if textDocumentProxy.isSecureTextEntry == true || textDocumentProxy.isAddressOrNumber { return true }
+        guard let type = textDocumentProxy.textContentType ?? nil else { return false }
+        return [.password, .newPassword, .oneTimeCode, .username, .creditCardNumber].contains(type)
+    }
+
     /// Fields where Enter means «go», not «write this in German».
     private var isSearchOrAddress: Bool {
         switch textDocumentProxy.returnKeyType {
         case .go, .google, .search, .yahoo, .route, .join, .emergencyCall: return true
         default: break
         }
-        switch textDocumentProxy.keyboardType {
-        case .URL, .emailAddress, .webSearch: return true
-        default: return false
-        }
+        return textDocumentProxy.isAddressOrNumber
     }
 
     private func undo() {
@@ -316,6 +320,16 @@ final class KeyboardVC: UIInputViewController {
             } catch {
                 flash((error as? AIError)?.arabic ?? "تعذّر تحويل الصوت")
             }
+        }
+    }
+}
+
+private extension UITextDocumentProxy {
+    /// A web address, an e-mail address or a number, by the keyboard the field asks for.
+    var isAddressOrNumber: Bool {
+        switch keyboardType {
+        case .URL, .emailAddress, .webSearch, .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad: return true
+        default: return false
         }
     }
 }
