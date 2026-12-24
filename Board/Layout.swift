@@ -52,7 +52,7 @@ enum Metrics {
 
     /// Where a key's text stands, from the top of a 45-point key.
     static func baseline(_ s: String, _ letters: Bool) -> CGFloat {
-        letters ? 28 : signs[s] ?? 28.3
+        letters ? 29 : signs[s] ?? 29.3
     }
     /// Apple centres some signs instead of standing them on the line.
     private static let signs: [String: CGFloat] = [:]

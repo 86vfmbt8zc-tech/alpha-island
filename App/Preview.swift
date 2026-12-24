@@ -17,11 +17,11 @@ struct PreviewScreen: View {
                 Board(dark: dark, text: $text)
                     .frame(height: Metrics.total(UIScreen.main.bounds.width))
                 HStack {
-                    Image(systemName: "globe").font(.system(size: 26))
+                    Image(systemName: "globe").font(.system(size: 25.5))
                     Spacer()
                 }
                 .environment(\.layoutDirection, .leftToRight)
-                .padding(.horizontal, 29)
+                .padding(.horizontal, 28.5)
                 .frame(height: 58, alignment: .top)
             }
             .background(Color(Palette.backdrop), in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))

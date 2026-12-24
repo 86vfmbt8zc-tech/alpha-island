@@ -29,7 +29,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: لتكتب اللوحة ما تقوله بصوتك.
     settings:
-      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha }
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
   LawhaKeys:
     type: app-extension
     platform: iOS

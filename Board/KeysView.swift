@@ -29,9 +29,6 @@ final class KeyCell: UIView {
         isUserInteractionEnabled = false
         isOpaque = false
         contentMode = .redraw
-        backgroundColor = Palette.key
-        layer.cornerRadius = Metrics.corner
-        layer.cornerCurve = .continuous
         isAccessibilityElement = true
         accessibilityTraits = .keyboardKey
         accessibilityLabel = cap.spoken
@@ -40,18 +37,16 @@ final class KeyCell: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    var isDown = false { didSet { backgroundColor = isDown ? Palette.keyDown : Palette.key } }
+    var isDown = false { didSet { setNeedsDisplay() } }
 
     /// While the space bar moves the cursor, Apple empties the keys.
-    var isBlank = false {
-        didSet {
-            backgroundColor = isBlank ? Palette.keyEmpty : Palette.key
-            setNeedsDisplay()
-        }
-    }
+    var isBlank = false { didSet { setNeedsDisplay() } }
 
     override func draw(_ rect: CGRect) {
-        guard !isBlank, let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        (isBlank ? Palette.keyEmpty : isDown ? Palette.keyDown : Palette.key).setFill()
+        UIBezierPath(roundedRect: bounds, cornerRadius: Metrics.corner).fill()
+        if isBlank { return }
         let w = bounds.width, h = bounds.height, k = h / 45
         switch face {
         case .text(let s, let size, let baseline):
@@ -65,7 +60,7 @@ final class KeyCell: UIView {
             break
         }
         if let hint {
-            Glyph.draw(hint, size: 13, center: w - 9, baseline: 38 * k, color: Palette.hint, in: ctx)
+            Glyph.draw(hint, size: 13.5, center: w - 9, baseline: 38.8 * k, color: Palette.hint, in: ctx)
         }
     }
 
@@ -174,7 +169,7 @@ final class KeysView: UIView {
         case .emoji: return KeyCell(cap, .smile)
         case .globe: return KeyCell(cap, symbol("globe", 20))
         case .space: return KeyCell(cap, .none, hint: "ع")
-        case .marks: return KeyCell(cap, .text(Layout.shown("\u{064B}"), size: Metrics.letter, baseline: 28))
+        case .marks: return KeyCell(cap, .text(Layout.shown("\u{064B}"), size: 26.7, baseline: 30))
         case .enter: return KeyCell(cap, symbol("return.right", 19))
         }
     }

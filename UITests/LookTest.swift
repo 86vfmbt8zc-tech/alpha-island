@@ -23,6 +23,9 @@ final class LookTest: XCTestCase {
         app.buttons["معاينة اللوحة"].firstMatch.tap()
         _ = app.otherElements["preview"].waitForExistence(timeout: 20)
         sleep(1); shot("preview-light")
+        at(30, row(3)).tap(); sleep(1); shot("preview-digits")
+        at(30, row(2)).tap(); sleep(1); shot("preview-symbols")
+        at(30, row(3)).tap()
         app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
     }
 
@@ -52,8 +55,24 @@ final class LookTest: XCTestCase {
     private func expect(_ what: String, _ wanted: String, seconds: Int = 12) {
         for _ in 0..<(seconds * 2) { if text == wanted { break }; usleep(500_000) }
         let got = text
-        note("\(got == wanted ? "ok  " : "FAIL") \(what): «\(got)»" + (got == wanted ? "" : " wanted «\(wanted)»"))
+        note("\(got == wanted ? "ok  " : "FAIL") \(what): «\(got.prefix(120))»" + (got == wanted ? "" : " wanted «\(wanted)»"))
         XCTAssertEqual(got, wanted, what)
+    }
+
+    /// The system explains its keyboard the first time; that page covers the keys.
+    private func dismissTips() {
+        for n in ["Continue", "متابعة", "إكمال"] where app.buttons[n].exists { app.buttons[n].tap(); sleep(2) }
+    }
+
+    /// Goes round the keyboards until ours swallows the settings line.
+    private func reachOurs() {
+        for i in 0..<5 {
+            sleep(5)
+            if text.isEmpty { return }
+            dismissTips()
+            shot("0-round\(i)")
+            at(42, 305).tap()
+        }
     }
 
     private func open() {
@@ -69,14 +88,7 @@ final class LookTest: XCTestCase {
 
     func testReal() {
         open()
-        for _ in 0..<4 where !text.isEmpty {
-            // Not our keyboard yet: the globe goes to the next one.
-            sleep(4)
-            if text.isEmpty { break }
-            at(42, 305).tap()
-            sleep(3)
-            shot("0-after-globe")
-        }
+        reachOurs()
         expect("settings line swallowed", "", seconds: 20)
         sleep(4); shot("1-letters")
         guard text.isEmpty else { return }
@@ -108,7 +120,7 @@ final class LookTest: XCTestCase {
 
     func testPlanes() {
         open()
-        for _ in 0..<4 where !text.isEmpty { sleep(4); if text.isEmpty { break }; at(42, 305).tap(); sleep(3) }
+        reachOurs()
         guard text.isEmpty else { return XCTFail("not our keyboard") }
         sleep(4); shot("a-letters")
         at(30, row(3)).tap(); sleep(1); shot("b-digits")
