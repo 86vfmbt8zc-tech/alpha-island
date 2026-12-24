@@ -160,7 +160,8 @@ final class KeyboardVC: UIInputViewController {
         job = Task {
             defer { job = nil }
             show(.busy("تصل الإعدادات"))
-            if let line = await editor.wholeLine(), let t = Handshake.read(line) {
+            // Usually the keychain has brought the settings already, and the line only has to go.
+            if Vault.read()?.key.isEmpty ?? true, let line = await editor.wholeLine(), let t = Handshake.read(line) {
                 teaching = t
                 Store.save(t)
                 Vault.write(t)

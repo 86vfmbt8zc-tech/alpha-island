@@ -66,10 +66,17 @@ final class Editor {
             sure = await wait { rawAfter.hasPrefix(passed) && rawBefore != chunk }
             guard sure else { break }
         }
-        proxy.adjustTextPosition(byCharacterOffset: moved)
-        let back = String(first.line.suffix(20))
-        let returned = await wait { rawBefore.hasSuffix(back) }
-        return sure && returned ? line + end : nil
+        // Back the same way: one long jump may stop halfway.
+        while moved > 0 {
+            let ahead = rawAfter as NSString
+            let step = min(moved, ahead.length)
+            guard step > 0 else { return nil }
+            let passed = String((ahead.substring(to: step)).suffix(20)), old = rawBefore
+            proxy.adjustTextPosition(byCharacterOffset: step)
+            moved -= step
+            guard await wait({ rawBefore != old && rawBefore.hasSuffix(passed) }) else { return nil }
+        }
+        return sure ? line + end : nil
     }
 
     /// Whether the text around the cursor is still that of `line`.

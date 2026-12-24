@@ -63,7 +63,7 @@ struct TryScreen: View {
             var text: Binding<String>
             init(text: Binding<String>) { self.text = text }
             func textViewDidChange(_ v: UITextView) {
-                let line = v.text.contains(Handshake.head) && v.text.hasSuffix(Handshake.done)
+                let line = v.text.contains(Handshake.head) && v.text.contains(Handshake.done)
                 if line || v.text == Handshake.done {
                     v.text = ""
                     // A keyboard is not told of a change the app makes by itself; opening the field anew tells it.

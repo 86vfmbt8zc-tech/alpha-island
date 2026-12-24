@@ -144,9 +144,10 @@ final class LookTest: XCTestCase {
     /// The key must reach the keyboard without being carried there: first by itself, then by copying it.
     /// Runs before the others, while the keyboard knows nothing yet. Enter translates only when there is a key.
     func testArrival() {
-        func start(_ env: [String: String]) {
-            app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.words", ""]
-            app.launchEnvironment = env.merging(["LAWHA_NO_LINE": "1"]) { a, _ in a }
+        var words = ""
+        func start(_ env: [String: String], line: Bool = false) {
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.words", words]
+            app.launchEnvironment = line ? env : env.merging(["LAWHA_NO_LINE": "1"]) { a, _ in a }
             app.launch()
             app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
             _ = field.waitForExistence(timeout: 20)
@@ -175,6 +176,16 @@ final class LookTest: XCTestCase {
         pasteFromStrip(); sleep(3)
         key("س").tap(); sleep(1); enter.tap()
         expect("the key arrives by copying it", sea)
+
+        // Where a signer keeps the two apart, the line in the field has to bring everything, however long it is.
+        words = (1...60).map { "كلمة\($0)" }.joined(separator: "،")
+        start(["LAWHA_FORGET": "1"], line: true)
+        for _ in 0..<40 { if text.isEmpty { break }; sleep(1) }
+        expect("the long line is read and goes", "", seconds: 1)
+        sleep(2)
+        key("س").tap(); sleep(1); enter.tap()
+        expect("the key arrives in the line", sea)
+        shot("0-line")
         app.launchEnvironment = [:]
     }
 

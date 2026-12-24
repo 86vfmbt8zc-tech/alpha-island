@@ -217,7 +217,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             contentView.clipsToBounds = true
             line.textAlignment = .center
             line.adjustsFontSizeToFitWidth = true
-            line.minimumScaleFactor = 0.5
+            line.minimumScaleFactor = 0.4
             line.lineBreakMode = .byTruncatingTail
             name.font = .systemFont(ofSize: 10, weight: .medium)
             name.textAlignment = .right
