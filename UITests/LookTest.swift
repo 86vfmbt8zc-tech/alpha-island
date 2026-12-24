@@ -129,8 +129,8 @@ final class LookTest: XCTestCase {
         for n in ["Continue", "متابعة", "Not Now", "ليس الآن"] where p.buttons[n].exists { p.buttons[n].tap(); sleep(2) }
         let last = p.images.allElementsBoundByIndex.last { $0.isHittable && $0.frame.width > 80 }
         last?.tap(); sleep(2); shot("s-photo")
-        let share = p.buttons.matching(NSPredicate(format: "label == 'Share' OR label == 'مشاركة'")).firstMatch
-        guard share.waitForExistence(timeout: 5) else { note("no share button"); return }
+        let share = p.buttons.matching(NSPredicate(format: "label CONTAINS 'Share' OR label CONTAINS 'مشاركة'")).firstMatch
+        guard share.waitForExistence(timeout: 5) else { note("no share button"); try? p.debugDescription.write(toFile: "/tmp/tj-\(look)-photos.txt", atomically: true, encoding: .utf8); return }
         share.tap(); sleep(4); shot("t-sheet")
         let ours = p.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'ترجمان'")).firstMatch
         if !ours.exists { p.cells.firstMatch.swipeLeft(); sleep(1) }
