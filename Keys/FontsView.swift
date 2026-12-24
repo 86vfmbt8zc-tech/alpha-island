@@ -48,23 +48,48 @@ enum Scribe {
         return CTFontCreateWithFontDescriptor(d, size, nil) as UIFont
     }
 
-    /// As wide as the text needs, up to the width of a phone's screen, and as high as its lines.
+    private static let edge: CGFloat = 64
+
+    /// The picture is cut to the letters: a few words become a large, close one, a long text a page as wide as a phone's screen.
     static func picture(_ text: String, _ h: Hand, _ look: Look) -> Data {
+        let text = String(text.prefix(400))
+        let size: CGFloat = text.count <= 14 ? 170 : text.count <= 32 ? 120 : 88
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+            .init(kCTFontAttributeName as String): font(h, size) as CTFont, .init(kCTForegroundColorAttributeName as String): look.ink.cgColor,
+        ]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        guard !text.contains("\n"), !ink.isEmpty, ink.width <= 1100 else { return page(text, h, look) }
+        return paper(CGSize(width: (ink.width + 2 * edge).rounded(.up), height: (ink.height + 2 * edge).rounded(.up)), look) { c in
+            c.textMatrix = .identity
+            c.translateBy(x: edge - ink.minX, y: edge + ink.maxY)
+            c.scaleBy(x: 1, y: -1)
+            c.textPosition = .zero
+            CTLineDraw(line, c)
+        }
+    }
+
+    private static func page(_ text: String, _ h: Hand, _ look: Look) -> Data {
         let p = NSMutableParagraphStyle()
         p.baseWritingDirection = .rightToLeft
         p.alignment = .center
         p.lineSpacing = 10
-        let s = NSAttributedString(string: String(text.prefix(400)), attributes: [.font: font(h, 88), .foregroundColor: look.ink, .paragraphStyle: p])
-        let box = s.boundingRect(with: CGSize(width: 940, height: 6000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let edge: CGFloat = 70
-        let size = CGSize(width: max(360, box.width.rounded(.up) + 2 * edge), height: box.height.rounded(.up) + 2 * edge)
+        let s = NSAttributedString(string: text, attributes: [.font: font(h, 88), .foregroundColor: look.ink, .paragraphStyle: p])
+        let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        let box = s.boundingRect(with: CGSize(width: 940, height: 6000), options: options, context: nil)
+        let size = CGSize(width: box.width.rounded(.up) + 2 * edge, height: box.height.rounded(.up) + 2 * edge)
+        return paper(size, look) { _ in
+            s.draw(with: CGRect(x: edge, y: edge, width: size.width - 2 * edge, height: size.height - 2 * edge), options: options, context: nil)
+        }
+    }
+
+    private static func paper(_ size: CGSize, _ look: Look, _ write: (CGContext) -> Void) -> Data {
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1
         f.opaque = true
         return UIGraphicsImageRenderer(size: size, format: f).pngData { c in
             look.paper.setFill()
             c.fill(CGRect(origin: .zero, size: size))
-            s.draw(with: CGRect(x: edge, y: edge, width: size.width - 2 * edge, height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            write(c.cgContext)
         }
     }
 }
@@ -192,7 +217,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             contentView.clipsToBounds = true
             line.textAlignment = .center
             line.adjustsFontSizeToFitWidth = true
-            line.minimumScaleFactor = 0.55
+            line.minimumScaleFactor = 0.5
             line.lineBreakMode = .byTruncatingTail
             name.font = .systemFont(ofSize: 10, weight: .medium)
             name.textAlignment = .right
@@ -204,7 +229,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
         func fill(_ text: String, _ h: Scribe.Hand, _ look: Scribe.Look) {
             contentView.backgroundColor = look.paper
-            line.font = Scribe.font(h, 24)
+            line.font = Scribe.font(h, 30)
             line.textColor = look.ink
             line.text = text.replacingOccurrences(of: "\n", with: " ")
             name.text = h.name

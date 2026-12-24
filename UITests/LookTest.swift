@@ -193,7 +193,7 @@ final class LookTest: XCTestCase {
             let v = t.value as? String ?? ""
             note("old design, round \(i): «\(v)»")
             // Only on ours does the button on the strip change the alphabet.
-            if v == "سq" { shot("s-old-ours"); return }
+            if v == "سq" { scriptButton.tap(); sleep(1); shot("s-old-ours"); return }
             t.tap(); while (t.value as? String ?? "").isEmpty == false { delete.tap(); usleep(200_000) }
             at(42, 916).tap(); sleep(4)
         }
@@ -400,6 +400,17 @@ final class LookTest: XCTestCase {
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
         _ = field.waitForExistence(timeout: 20)
         reachOurs(); sleep(2)
+        // A real sentence, and the fonts further down
+        UIPasteboard.general.string = "نحبّك برشة، ونشوفك غدوة إن شاء الله"
+        pasteFromStrip()
+        walletButton.tap(); sleep(2); allowPaste()
+        at(172, row(3)).tap(); sleep(2); shot("r-sentence")
+        at(330, 760).press(forDuration: 0.05, thenDragTo: at(330, 590), withVelocity: .slow, thenHoldForDuration: 0.3); sleep(1); shot("r-sentence-more")
+        at(110, 640).tap(); sleep(3)
+        field.press(forDuration: 1.2); sleep(1)
+        for n in ["Paste", "لصق"] where app.menuItems[n].exists { app.menuItems[n].tap(); break }
+        sleep(3); shot("r-sentence-pasted")
+        clearField()
 
         // Every emoji page, end to end: this is where a keyboard could run out of memory.
         at(85, row(3)).tap(); sleep(1)

@@ -74,7 +74,8 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         clear.isHidden = !editing || clips.all.allSatisfy(\.pinned)
         tabs.isHidden = editing
         empty.isHidden = any
-        grid.reloadData()
+        // New cards under a finger that is dragging one would end the drag.
+        if !grid.hasActiveDrag { grid.reloadData() }
     }
 
     override func layoutSubviews() {

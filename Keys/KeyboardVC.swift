@@ -160,7 +160,7 @@ final class KeyboardVC: UIInputViewController {
         job = Task {
             defer { job = nil }
             show(.busy("تصل الإعدادات"))
-            if let t = Handshake.read(await editor.wholeLine()) {
+            if let line = await editor.wholeLine(), let t = Handshake.read(line) {
                 teaching = t
                 Store.save(t)
                 Vault.write(t)
@@ -419,7 +419,7 @@ final class KeyboardVC: UIInputViewController {
         if now != offer {
             offer = now
             (board.page as? ClipsView)?.refresh()
-            if job == nil, !recorder.isOn, board.page == nil { idle() }
+            if job == nil, !recorder.isOn { idle() }
         }
         // Only where iOS does not ask: a question nobody expects gets refused, and comes back with every copy.
         if case .unread? = now, Clips.shared.readsFreely { readCopied() }
@@ -464,6 +464,7 @@ final class KeyboardVC: UIInputViewController {
     /// A text is typed. A picture can only be pasted by the app itself, so it goes back on the pasteboard.
     private func use(_ clip: Clip) {
         if let text = clip.text {
+            if offer == .clip(clip) { Clips.shared.settle(); offer = nil }
             textDocumentProxy.insertText(text)
             typed()
             if job == nil { idle() }
@@ -493,7 +494,7 @@ final class KeyboardVC: UIInputViewController {
 
     private func openFonts() {
         Task {
-            let line = await editor.wholeLine().trimmingCharacters(in: .whitespaces)
+            let line = (await editor.wholeLine() ?? editor.before + editor.after).trimmingCharacters(in: .whitespaces)
             let v = FontsView(script: script, text: line)
             v.onPick = { [weak self] in self?.send($0, line) }
             v.onLetters = { [weak self] in self?.board.cover(with: nil) }
@@ -510,7 +511,10 @@ final class KeyboardVC: UIInputViewController {
         offer = nil
         board.cover(with: nil)
         job = Task {
-            let whole = await editor.wholeLine()
+            guard let whole = await editor.wholeLine() else {
+                job = nil
+                return flash("اضغط مطوّلًا في الخانة ثم «لصق»")
+            }
             await editor.replaceLine(whole, with: "")
             fixes = []
             swiped = nil
@@ -562,7 +566,7 @@ final class KeyboardVC: UIInputViewController {
         rememberWord()
         job = Task {
             defer { job = nil }
-            let line = await editor.wholeLine()
+            guard let line = await editor.wholeLine() else { return flash("لم أقرأ النص كاملًا، أعد الضغط") }
             guard line.contains(where: \.isLetter), line != translated?.to else {
                 translated = nil
                 textDocumentProxy.insertText("\n")
@@ -575,7 +579,7 @@ final class KeyboardVC: UIInputViewController {
                     textDocumentProxy.insertText("\n")
                     return idle()
                 }
-                guard await editor.wholeLine() == line else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
+                guard await editor.stillShows(line) else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
                 translated = (line, out)
                 show(.undo("تُرجم إلى \(tongue.into)"))
@@ -606,8 +610,7 @@ final class KeyboardVC: UIInputViewController {
     private func undo() {
         guard job == nil, let t = translated else { return }
         job = Task {
-            let line = await editor.wholeLine()
-            if line == t.to { await editor.replaceLine(line, with: t.from) }
+            if let line = await editor.wholeLine(), line == t.to { await editor.replaceLine(line, with: t.from) }
             translated = nil
             checked = editor.before
             job = nil

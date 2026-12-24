@@ -11,14 +11,13 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
-    /// Waits until the app reports that the cursor has moved from where the text before it was `old`, for a second at most.
-    /// In between it reports no text on either side, which is not the start of the text: there, something follows.
-    private func change(from old: String) async {
-        for _ in 0..<50 {
+    /// Waits, three seconds at most, until the app shows what is expected of it.
+    private func wait(_ ready: () -> Bool) async -> Bool {
+        for _ in 0..<150 {
+            if ready() { return true }
             await settle(20)
-            let now = proxy.documentContextBeforeInput ?? ""
-            if now != old, !now.isEmpty || proxy.documentContextAfterInput?.isEmpty == false { return await settle(10) }
         }
+        return false
     }
 
     /// The end of the text back to the last line break, and whether there was one.
@@ -32,28 +31,38 @@ final class Editor {
     var after: String { String((proxy.documentContextAfterInput ?? "").prefix { $0 != "\n" }) }
 
     /// The whole line. An app may show the keyboard only the last few sentences, so a long line is
-    /// read by walking the cursor back and then returning it.
-    func wholeLine() async -> String {
+    /// read by walking the cursor back and then returning it. Every step is checked, because what is read here
+    /// is deleted later: after a step back, the text just passed must be what follows the cursor.
+    /// Nil when the app does not follow.
+    func wholeLine() async -> String? {
         let first = tail(proxy.documentContextBeforeInput ?? "")
         let end = after
         guard !first.broke, first.line.utf16.count > 100 else { return first.line + end }
         var line = first.line
         var moved = 0
+        var sure = true
         for _ in 0..<40 {
             let old = proxy.documentContextBeforeInput ?? ""
             let step = old.utf16.count
             guard step > 0 else { break }
+            let passed = String(old.prefix(20))
             proxy.adjustTextPosition(byCharacterOffset: -step)
             moved += step
-            await change(from: old)
+            sure = await wait { (proxy.documentContextAfterInput ?? "").hasPrefix(passed) && (proxy.documentContextBeforeInput ?? "") != old }
+            guard sure else { break }
             let more = tail(proxy.documentContextBeforeInput ?? "")
             line = more.line + line
             if more.broke || more.line.isEmpty { break }
         }
-        let old = proxy.documentContextBeforeInput ?? ""
         proxy.adjustTextPosition(byCharacterOffset: moved)
-        await change(from: old)
-        return line + end
+        let back = String(first.line.suffix(20))
+        let returned = await wait { (proxy.documentContextBeforeInput ?? "").hasSuffix(back) }
+        return sure && returned ? line + end : nil
+    }
+
+    /// Whether the text around the cursor is still that of `line`.
+    func stillShows(_ line: String) async -> Bool {
+        await wait { let now = before + after; return !now.isEmpty && line.hasSuffix(now) }
     }
 
     /// Puts `text` in the place of the line. `line` must be what `wholeLine` has just returned.
