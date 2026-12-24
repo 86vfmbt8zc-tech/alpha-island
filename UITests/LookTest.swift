@@ -123,12 +123,12 @@ final class LookTest: XCTestCase {
     /// «مشاركة» in Photos.
     func testShare() {
         let p = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-        p.launch(); sleep(4)
+        p.launch()
+        // Photos asks about notifications when it feels like it, sometimes only after ten seconds.
         let no = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["عدم السماح"]
-        if no.waitForExistence(timeout: 8) { no.tap(); sleep(1) }
+        if no.waitForExistence(timeout: 25) { no.tap(); sleep(2) }
         for n in ["Continue", "متابعة", "Not Now", "ليس الآن"] where p.buttons[n].exists { p.buttons[n].tap(); sleep(2) }
-        let last = p.images.allElementsBoundByIndex.last { $0.isHittable && $0.frame.width > 80 }
-        last?.tap(); sleep(2); shot("s-photo")
+        p.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 366, dy: 208)).tap(); sleep(3); shot("s-photo")
         let share = p.buttons.matching(NSPredicate(format: "label CONTAINS 'Share' OR label CONTAINS 'مشاركة'")).firstMatch
         guard share.waitForExistence(timeout: 5) else { note("no share button"); try? p.debugDescription.write(toFile: "/tmp/tj-\(look)-photos.txt", atomically: true, encoding: .utf8); return }
         share.tap(); sleep(4); shot("t-sheet")
