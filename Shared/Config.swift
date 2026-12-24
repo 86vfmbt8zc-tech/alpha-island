@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 /// The language a message comes out in when Enter is pressed.
@@ -83,5 +84,25 @@ enum Handshake {
 
     static func isSecret(_ copied: String) -> Bool {
         copied.contains(head) || isKey(copied.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+/// Apple's own Arabic fonts. Some are on every iPhone, the others iOS fetches when an app asks for them.
+/// They then belong to the phone, but each process has to ask again before it sees them.
+enum AppleFonts {
+    static let asked = ["DecoTypeNaskh", "DiwanThuluth", "DiwanKufi", "Farisi", "Waseem"]
+
+    static func has(_ name: String) -> Bool {
+        CTFontCopyPostScriptName(CTFontCreateWithName(name as CFString, 20, nil)) as String == name
+    }
+
+    static func fetch(_ done: @escaping @MainActor () -> Void = {}) {
+        let missing = asked.filter { !has($0) }
+        guard !missing.isEmpty else { return }
+        let wanted = missing.map { CTFontDescriptorCreateWithNameAndSize($0 as CFString, 20) } as CFArray
+        _ = CTFontDescriptorMatchFontDescriptorsWithProgressHandler(wanted, nil) { state, _ in
+            if state == .didFinish { DispatchQueue.main.async { MainActor.assumeIsolated { done() } } }
+            return true
+        }
     }
 }

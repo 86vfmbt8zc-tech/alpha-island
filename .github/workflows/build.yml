@@ -53,19 +53,15 @@ jobs:
           (xcrun simctl spawn "$UDID" defaults read -g AppleKeyboards; sqlite3 "$DB" "SELECT service, client, client_type, auth_value, auth_reason FROM access WHERE client LIKE '%lawha%';") 2>&1 | tee /tmp/kb-keyboards.txt
           xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array ar en
           xcrun simctl spawn "$UDID" defaults write -g AppleLocale "ar_IT@numbers=arab"
-      - name: Old design and fonts
+      - name: Trace
         run: |
           set +e
-          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/OldHost.app
-          xcrun simctl launch --console-pty "$UDID" com.dh4hr1.oldhost fonts > /tmp/kb-fonts.txt 2>&1 &
-          for i in $(seq 90); do grep -q "LAB waiting" /tmp/kb-fonts.txt && break; sleep 1; done
-          sleep 2; xcrun simctl io "$UDID" screenshot /tmp/kb-fonts.png; xcrun simctl terminate "$UDID" com.dh4hr1.oldhost; cat /tmp/kb-fonts.txt
           python3 UITests/mock.py &
           TEST_RUNNER_LOOK=light xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
-            -only-testing:LawhaUITests/LookTest/testOld test-without-building > /tmp/kb-test-old.txt 2>&1
-          kill %1 %2
-          xcrun simctl spawn "$UDID" log show --style compact --last 15m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep "lawha place" | cut -c1-1500 | uniq > /tmp/kb-place.txt
-          tail -5 /tmp/kb-place.txt
+            -only-testing:LawhaUITests/LookTest/testTrace test-without-building > /tmp/kb-test-trace.txt 2>&1
+          kill %1
+          xcrun simctl spawn "$UDID" log show --style compact --last 10m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep "lawha edit" | cut -c12-400 > /tmp/kb-edit.txt
+          wc -l /tmp/kb-edit.txt; cat /tmp/kb-light-notes.txt
       - name: Publish pictures
         if: always()
         env:

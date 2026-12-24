@@ -95,7 +95,7 @@ struct Home: View {
                 } header: {
                     Text("المحفظة")
                 } footer: {
-                    Text("تحفظ اللوحة ما تنسخه من نصوص وصور في هاتفك فقط. لكي لا يسألك الهاتف كل مرة: اللصق من التطبيقات الأخرى، ثم السماح. يظهر هذا الخيار بعد أول لصق.")
+                    Text("تحفظ اللوحة ما تنسخه من نصوص وصور في هاتفك فقط. لكي لا يسألك الهاتف كل مرة، ولكي تمتلئ المحفظة وحدها: اللصق من التطبيقات الأخرى، ثم السماح. يظهر هذا الخيار بعد أول لصق.")
                 }
             }
             .navigationTitle("لوحة ألفا")
@@ -106,6 +106,7 @@ struct Home: View {
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
                 }
                 handOver()
+                AppleFonts.fetch()          // so that they are on the phone when the keyboard asks
             }
             .onChange(of: teaching) { old, new in
                 if old.key != new.key { verdict = nil }

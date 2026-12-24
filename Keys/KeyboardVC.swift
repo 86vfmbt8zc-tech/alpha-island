@@ -21,8 +21,9 @@ final class KeyboardVC: UIInputViewController {
     private var script = Store.script()
     /// The word a swipe has just typed, with what stands before it, and what else it may have been.
     private var swiped: (typed: String, words: [String])?
-    /// Just copied and not used yet.
-    private var pasted: Clip?
+    /// Copied and not used yet.
+    private var offer: Clips.Offer?
+    private var isUp = false
     private var watch: Timer?
 
     /// Apple's key click needs an input view that asks for it.
@@ -85,6 +86,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        isUp = true
         takeSettings()
         followHost()
         lookAtPasteboard()
@@ -107,6 +109,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isUp = false
         watch?.invalidate()
         recorder.cool()
         checking?.cancel()
@@ -137,8 +140,14 @@ final class KeyboardVC: UIInputViewController {
         recorder.cool()
     }
 
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        editor.reported()
+    }
+
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        editor.reported()
         followHost()
     }
 
@@ -157,7 +166,8 @@ final class KeyboardVC: UIInputViewController {
         job = Task {
             defer { job = nil }
             show(.busy("تصل الإعدادات"))
-            if let t = Handshake.read(await editor.wholeLine()) {
+            // Usually the keychain has brought the settings already, and the line only has to go.
+            if Vault.read()?.key.isEmpty ?? true, let line = await editor.wholeLine(), let t = Handshake.read(line) {
                 teaching = t
                 Store.save(t)
                 Vault.write(t)
@@ -186,7 +196,7 @@ final class KeyboardVC: UIInputViewController {
             if asked { flash("المنسوخ ليس مفتاحًا") }
             return
         }
-        guard asked || teaching.key.isEmpty || Handshake.read(text) != nil else { return }
+        guard asked || teaching.key.isEmpty || Handshake.read(text) != nil else { return idle() }
         teaching = t
         Store.save(t)
         Vault.write(t)
@@ -222,7 +232,11 @@ final class KeyboardVC: UIInputViewController {
         if recorder.isOn { return }
         if let f = fixes.first { return show(.fix(wrong: f.wrong, right: f.right)) }
         if let w = swiped { return show(.words(w.words)) }
-        if let p = pasted { return show(.paste(p.text.map(Self.oneLine) ?? "صورة", caption: p.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(p))) }
+        switch offer {
+        case .clip(let c)?: return show(.paste(c.text.map(Self.oneLine) ?? "صورة", caption: c.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(c)))
+        case .unread(let picture)?: return show(.paste("لصق", caption: picture ? "الصورة المنسوخة" : "ما نسخته", image: nil))
+        case nil: break
+        }
         if !hasFullAccess { return show(.note("فعّل «السماح بالوصول الكامل»")) }
         if teaching.key.isEmpty { return show(.ask("انسخ المفتاح ثم اضغط هنا")) }
         show(.idle("الإدخال يترجم إلى \(tongue.into)"))
@@ -297,11 +311,10 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func typed() {
-        if translated != nil || !fixes.isEmpty || resting != nil || swiped != nil || pasted != nil {
+        if translated != nil || !fixes.isEmpty || resting != nil || swiped != nil {
             translated = nil
             fixes = []
             swiped = nil
-            pasted = nil
             if job == nil { idle() }
         }
         capitals()
@@ -372,7 +385,6 @@ final class KeyboardVC: UIInputViewController {
         textDocumentProxy.insertText(text)
         translated = nil
         fixes = []
-        pasted = nil
         swiped = (text, list)
         if job == nil { idle() }
         capitals()
@@ -410,38 +422,114 @@ final class KeyboardVC: UIInputViewController {
 
     private func lookAtPasteboard() {
         guard hasFullAccess, !isPrivate else { return }
-        Clips.shared.takeNew(secret: { [weak self] in self?.learnCopied($0) }) { [weak self] clip in
+        let now = Clips.shared.offer()
+        if now != offer {
+            offer = now
+            (board.page as? ClipsView)?.refresh()
+            if job == nil, !recorder.isOn { idle() }
+        }
+        // Only where iOS does not ask: a question nobody expects gets refused, and comes back with every copy.
+        if case .unread? = now, Clips.shared.readsFreely { readCopied() }
+    }
+
+    private func readCopied(_ done: ((Clip?) -> Void)? = nil) {
+        Clips.shared.read(secret: { [weak self] in self?.learnCopied($0) }) { [weak self] clip in
             guard let self else { return }
-            self.pasted = clip
             (self.board.page as? ClipsView)?.refresh()
-            if self.job == nil, self.board.page == nil { self.idle() }
+            if let done { done(clip) } else { self.lookAtPasteboard() }
         }
     }
 
     private func usePasted() {
-        guard let p = pasted else { return }
-        use(p)
+        switch offer {
+        case .clip(let c)?: useCopied(c)
+        case .unread?:
+            show(.busy("يلصق"))
+            // An answer that never comes must not leave the strip waiting.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.job == nil, case .busy = self.board.strip.show else { return }
+                    self.idle()
+                }
+            }
+            readCopied { [weak self] clip in
+                guard let self else { return }
+                guard let clip else { return self.flash("اضغط «السماح» ليلتصق ما نسخته") }
+                // The question may have put another keyboard on screen; the copy then waits there, one tap away.
+                if self.isUp { self.useCopied(clip) }
+            }
+        case nil: idle()
+        }
+    }
+
+    private func useCopied(_ clip: Clip) {
+        Clips.shared.settle()
+        offer = nil
+        if clip.text == nil { flash("اضغط مطوّلًا في الخانة ثم «لصق»") } else { use(clip) }
     }
 
     /// A text is typed. A picture can only be pasted by the app itself, so it goes back on the pasteboard.
     private func use(_ clip: Clip) {
         if let text = clip.text {
+            if offer == .clip(clip) { Clips.shared.settle(); offer = nil }
             textDocumentProxy.insertText(text)
             typed()
+            if job == nil { idle() }
         } else {
             Clips.shared.copyBack(clip)
-            pasted = nil
+            offer = nil
             flash("اضغط مطوّلًا في الخانة ثم «لصق»")
         }
     }
 
     private func wallet() {
-        if board.page is ClipsView { return board.cover(with: nil) }
+        if board.page is ClipsView || board.page is FontsView { return board.cover(with: nil) }
         guard hasFullAccess else { return idle() }
+        openClips()
+        if Clips.shared.hasUnread { readCopied() }
+    }
+
+    private func openClips() {
         let v = ClipsView(script: script)
         v.onUse = { [weak self] in self?.use($0) }
         v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        v.onFonts = { [weak self] in self?.openFonts() }
         board.cover(with: v)
+    }
+
+    // MARK: Writing in another hand
+
+    private func openFonts() {
+        Task {
+            let line = (await editor.wholeLine() ?? editor.before + editor.after).trimmingCharacters(in: .whitespaces)
+            let v = FontsView(script: script, text: line)
+            v.onPick = { [weak self] in self?.send($0, line) }
+            v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+            v.onWallet = { [weak self] in self?.openClips() }
+            board.cover(with: v)
+        }
+    }
+
+    /// The picture takes the place of the line: the line goes, the picture waits on the pasteboard for «لصق».
+    private func send(_ picture: Data, _ line: String) {
+        guard !line.isEmpty else { return flash("اكتب جملتك أولًا، ثم اختر الخط") }
+        guard job == nil else { return }
+        Clips.shared.copyBack(Clips.shared.add(picture, type: "public.png"))
+        offer = nil
+        board.cover(with: nil)
+        job = Task {
+            guard let whole = await editor.wholeLine() else {
+                job = nil
+                return flash("اضغط مطوّلًا في الخانة ثم «لصق»")
+            }
+            await editor.replaceLine(whole, with: "")
+            fixes = []
+            swiped = nil
+            translated = (whole, "")
+            checked = editor.before
+            job = nil
+            show(.undo("اضغط مطوّلًا ثم «لصق»"))
+        }
     }
 
     // MARK: Correcting
@@ -482,11 +570,10 @@ final class KeyboardVC: UIInputViewController {
         checking?.cancel()
         fixes = []
         swiped = nil
-        pasted = nil
         rememberWord()
         job = Task {
             defer { job = nil }
-            let line = await editor.wholeLine()
+            guard let line = await editor.wholeLine() else { return flash("لم أقرأ النص كاملًا، أعد الضغط") }
             guard line.contains(where: \.isLetter), line != translated?.to else {
                 translated = nil
                 textDocumentProxy.insertText("\n")
@@ -499,7 +586,7 @@ final class KeyboardVC: UIInputViewController {
                     textDocumentProxy.insertText("\n")
                     return idle()
                 }
-                guard await editor.wholeLine() == line else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
+                guard await editor.stillShows(line) else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
                 translated = (line, out)
                 show(.undo("تُرجم إلى \(tongue.into)"))
@@ -530,8 +617,7 @@ final class KeyboardVC: UIInputViewController {
     private func undo() {
         guard job == nil, let t = translated else { return }
         job = Task {
-            let line = await editor.wholeLine()
-            if line == t.to { await editor.replaceLine(line, with: t.from) }
+            if let line = await editor.wholeLine(), line == t.to { await editor.replaceLine(line, with: t.from) }
             translated = nil
             checked = editor.before
             job = nil
@@ -549,7 +635,6 @@ final class KeyboardVC: UIInputViewController {
         checking?.cancel()
         fixes = []
         swiped = nil
-        pasted = nil
         show(.busy("يفتح الميكروفون"))
         recorder.start(in: board)
     }
