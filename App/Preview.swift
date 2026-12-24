@@ -64,10 +64,9 @@ struct PreviewScreen: View {
         func makeUIView(context: Context) -> KeyboardView {
             Palette.theme = .named(theme)
             let v = KeyboardView()
-            var tongue = Tongue.german
+            var tongue = Tongue.german, on = true
             func label() {
-                v.strip.setLang(tongue.name)
-                v.strip.set(.idle("الإدخال يترجم إلى \(tongue.into)"))
+                v.strip.setLang(tongue.name, on: on)
             }
             label()
             v.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
@@ -75,6 +74,7 @@ struct PreviewScreen: View {
                 v.keys.script = v.keys.script.other
                 v.strip.setScript(v.keys.script)
             }
+            v.strip.onLive = { on.toggle(); label() }
             v.strip.onLang = {
                 let first = Tongue.allCases.prefix(6)
                 tongue = first[((first.firstIndex(of: tongue) ?? 0) + 1) % first.count]

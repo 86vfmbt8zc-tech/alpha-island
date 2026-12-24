@@ -22,6 +22,8 @@ enum Palette {
     static var keyDown: UIColor { themed(theme.key, mix: 0.3) ?? appleKeyDown }
     static var bubble: UIColor { themed(theme.key) ?? appleBubble }
     static var hint: UIColor { themed(theme.ink, alpha: 0.45).flatMap { theme.key == nil ? nil : $0 } ?? appleHint }
+    /// The colour of the keys without its transparency, for letters on a button in the colour of the letters.
+    static var solid: UIColor { themed(theme.key) ?? .label }
     /// Letters and symbols on the keys.
     static var ink: UIColor { theme.key == nil ? .label : UIColor(red: theme.ink[0], green: theme.ink[1], blue: theme.ink[2], alpha: 1) }
 

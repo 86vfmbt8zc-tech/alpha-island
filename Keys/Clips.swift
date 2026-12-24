@@ -76,12 +76,16 @@ final class Clips: @unchecked Sendable {
     /// The copy on the pasteboard has been used.
     func settle() { UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: seenKey) }
 
+    /// The last reading came to nothing at once, so nobody was asked.
+    private(set) var wasQuick = false
+
     var hasUnread: Bool { UIPasteboard.general.changeCount != latest?.count }
 
     /// Reads the pasteboard and keeps what it finds; nil when there is nothing or iOS was told not to allow it.
     /// `secret` gets a copied key or settings line, which is never kept here.
     func read(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip?) -> Void) {
-        if let r = reading, Date().timeIntervalSince(r) < 20 { return }
+        // A question that is still open is answered by the tap that asked it, unless it has been forgotten.
+        if let r = reading, Date().timeIntervalSince(r) < 6 { return }
         reading = Date()
         let board = UIPasteboard.general, count = board.changeCount
         queue.async {
@@ -91,6 +95,7 @@ final class Clips: @unchecked Sendable {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.reading = nil
+                    self.wasQuick = quick
                     // A picture may be slow for its size alone, so it proves nothing when it is.
                     if quick || found?.data == nil { UserDefaults.standard.set(quick && found != nil, forKey: Self.freelyKey) }
                     guard let found else { return done(nil) }

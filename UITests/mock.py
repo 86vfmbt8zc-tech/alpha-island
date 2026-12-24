@@ -19,17 +19,14 @@ def answer(system: str, parts: list) -> str:
         return "ابعثلي voice note توا"
     if "Listen to the recording" in system:
         return json.dumps({"said": "نجي بعد ساعة", "out": "Ich komme in einer Stunde"}, ensure_ascii=False)
-    if "They copied a message" in system:
-        return json.dumps({"meaning": "يسألك إن كنت تستطيع العمل غدًا من السادسة صباحًا بدل زميلك المريض.", "replies": [
-            {"text": "Ja, das geht. Bis morgen!", "arabic": "نعم، أستطيع. إلى الغد!"},
-            {"text": "Leider kann ich morgen nicht.", "arabic": "للأسف لا أستطيع غدًا."},
-            {"text": "Ab sieben Uhr würde es gehen.", "arabic": "أستطيع من السابعة."}]}, ensure_ascii=False)
+    if "Translate what they copied" in system:
+        return "هل تستطيع العمل غدًا من السادسة بدل ماركو؟ هو مريض."
     if "Rewrite the message" in system:
         return "تحية طيبة وبعد"
     into = next((n for n in SEA if f"into {n}" in system), None)
     if "Translate the message." in system:
         return SEA.get(into, "…")
-    out = {"fixes": [{"wrong": "للبحرر", "right": "للبحر"}] if "للبحرر" in text else []}
+    out = {"fixes": [{"wrong": "الكتيبة", "right": "الكتابة"}] if "الكتيبة" in text else []}
     if '"translation"' in system:
         out["translation"] = SEA.get(into, "…")
     return json.dumps(out, ensure_ascii=False)

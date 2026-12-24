@@ -59,14 +59,13 @@ class PageView: UIView {
     }
 }
 
-/// Every language Enter can translate into, and none.
+/// Every language there is a translation into.
 final class TonguesView: PageView {
     private var keys: [UIButton] = []
 
     init(script: Script, now: Tongue, recent: [Tongue], _ choose: @escaping (Tongue) -> Void) {
         super.init(script: script)
-        let first = recent.filter { $0 != .off }
-        for t in first + Tongue.allCases.filter({ !first.contains($0) }) {
+        for t in recent + Tongue.allCases.filter({ !recent.contains($0) }) {
             let k = Self.key(t.name, chosen: t == now) { choose(t) }
             k.accessibilityIdentifier = "tongue.\(t.rawValue)"
             keys.append(k)
@@ -134,15 +133,12 @@ final class StyleView: PageView {
     }
 }
 
-/// A message somebody sent: what it says in Arabic, and three ways to answer. A tap types the answer.
+/// What was copied, in Arabic.
 final class LetterView: PageView {
     private let label = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
-    private var keys: [UIButton] = []
-    private let choose: (Brain.Letter.Reply) -> Void
 
-    init(script: Script, _ choose: @escaping (Brain.Letter.Reply) -> Void) {
-        self.choose = choose
+    override init(script: Script) {
         super.init(script: script)
         label.numberOfLines = 0
         label.textColor = .label
@@ -153,30 +149,15 @@ final class LetterView: PageView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ l: Brain.Letter) {
+    func show(_ text: String) {
         spinner.stopAnimating()
         let p = NSMutableParagraphStyle()
         p.baseWritingDirection = .rightToLeft
         p.alignment = .right
-        p.lineSpacing = 4
-        label.attributedText = NSAttributedString(string: l.meaning, attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.label, .paragraphStyle: p])
+        p.lineSpacing = 5
+        // A few words stand large; a long letter has to fit.
+        label.attributedText = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: text.count < 90 ? 22 : 18), .foregroundColor: UIColor.label, .paragraphStyle: p])
         label.accessibilityIdentifier = "meaning"
-        for (i, r) in l.replies.enumerated() {
-            var c = UIButton.Configuration.plain()
-            c.background.backgroundColor = Palette.key
-            c.background.cornerRadius = 11
-            c.baseForegroundColor = Palette.ink
-            c.title = r.arabic.isEmpty ? r.text : r.arabic
-            c.subtitle = r.arabic.isEmpty ? nil : r.text
-            c.titleLineBreakMode = .byTruncatingTail
-            c.subtitleLineBreakMode = .byTruncatingTail
-            c.titleAlignment = .center
-            c.titlePadding = 2
-            let b = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.choose(r) })
-            b.accessibilityIdentifier = "reply\(i)"
-            keys.append(b)
-            scroll.addSubview(b)
-        }
         setNeedsLayout()
     }
 
@@ -192,11 +173,7 @@ final class LetterView: PageView {
         super.layoutSubviews()
         let w = bounds.width, m: CGFloat = 16
         spinner.center = CGPoint(x: w / 2, y: room.midY)
-        label.frame = CGRect(x: m, y: 8, width: w - 2 * m, height: label.sizeThatFits(CGSize(width: w - 2 * m, height: .greatestFiniteMagnitude)).height)
-        // The answers stay at the bottom when the message is short.
-        let h: CGFloat = 52, all = CGFloat(keys.count) * (h + 6)
-        let top = max(label.frame.maxY + 12, room.height - all)
-        for (i, k) in keys.enumerated() { k.frame = CGRect(x: Metrics.margin, y: top + CGFloat(i) * (h + 6), width: w - 2 * Metrics.margin, height: h) }
-        scroll.contentSize = CGSize(width: w, height: max(label.frame.maxY, keys.last?.frame.maxY ?? 0) + 6)
+        label.frame = CGRect(x: m, y: 10, width: w - 2 * m, height: label.sizeThatFits(CGSize(width: w - 2 * m, height: .greatestFiniteMagnitude)).height)
+        scroll.contentSize = CGSize(width: w, height: label.frame.maxY + 10)
     }
 }

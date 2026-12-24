@@ -166,7 +166,7 @@ final class KeysView: UIView {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         // A keyboard gets no touches where it draws nothing at all.
-        backgroundColor = UIColor(white: 0.5, alpha: 0.005)
+        backgroundColor = UIColor(white: 0.5, alpha: 0.012)
         rebuild()
         addSubview(trail)
     }
@@ -352,6 +352,9 @@ final class KeysView: UIView {
         guard s.first?.isLetter == true || inWord && p.y > close.frame.maxY - 7 else { return close }
         let cells = rows.dropFirst().joined().filter { if case .letter(let l) = $0.cap { l.first?.isLetter == true } else { false } }
         let chances = typed.flatMap { swipe?.chances(after: $0) } ?? [:]
+        // The thumb often lands a little above the space bar. After a whole word, where no letter would follow, that was a space.
+        if let typed, typed.count > 1, let bar = rows.last?.first(where: { $0.cap == .space }), p.x > bar.frame.minX, p.x < bar.frame.maxX,
+           p.y > bar.frame.minY - close.frame.height * 0.42, chances[s.first ?? " "] ?? 1 < 0.02, swipe?.knows(typed) == true { return bar }
         let keys = cells.map { c -> Aim.Key in
             let l = c.cap.letter ?? ""
             return Aim.Key(letter: l, x: Float(c.frame.midX / step), y: Float(c.frame.midY / step), w: Float(c.frame.width / 2 / step), h: Float(c.frame.height / 2 / step),
@@ -384,9 +387,9 @@ final class KeysView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
-            if presses.values.contains(where: { $0.mode == .swipe }) { continue }
-            // The next finger is down before the last one is up: type the last letter now, in order.
-            for (old, p) in presses where p.mode == .tap { finish(old, p) }
+            // The next finger is down before the last one is up: finish the last one now, in order. A finger that rolled
+            // off its key counts too: quick typing must not lose a letter or a space because of it.
+            for (old, p) in presses where p.mode == .tap || p.mode == .swipe { finish(old, p, at: old.location(in: self)) }
             guard let c = meant(t.location(in: self)) else { continue }
             let p = Press(c)
             p.origin = t.location(in: self)
@@ -508,7 +511,11 @@ final class KeysView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { if let p = presses[t] { drop(t, p) } }
+        for t in touches {
+            guard let p = presses[t] else { continue }
+            // iOS takes a touch away now and then when it suspects a gesture. A short one was a letter all the same.
+            if p.mode == .tap, Date().timeIntervalSince(p.start) < 0.25, window != nil { finish(t, p, at: p.origin) } else { drop(t, p) }
+        }
     }
 
     private func drop(_ t: UITouch, _ p: Press) {

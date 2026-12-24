@@ -94,16 +94,20 @@ final class LookTest: XCTestCase {
     }
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
     private func digitKey(_ d: Int) -> XCUICoordinate { at(20 / 3 + CGFloat((d + 9) % 10) * 43.267 + 18.6, 635) }
-    private var middle: XCUICoordinate { at(240, 588) }
+    private var middle: XCUICoordinate { at(240, 585) }
+    /// On the left while the strip has something to say: brings the tools.
+    private var more: XCUICoordinate { at(23, 585) }
+    /// On the right, always there: translation on or off.
+    private var live: XCUICoordinate { at(408, 585) }
     /// The small button beside the middle.
-    private var side: XCUICoordinate { at(162, 588) }
+    private var side: XCUICoordinate { at(85, 585) }
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
     private func tab(_ i: Int) -> XCUICoordinate { at(300 - CGFloat(i) * 80, row(3)) }
-    private var mic: XCUICoordinate { at(28, 588) }
-    private var walletButton: XCUICoordinate { at(66, 588) }
-    private var scriptButton: XCUICoordinate { at(104, 588) }
-    private var lang: XCUICoordinate { at(390, 588) }
+    private var mic: XCUICoordinate { at(80, 585) }
+    private var walletButton: XCUICoordinate { at(155, 585) }
+    private var scriptButton: XCUICoordinate { at(240, 585) }
+    private var lang: XCUICoordinate { at(328, 585) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
 
@@ -210,11 +214,11 @@ final class LookTest: XCTestCase {
         t.tap(); sleep(3)
         for i in 0..<5 {
             shot("s-old\(i)")
-            key("س").tap(); sleep(1); scriptButton.tap(); sleep(1); latinKey("q").tap(); sleep(1)
+            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptButton.tap(); sleep(1); latinKey("q").tap(); sleep(1)
             let v = t.value as? String ?? ""
             note("old design, round \(i): «\(v)»")
             // Only on ours does the button on the strip change the alphabet.
-            if v == "سq" { scriptButton.tap(); sleep(1); shot("s-old-ours"); return }
+            if v == "سq" { more.tap(); sleep(1); scriptButton.tap(); sleep(1); shot("s-old-ours"); return }
             t.tap(); while (t.value as? String ?? "").isEmpty == false { delete.tap(); usleep(200_000) }
             at(42, 916).tap(); sleep(4)
         }
@@ -235,12 +239,22 @@ final class LookTest: XCTestCase {
         delete.tap()
         expect("one delete", "")
 
-        type("نمشي للبحرر غدوة")
-        expect("typing", "نمشي للبحرر غدوة")
+        type("نمشي للبحرر ")
+        expect("a plain slip is put right by the space", "نمشي للبحر ")
+        usleep(300_000); shot("2-mended")
+        delete.tap()
+        expect("delete brings back what was typed", "نمشي للبحرر")
+        for _ in 0..<5 { delete.tap() }
+        type("كتيبة ")
+        expect("a word that exists is left alone", "نمشي لكتيبة ", seconds: 2)
+        clearField()
+        type("شوف الكتيبة")
         sleep(4); shot("2-live")
         side.tap()
-        expect("correction beside the live translation", "نمشي للبحر غدوة")
+        expect("correction beside the live translation", "شوف الكتابة")
         sleep(1); shot("3-fixed")
+        clearField()
+        type("نمشي للبحر غدوة"); sleep(4)
         middle.tap()
         expect("a tap takes the live translation", "Ich gehe morgen ans Meer")
         sleep(1); shot("4-german")
@@ -380,7 +394,7 @@ final class LookTest: XCTestCase {
         UIPasteboard.general.string = "https://dh4hr1.com"
         sleep(3)
         // Opening the wallet takes in what was just copied.
-        walletButton.tap(); sleep(2); allowPaste(); sleep(1); shot("o-wallet")
+        more.tap(); sleep(1); walletButton.tap(); sleep(2); allowPaste(); sleep(1); shot("o-wallet")
         at(365, 650).tap()
         expect("a card types its text", "https://dh4hr1.com")
         // The second card is the picture: held, then carried up into the field.
@@ -414,6 +428,7 @@ final class LookTest: XCTestCase {
 
         // A sentence in another hand
         for c in ["س", "ل", "ا", "م"] { key(c).tap() }
+        sleep(3); more.tap(); sleep(1)
         walletButton.tap(); sleep(2); allowPaste()
         tab(1).tap(); sleep(2); shot("r-fonts")
         at(408, row(3)).tap(); sleep(1); at(408, row(3)).tap(); sleep(2); shot("r-fonts-gold")
@@ -431,6 +446,7 @@ final class LookTest: XCTestCase {
         // A real sentence, and the fonts further down
         UIPasteboard.general.string = "نحبّك برشة، ونشوفك غدوة إن شاء الله"
         pasteFromStrip()
+        sleep(3); more.tap(); sleep(1)
         walletButton.tap(); sleep(2); allowPaste()
         tab(1).tap(); sleep(2); shot("r-sentence")
         at(330, 760).press(forDuration: 0.05, thenDragTo: at(330, 590), withVelocity: .slow, thenHoldForDuration: 0.3); sleep(1); shot("r-sentence-more")
@@ -468,7 +484,7 @@ final class LookTest: XCTestCase {
         clearField()
 
         type("نم"); usleep(400_000); shot("t-words")
-        at(310, 588).tap(); sleep(1)
+        at(320, 585).tap(); sleep(1)
         let word = text
         note("\(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3 ? "ok  " : "FAIL") a word is finished: «\(word)»")
         XCTAssertTrue(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3, "a word is finished")
@@ -493,15 +509,11 @@ final class LookTest: XCTestCase {
         UIPasteboard.general.string = "Kannst du morgen ab 6 für Marco arbeiten? Er ist krank."
         sleep(3); shot("t-copied")
         side.tap(); sleep(2); allowPaste(); sleep(4); shot("t-letter")
-        at(220, 607 + 46 + 26).tap()
-        expect("an answer is written", "Ja, das geht. Bis morgen!")
-        sleep(1); shot("t-answered")
-        enter.tap()
-        expect("and Enter sends it as it is", "Ja, das geht. Bis morgen!\n")
-        clearField()
+        expect("translating a copy types nothing", "", seconds: 1)
+        at(30, row(3)).tap(); sleep(1)
 
         type("سلام"); sleep(3)
-        walletButton.tap(); sleep(2); allowPaste(); shot("t-wallet")
+        more.tap(); sleep(1); shot("t-tools"); walletButton.tap(); sleep(2); allowPaste(); shot("t-wallet")
         tab(2).tap(); sleep(1); shot("t-style")
         at(329, 645).tap()
         expect("another manner", "تحية طيبة وبعد")
@@ -518,13 +530,17 @@ final class LookTest: XCTestCase {
         clearField()
 
         lang.tap(); sleep(1); shot("t-tongues")
-        at(220, 760).press(forDuration: 0.05, thenDragTo: at(220, 500), withVelocity: .fast, thenHoldForDuration: 0.1); sleep(1); shot("t-tongues-end")
-        // Without a translation Enter is only Enter. The last one on the page.
-        at(440 - 6.7 - 51 - CGFloat((22 - 1) % 4) * 108.2, 607 + 220 - 6 - 22).tap(); sleep(1); shot("t-off")
-        key("س").tap(); sleep(1); enter.tap()
-        expect("without a translation Enter is Enter", "س\n")
+        at(30, row(3)).tap(); sleep(1)
+        live.tap(); sleep(1); shot("t-off")
+        type("سلام"); sleep(3); shot("t-off-typed"); enter.tap()
+        expect("with the translation off Enter is Enter", "سلام\n")
         clearField()
-        lang.tap(); sleep(1); tongue(0).tap(); sleep(1)
+        live.tap(); sleep(1)
+
+        // Quick typing: the next key goes down while the last finger still slides away from its own.
+        for _ in 0..<3 { type("من"); key(" ").tap() }
+        expect("every space counts", "من من من ")
+        clearField()
         at(30, row(3)).tap(); sleep(1); shot("t-royal-digits"); at(30, row(3)).tap()
         at(85, row(3)).tap(); sleep(2); shot("t-royal-emoji")
     }

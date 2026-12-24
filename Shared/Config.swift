@@ -4,7 +4,7 @@ import Foundation
 /// The language a message comes out in when Enter is pressed.
 enum Tongue: String, Codable, CaseIterable {
     case german, italian, english, french, spanish, portuguese, turkish, dutch, russian, ukrainian, polish, romanian, swedish, greek
-    case chinese, japanese, korean, hindi, urdu, persian, standard, off
+    case chinese, japanese, korean, hindi, urdu, persian, standard
 
     /// On the button, «إلى …» and what the model is told.
     private var words: (name: String, into: String, prompt: String) {
@@ -30,7 +30,6 @@ enum Tongue: String, Codable, CaseIterable {
         case .urdu: ("أردو", "الأردية", "Urdu")
         case .persian: ("فارسي", "الفارسية", "Persian")
         case .standard: ("فصحى", "العربية الفصحى", "Modern Standard Arabic")
-        case .off: ("بلا ترجمة", "", "")
         }
     }
 
@@ -53,11 +52,11 @@ struct Teaching: Codable, Equatable {
     var shortcuts: [Shortcut] = []
     var theme = Theme.apple.id
     var haptic = true
-    /// Translate while typing, before Enter is pressed.
-    var live = true
+    /// Put right by itself, when a word is finished, what is plainly a slip.
+    var corrects = true
 
-    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, live: Bool = true) {
-        (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.live) = (key, name, words, shortcuts, theme, haptic, live)
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true) {
+        (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.corrects) = (key, name, words, shortcuts, theme, haptic, corrects)
     }
 
     /// Settings written by an older version lack the newer fields.
@@ -69,7 +68,7 @@ struct Teaching: Codable, Equatable {
         shortcuts = try c.decodeIfPresent([Shortcut].self, forKey: .shortcuts) ?? []
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? Theme.apple.id
         haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
-        live = try c.decodeIfPresent(Bool.self, forKey: .live) ?? true
+        corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
     }
 }
 

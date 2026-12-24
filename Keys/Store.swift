@@ -15,11 +15,17 @@ enum Store {
     static func tongue() -> Tongue { Tongue(rawValue: d.string(forKey: kTongue) ?? "") ?? .german }
     static func setTongue(_ t: Tongue) {
         d.set(t.rawValue, forKey: kTongue)
-        if t != .off { d.set(([t] + tongues().filter { $0 != t }).prefix(4).map(\.rawValue), forKey: "lawha.tongues") }
+        d.set(([t] + tongues().filter { $0 != t }).prefix(4).map(\.rawValue), forKey: "lawha.tongues")
     }
     /// The ones chosen lately, the last one first.
     static func tongues() -> [Tongue] {
         (d.stringArray(forKey: "lawha.tongues") ?? [Tongue.german.rawValue]).compactMap(Tongue.init)
+    }
+
+    /// Whether Enter, and every pause, translates.
+    static var translates: Bool {
+        get { d.object(forKey: "lawha.translates") as? Bool ?? true }
+        set { d.set(newValue, forKey: "lawha.translates") }
     }
 
     /// Where the fingers land. Distances only, never what was typed.
@@ -44,17 +50,22 @@ enum Store {
         return t
     }
 
-    @MainActor static func count(_ word: String, _ s: Script) {
+    @MainActor static func count(_ word: String, _ s: Script, by n: Int = 1) {
         var t = table(s)
-        t[word, default: 0] += 1
+        t[word, default: 0] += n
+        if t[word]! <= 0 { t[word] = nil }
         // Words written once make room for the ones that come back.
         if t.count > 2500 { t = t.filter { $0.value > 1 } }
         counts[s] = t
         changed.insert(s)
     }
 
-    /// Only words written more than once: the first time may be a slip.
-    @MainActor static func words(_ s: Script) -> [String: Int] { table(s).filter { $0.value > 1 } }
+    /// Written this often, a word is one, whatever the lists say. Once or twice may be the same slip.
+    private static let often = 3
+    @MainActor static func words(_ s: Script) -> [String: Int] { table(s).filter { $0.value >= often } }
+    @MainActor static func knows(_ word: String, _ s: Script) -> Bool { table(s)[word] ?? 0 >= often }
+    /// The owner has said that this is how it is written.
+    @MainActor static func trust(_ word: String, _ s: Script) { count(word, s, by: often) }
 
     @MainActor static func saveWords() {
         for s in changed { d.set(counts[s], forKey: "lawha.words.\(s.rawValue)") }

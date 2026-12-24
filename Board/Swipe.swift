@@ -180,8 +180,162 @@ final class Swipe: @unchecked Sendable {
     }
 
     func knows(_ word: String) -> Bool {
-        guard let p = keysOf(word) else { return false }
-        return beginning(p).contains { Int(starts[Int(order[$0]) + 1]) - Int(starts[Int(order[$0])]) == p.count }
+        keysOf(word).map { exact($0) != nil } ?? false
+    }
+
+    // MARK: Correcting
+
+    /// The commonest word spelled with exactly these keys.
+    private func exact(_ p: some Collection<UInt8>) -> Int? {
+        let p = Array(p)
+        guard p.count > 1 else { return nil }
+        var low = 0, high = order.count
+        while low < high {
+            let m = (low + high) / 2, a = Int(starts[Int(order[m])]), b = Int(starts[Int(order[m]) + 1])
+            var i = 0
+            while i < p.count, a + i < b, letters[a + i] == p[i] { i += 1 }
+            // Before `p` when it ends sooner or its first other letter comes earlier.
+            if i < p.count, a + i == b || letters[a + i] < p[i] { low = m + 1 } else { high = m }
+        }
+        var best: Int?
+        while low < order.count {
+            let w = Int(order[low]), a = Int(starts[w])
+            guard Int(starts[w + 1]) - a == p.count, letters[a..<a + p.count].elementsEqual(p) else { break }
+            if best.map({ words[w].score > words[$0].score }) ?? true { best = w }
+            low += 1
+        }
+        return best
+    }
+
+    /// What Arabic hangs on the front and the back of a word. A list of words has only some of these forms.
+    private lazy var fronts = ["", "و", "ف", "ب", "ل", "ك", "ال", "وال", "بال", "فال", "كال", "لل", "ع", "عال", "هال", "ما", "وما", "م", "ن", "ت", "ي", "ون", "وت", "وي", "با", "بن", "بت", "بي"].compactMap(keysOf)
+    /// Fronts of verbs. The list does not tell verbs from nouns, so what is known only through these is not known for sure.
+    private lazy var loose = Set(["م", "ن", "ت", "ي", "ون", "وت", "وي", "با", "بن", "بت", "بي", "ك", "ع"].compactMap(keysOf))
+    /// Written like this so often that the right form is known at once.
+    private static let common: [String: String] = [
+        "مزال": "مازال", "مزالت": "مازالت", "مزلت": "مازلت", "مزلنا": "مازلنا", "لاكن": "لكن", "ولاكن": "ولكن", "شكرن": "شكرا", "طبعن": "طبعا", "ايضن": "أيضا", "ايظا": "أيضا", "ايظن": "أيضا",
+        "اظافة": "إضافة", "الاظافة": "الإضافة", "لحضة": "لحظة", "لحضات": "لحظات", "بالظبط": "بالضبط", "بظبط": "بالضبط", "ضروف": "ظروف", "الضروف": "الظروف", "ضرف": "ظرف", "نضيفة": "نظيفة",
+        "ننتضر": "ننتظر", "انتضر": "انتظر", "انتضار": "انتظار", "اضن": "أظن", "نضام": "نظام", "النضام": "النظام", "منضمة": "منظمة", "ظرورة": "ضرورة", "ظروري": "ضروري", "مواظيع": "مواضيع",
+        "هاكذا": "هكذا", "هاؤلاء": "هؤلاء", "لاشئ": "لا شيء", "شئ": "شيء", "شيئ": "شيء", "انشاءالله": "إن شاء الله", "مسؤل": "مسؤول", "مسئول": "مسؤول", "اسئلة": "أسئلة",
+    ]
+    private lazy var backs = ["", "ها", "هم", "كم", "نا", "ني", "ك", "ه", "ي", "ش", "هاش", "وش", "كش", "نيش", "لك", "لي", "لو", "له", "لها", "لهم", "لكم", "لنا", "لكش", "ليش", "ين", "ون", "ات", "ة", "وا", "و", "وه", "وها", "وهم", "وني", "ت", "ا", "تو", "توا"].compactMap(keysOf)
+
+    private enum Known { case yes, maybe, no }
+
+    /// Whether this is a word, or a known one with something hung on it.
+    private func isWord(_ p: [UInt8]) -> Known {
+        if exact(p) != nil { return .yes }
+        var maybe = false
+        for f in fronts where p.starts(with: f) {
+            for b in backs where f.count + b.count > 0 && p.count - f.count - b.count >= 3 && p.suffix(b.count).elementsEqual(b) {
+                // The same letter twice at the end is a slip, not an ending.
+                if b.count == 1, p[p.count - 2] == b[0] { continue }
+                if exact(p[f.count..<p.count - b.count]) != nil {
+                    if loose.contains(f) { maybe = true } else { return .yes }
+                }
+            }
+        }
+        return maybe ? .maybe : .no
+    }
+
+    /// Letters that are taken for one another although their keys lie apart.
+    private lazy var mixed: Set<Int> = {
+        var out: Set<Int> = []
+        for pair in ["ضظ", "ذد", "ةه", "ىي", "تط", "سص", "ثت", "ىا", "ةا", "ءا"] {
+            let k = pair.compactMap { keys.index[$0] }
+            if k.count == 2 { out.formUnion([k[0] << 8 | k[1], k[1] << 8 | k[0]]) }
+        }
+        return out
+    }()
+
+    /// What a finished word was most likely meant to be. Nil when it is a word already, or when nothing comes near.
+    /// Only a `sure` one may be put in unasked: a wrong correction costs more than a missed one.
+    func correct(_ typed: String, latin: Bool = false) -> (text: String, sure: Bool)? {
+        guard typed.count > 2, let p = keysOf(typed) else { return nil }
+        if let w = exact(p) {
+            // «dont», «im»: the same letters, with the apostrophe left out.
+            let t = words[w].text
+            return latin && t.contains("'") && !typed.contains("'") && t != typed.lowercased() ? (t, true) : nil
+        }
+        if !latin, let right = Self.common[typed] { return (right, true) }
+        let known = latin ? .no : isWord(p)
+        guard known != .yes else { return nil }
+        // A key that answered twice: without the second letter it is a word.
+        let whole = Array(typed)
+        if known == .no, whole.count == p.count {
+            for i in p.indices.dropFirst().reversed() where p[i] == p[i - 1] {
+                var q = p, once = whole
+                q.remove(at: i)
+                once.remove(at: i)
+                if exact(q).map({ words[$0].score > 4.2 }) ?? false || !latin && i == p.count - 1 && isWord(q) == .yes { return (String(once), true) }
+            }
+        }
+
+        var best: (text: String, score: Float)?, next: Float = -.infinity
+        func offer(_ text: String, _ score: Float) {
+            guard text != best?.text else { return }
+            if score > best?.score ?? -.infinity { next = max(next, best?.score ?? -.infinity); best = (text, score) } else { next = max(next, score) }
+        }
+        func search(_ s: [UInt8], _ less: Float, _ write: (String) -> String) {
+            func test(_ q: [UInt8], _ cost: Float) {
+                if let w = exact(q) { offer(write(words[w].text), words[w].score - cost * 1.3 - less) }
+            }
+            for i in s.indices {
+                let edge: Float = i == 0 ? 0.35 : 0
+                var q = s
+                // A neighbouring key
+                for k in keys.middles.indices where k != Int(s[i]) {
+                    let d = distance(keys.middles[k], keys.middles[Int(s[i])]), alike = mixed.contains(Int(s[i]) << 8 | k)
+                    guard d < 1.75 || alike else { continue }
+                    q[i] = UInt8(k)
+                    test(q, (alike ? 0.75 : d < 1.1 ? 0.9 : 1.15) + edge)
+                }
+                // One too many
+                q = s
+                q.remove(at: i)
+                let twin = i > 0 && s[i] == s[i - 1]
+                let near = (i > 0 && distance(keys.middles[Int(s[i])], keys.middles[Int(s[i - 1])]) < 1.1) || (i + 1 < s.count && distance(keys.middles[Int(s[i])], keys.middles[Int(s[i + 1])]) < 1.1)
+                test(q, twin ? 0.4 : (near ? 1 : 1.7) + edge)
+                // Two in the wrong order
+                if i + 1 < s.count, s[i] != s[i + 1] {
+                    q = s
+                    q.swapAt(i, i + 1)
+                    test(q, 0.75 + edge)
+                }
+            }
+            // One missing
+            for i in 0...s.count {
+                for k in keys.middles.indices {
+                    var q = s
+                    q.insert(UInt8(k), at: i)
+                    let twin = (i > 0 && Int(s[i - 1]) == k) || (i < s.count && Int(s[i]) == k)
+                    test(q, twin ? 0.7 : 1.15 + (i == 0 ? 0.35 : 0))
+                }
+            }
+        }
+        search(p, 0) { $0 }
+        if !latin {
+            if whole.count == p.count {
+                for f in fronts where p.starts(with: f) {
+                    for b in backs where f.count + b.count > 0 && p.count - f.count - b.count >= 3 && p.suffix(b.count).elementsEqual(b) {
+                        let front = String(whole[..<f.count]), back = String(whole[(whole.count - b.count)...])
+                        search(Array(p[f.count..<p.count - b.count]), 0.45 + 0.35 * Float((f.isEmpty ? 0 : 1) + (b.isEmpty ? 0 : 1))) { front + $0 + back }
+                    }
+                }
+            }
+        }
+        // The space that was not felt.
+        if p.count > 4 {
+            for i in 2...(p.count - 2) {
+                guard let a = exact(p[..<i]), let b = exact(p[i...]), words[a].score > 5.4, words[b].score > 4.8 else { continue }
+                offer(words[a].text + " " + words[b].text, min(words[a].score, words[b].score) - 1.8)
+            }
+        }
+        // Tried on 1,500 made-up slips of each kind: at these limits about one correction in thirty is wrong.
+        guard let best else { return nil }
+        let short: Float = p.count == 3 ? 1.4 : 0, ahead = best.score - next
+        if known == .no, best.score > 3.2 + short, ahead > 0.8 { return (best.text, true) }
+        return best.score > 2.8 + short && ahead > 0.3 ? (best.text, false) : nil
     }
 
     private func add(_ text: String, _ score: Float) {

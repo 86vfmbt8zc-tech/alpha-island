@@ -52,7 +52,7 @@ final class Editor {
         let seen = reports
         proxy.adjustTextPosition(byCharacterOffset: n)
         trace("move \(n)")
-        guard await wait(2000, { reports > seen }) else { trace("no report"); return false }
+        guard await wait(5000, { reports > seen }) else { trace("no report"); return false }
         await settle(30)
         trace("moved")
         return true

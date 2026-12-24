@@ -8,7 +8,7 @@ struct Home: View {
     @AppStorage("lawha.words") private var words = ""
     @AppStorage("lawha.theme") private var theme = Theme.apple.id
     @AppStorage("lawha.haptic") private var haptic = true
-    @AppStorage("lawha.live") private var live = true
+    @AppStorage("lawha.corrects") private var corrects = true
     @AppStorage("lawha.shortcuts") private var saved = Data()
     @State private var shortcuts: [Teaching.Shortcut] = []
     @State private var verdict: String?
@@ -21,7 +21,7 @@ struct Home: View {
                  words: words.split(whereSeparator: { "،,\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
                  shortcuts: shortcuts.map { .init(id: $0.id, short: $0.short.trimmingCharacters(in: .whitespaces), long: $0.long.trimmingCharacters(in: .whitespacesAndNewlines)) }
                      .filter { !$0.short.isEmpty && !$0.long.isEmpty },
-                 theme: theme, haptic: haptic, live: live)
+                 theme: theme, haptic: haptic, corrects: corrects)
     }
 
     /// Leaves the settings where the keyboard looks for them each time it opens.
@@ -84,12 +84,12 @@ struct Home: View {
 
                 Section {
                     NavigationLink { PreviewScreen(theme: $theme) } label: { LabeledContent("الألوان والمعاينة", value: Theme.named(theme).name) }
-                    Toggle("الترجمة أثناء الكتابة", isOn: $live)
+                    Toggle("التصحيح التلقائي", isOn: $corrects)
                     Toggle("اهتزاز خفيف مع كل حرف", isOn: $haptic)
                 } header: {
                     Text("المظهر والكتابة")
                 } footer: {
-                    Text("تظهر الترجمة فوق الحروف كلما توقفت قليلًا، ونقرة عليها تضعها مكان النص.")
+                    Text("تصلح اللوحة الكلمة الواضحة الخطأ عند ضغط المسافة. زر الحذف بعدها مباشرة يعيد ما كتبته.")
                 }
 
                 Section {
@@ -139,7 +139,7 @@ struct Home: View {
                     if name.isEmpty { name = t.name }
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
                     if shortcuts.isEmpty { shortcuts = t.shortcuts }
-                    (theme, haptic, live) = (t.theme, t.haptic, t.live)
+                    (theme, haptic, corrects) = (t.theme, t.haptic, t.corrects)
                 }
                 handOver()
                 AppleFonts.fetch()          // so that they are on the phone when the keyboard asks
