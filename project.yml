@@ -1,0 +1,55 @@
+name: Turjuman
+options:
+  bundleIdPrefix: com.dh4hr1
+  developmentLanguage: ar
+  deploymentTarget: { iOS: "18.4" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  Turjuman:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies: [{ target: TurjumanSheet }]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ترجمان
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ar
+        CFBundleLocalizations: [ar]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        com.apple.developer.translation-ui-provider.network-access: true
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.turjuman }
+      # Only for the simulator: on the phone the signer brings the permissions of its own profile.
+      configs: { Debug: { CODE_SIGN_ENTITLEMENTS: UITests/App.entitlements } }
+  # What iOS shows when text is selected and «ترجمة» is tapped.
+  TurjumanSheet:
+    type: extensionkit-extension
+    platform: iOS
+    sources: [Sheet]
+    info:
+      path: Sheet/Info.plist
+      properties:
+        CFBundleDisplayName: ترجمان
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ar
+        CFBundleLocalizations: [ar]
+        com.apple.developer.translation-ui-provider.network-access: true
+        EXAppExtensionAttributes:
+          EXExtensionPointIdentifier: com.apple.public.translation-ui-provider
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.turjuman.sheet }
+schemes:
+  Turjuman:
+    build: { targets: { Turjuman: all } }

@@ -1,0 +1,73 @@
+name: Turjuman
+
+on:
+  push:
+    branches: [turjuman]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: turjuman
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Apple's own template and interface
+        run: |
+          set +e
+          X=$(xcode-select -p); xcodebuild -version | tee /tmp/tj-xcode.txt
+          find "$X" -iname "*TranslationUIProvider*" -maxdepth 12 2>/dev/null | grep -i simulator >> /tmp/tj-xcode.txt
+          F=$(find "$X/Platforms/iPhoneSimulator.platform" -path "*TranslationUIProvider*" -name "arm64*.swiftinterface" | head -1); cp "$F" /tmp/tj-interface.txt
+          T=$(find "$X" -type d -iname "*Translation*.xctemplate" 2>/dev/null | head -1); echo "$T" >> /tmp/tj-xcode.txt; cat "$T"/*.plist "$T"/*.swift > /tmp/tj-template.txt 2>/dev/null
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Turjuman.xcodeproj -scheme Turjuman -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build 2>&1 | tee /tmp/tj-build.log | grep -E "error:|BUILD"
+          find dd/Build/Products -name "*.appex" -o -name "Extensions" | tee /tmp/tj-tree.txt
+      - name: Boot and look
+        run: |
+          set +e
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Turjuman.app; echo "install $?" | tee /tmp/tj-install.txt
+          xcrun simctl launch "$UDID" com.dh4hr1.turjuman; sleep 8; xcrun simctl io "$UDID" screenshot /tmp/tj-app.png
+          xcrun simctl listapps "$UDID" | grep -A12 turjuman >> /tmp/tj-install.txt
+          xcrun simctl spawn "$UDID" pluginkit -mv 2>/dev/null | grep -i turjuman >> /tmp/tj-install.txt
+      - name: Publish pictures
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p out && cp /tmp/tj* out/ && (cd out && zip -qr ../look.zip .)
+          gh release create "turjuman-look-${{ github.run_number }}" look.zip --title "turjuman-look-${{ github.run_number }}" --notes "صور ترجمان من المحاكي" --prerelease --target turjuman
+
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build app (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild -project Turjuman.xcodeproj -scheme Turjuman -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build 2>&1 | tee /tmp/tj-ipa.log | grep -E "error:|BUILD" | tail -n 40
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Turjuman.app
+          find "$APP" -name "*.appex"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry Turjuman.ipa Payload && ls -la Turjuman.ipa
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "turjuman-${{ github.run_number }}" Turjuman.ipa --title "ترجمان 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target turjuman
