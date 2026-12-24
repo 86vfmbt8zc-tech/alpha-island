@@ -145,11 +145,12 @@ enum Layout {
         return m
     }()
 
-    /// Accents, with the ones German, Italian and French need.
+    /// Accents in Apple's own order; those of t, y, d, g and z were not measured.
     private static let latin: [String: More] = [
-        "e": More("e è é ê ë ē ę", 0), "r": More("r ř", 0), "t": More("t ț ť þ", 0), "y": More("ÿ ý y", 2), "u": More("ū ú ù û ü u", 5),
-        "i": More("ī į í ì ï î i", 6), "o": More("ō ø œ õ ó ò ô ö o", 8), "a": More("a à á â ä æ ã å ā", 0), "s": More("s ß ś š", 0),
-        "d": More("d ð ď", 0), "g": More("g ğ ġ", 0), "l": More("ł l", 1), "z": More("z ž ź ż", 0), "c": More("c ç ć č", 0), "n": More("n ñ ń", 0),
+        "e": More("ë é e è ê ě ẽ ē ė ę", 2), "r": More("r ř", 0), "t": More("t ț ť þ", 0), "y": More("ÿ ý y", 2),
+        "u": More("ų ů ű ũ ü ú ù u û ǔ ū", 7), "i": More("į ı ī ĩ ï í ì i î ǐ", 7), "o": More("ő ō õ ø œ ǒ ö ó ò o ô", 9),
+        "a": More("a à á â ä ǎ æ ã å ā ă ą", 0), "s": More("s ß ş ș ś š", 0), "d": More("d ð ď", 0), "g": More("g ğ ġ", 0),
+        "l": More("ľ ļ ł l", 3), "z": More("z ž ź ż", 0), "c": More("c ç ć č ċ", 0), "n": More("ň ņ ń ñ n", 4),
     ]
 
     /// Listed one scalar at a time: next to a space these marks would join it.
