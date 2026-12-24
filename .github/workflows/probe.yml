@@ -30,15 +30,17 @@ jobs:
           for d in com.apple.Preferences com.apple.keyboard.preferences; do xcrun simctl spawn $UDID defaults write $d DidShowContinuousPathIntroduction -bool true; done
           xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
           xcrun simctl launch "$UDID" com.dh4hr1.lawha; sleep 20; xcrun simctl terminate "$UDID" com.dh4hr1.lawha || true
-      - name: Probe
+      - name: Memory
         run: |
           set +e
-          T="xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination id=$UDID -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building"
-          for L in light dark; do
-            xcrun simctl ui "$UDID" appearance $L; sleep 3
-            TEST_RUNNER_LOOK=$L $T -only-testing:LawhaUITests/AppleProbe > /tmp/kb-log-$L.txt 2>&1
+          for W in draw3 draw2 small3 jitter relief warning ct own grid; do
+            xcrun simctl launch --console-pty "$UDID" com.dh4hr1.lawha mem $W > /tmp/kb-mem-$W.txt 2>&1 &
+            for i in $(seq 60); do grep -q "LAB waiting" /tmp/kb-mem-$W.txt && break; sleep 1; done
+            PID=$(pgrep -x Lawha | tail -1)
+            { footprint $PID | head -40; vmmap --summary $PID | tail -60; heap -s $PID | head -45; } > /tmp/kb-map-$W.txt 2>&1
+            xcrun simctl terminate "$UDID" com.dh4hr1.lawha; wait
+            grep LAB /tmp/kb-mem-$W.txt
           done
-          grep -hE "error:|Executed|Test Case.*(passed|failed)" /tmp/kb-log-*.txt; ls /tmp/kb* | wc -l
       - name: Publish
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
