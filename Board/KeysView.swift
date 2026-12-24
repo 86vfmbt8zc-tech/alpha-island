@@ -64,8 +64,8 @@ final class KeyCell: UIView {
             break
         }
         if let hint {
-            let narrow = script == .english ? UIFont.systemFont(ofSize: 13.2, weight: .regular, width: .compressed) : nil
-            Glyph.draw(hint, size: 13.5, font: narrow, center: w - (narrow == nil ? 9 : 10), baseline: (narrow == nil ? 38.8 : 39) * k, color: Palette.hint, in: ctx)
+            let narrow = script == .english ? UIFont.systemFont(ofSize: 13.6, weight: .regular, width: .compressed) : nil
+            Glyph.draw(hint, size: 13.5, font: narrow, center: w - (narrow == nil ? 9 : 7.7), baseline: (narrow == nil ? 38.8 : 39) * k, color: Palette.hint, in: ctx)
         }
     }
 
@@ -193,12 +193,12 @@ final class KeysView: UIView {
         case .shift: return key(cap, symbol(shift == .off ? "shift" : shift == .once ? "shift.fill" : "capslock.fill", 19))
         case .digits:
             let s = arabic ? Layout.eastern[1...3].map(digit).joined() : "123"
-            return key(cap, .text(s, size: Metrics.mode, baseline: 28))
-        case .symbols: return key(cap, .text(Layout.symbolsLabel, size: arabic ? 12.9 : 15, baseline: arabic ? 26.2 : 27))
-        case .letters: return key(cap, .text(Layout.lettersLabel(script), size: Metrics.mode, baseline: 28))
+            return key(cap, .text(s, size: arabic ? Metrics.mode : plane == .symbols ? 15.4 : 18.1, baseline: 28))
+        case .symbols: return key(cap, .text(Layout.symbolsLabel, size: 12.9, baseline: 26.2))
+        case .letters: return key(cap, .text(Layout.lettersLabel(script), size: arabic ? Metrics.mode : 18.1, baseline: 28))
         case .emoji: return key(cap, .smile)
         case .globe: return key(cap, symbol("globe", 20))
-        case .space: return key(cap, .none, hint: arabic ? "ع" : "EN")
+        case .space: return key(cap, .none, hint: arabic ? "ع" : "A")
         case .marks: return key(cap, .text(Layout.shown("\u{064B}"), size: 26.7, baseline: 30))
         case .enter: return key(cap, symbol(arabic ? "return.right" : "return.left", 19))
         }

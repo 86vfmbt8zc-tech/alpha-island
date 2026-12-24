@@ -37,7 +37,8 @@ final class Clips: @unchecked Sendable {
     // MARK: Taking in what was copied
 
     /// Looks at the pasteboard if something new is on it. iOS may ask the person first, so this waits off the main thread.
-    func takeNew(_ done: @escaping @MainActor (Clip?) -> Void) {
+    /// `secret` gets a copied key or settings line, which is never kept here.
+    func takeNew(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip) -> Void) {
         let board = UIPasteboard.general
         let count = board.changeCount
         guard count != UserDefaults.standard.integer(forKey: seenKey), board.hasStrings || board.hasImages || board.hasURLs else { return }
@@ -46,7 +47,8 @@ final class Clips: @unchecked Sendable {
             let found = Self.read(board)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let found else { return done(nil) }
+                    guard let found else { return }
+                    if let text = found.clip.text, Handshake.isSecret(text) { return secret(text) }
                     done(self.keep(found.clip, found.data))
                 }
             }
@@ -54,14 +56,15 @@ final class Clips: @unchecked Sendable {
     }
 
     private static func read(_ board: UIPasteboard) -> (clip: Clip, data: Data?)? {
+        // What a password manager marks as secret is not for keeping.
+        if board.types.contains("org.nspasteboard.ConcealedType") { return nil }
         // A copied picture often carries a name or an address as text too; the picture is what was meant.
         if board.hasImages, let type = pictures.first(where: { board.types.contains($0) || board.contains(pasteboardTypes: [$0]) }),
            let data = board.data(forPasteboardType: type), data.count <= heaviest {
             return (Clip(type: type), data)
         }
         guard let text = board.string ?? board.url?.absoluteString else { return nil }
-        // Never the line that carries the settings: it holds the key.
-        guard !text.contains(Handshake.head), text.contains(where: { !$0.isWhitespace }) else { return nil }
+        guard text.contains(where: { !$0.isWhitespace }) else { return nil }
         return (Clip(text: String(text.prefix(longest))), nil)
     }
 

@@ -14,11 +14,22 @@ struct TryScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Field(text: $text)
+            if text.contains(Handshake.head) {
+                // The way round for a phone where neither the line nor the keychain gets through.
+                Button("انسخ الإعدادات للوحة") {
+                    UIPasteboard.general.setItems([["public.utf8-plain-text": line]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                }
+            }
         }
         .padding()
         .navigationTitle("التركيب والتجربة")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if text.isEmpty { text = line } }
+        .onAppear {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["LAWHA_NO_LINE"] != nil { return }
+            #endif
+            if text.isEmpty { text = line }
+        }
     }
 
     private struct Field: UIViewRepresentable {

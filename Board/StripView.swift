@@ -6,6 +6,8 @@ final class StripView: UIView {
     enum Show: Equatable {
         case idle(String)
         case note(String)
+        /// Something a tap here will do.
+        case ask(String)
         case busy(String)
         case fix(wrong: String, right: String)
         case undo(String)
@@ -130,7 +132,7 @@ final class StripView: UIView {
 
     /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
-        scriptButton.setTitle(s == .arabic ? "EN" : "ع", for: .normal)
+        scriptButton.setTitle(s == .arabic ? "A" : "ع", for: .normal)
         scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
     }
 
@@ -150,6 +152,11 @@ final class StripView: UIView {
         case .note(let t):
             label.text = t
             label.textColor = .label
+        case .ask(let t):
+            label.text = t
+            label.textColor = .label
+            label.font = .systemFont(ofSize: 15, weight: .medium)
+            middle.isEnabled = true
         case .busy(let t):
             label.text = t
             spinner.startAnimating()

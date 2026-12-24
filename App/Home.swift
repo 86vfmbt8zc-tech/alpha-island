@@ -6,12 +6,36 @@ struct Home: View {
     @AppStorage("lawha.key") private var key = ""
     @AppStorage("lawha.name") private var name = ""
     @AppStorage("lawha.words") private var words = ""
+    @State private var verdict: String?
+    @State private var asking = false
     @State private var mic = AVAudioApplication.shared.recordPermission
 
     private var teaching: Teaching {
         Teaching(key: key.trimmingCharacters(in: .whitespacesAndNewlines),
                  name: name.trimmingCharacters(in: .whitespaces),
                  words: words.split(whereSeparator: { "،,\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    }
+
+    /// Leaves the settings where the keyboard looks for them each time it opens.
+    private func handOver() {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["LAWHA_FORGET"] != nil { Vault.write(Teaching()); return }
+        #endif
+        if !teaching.key.isEmpty { Vault.write(teaching) }
+    }
+
+    private func tryKey() {
+        asking = true
+        let key = teaching.key
+        Task {
+            do {
+                _ = try await Gemini(key: key).ask("Answer with one word.", text: "Hello")
+                verdict = "المفتاح يعمل"
+            } catch {
+                verdict = (error as? AIError)?.arabic ?? "تعذّر الاتصال"
+            }
+            asking = false
+        }
     }
 
     var body: some View {
@@ -21,7 +45,11 @@ struct Home: View {
                     SecureField("الصق المفتاح هنا", text: $key)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Link("احصل على مفتاح مجاني", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                    if teaching.key.isEmpty {
+                        Link("احصل على مفتاح مجاني", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                    } else {
+                        Button(asking ? "يجرّب المفتاح…" : verdict ?? "جرّب المفتاح") { tryKey() }.disabled(asking)
+                    }
                 } header: {
                     Text("مفتاح الذكاء الاصطناعي")
                 } footer: {
@@ -71,6 +99,20 @@ struct Home: View {
                 }
             }
             .navigationTitle("لوحة ألفا")
+            .onAppear {
+                if key.isEmpty, let t = Vault.read() {
+                    key = t.key
+                    if name.isEmpty { name = t.name }
+                    if words.isEmpty { words = t.words.joined(separator: "، ") }
+                }
+                handOver()
+            }
+            .onChange(of: teaching) { old, new in
+                if old.key != new.key { verdict = nil }
+                // A key taken out on purpose must not come back by itself.
+                if new.key.isEmpty, !old.key.isEmpty { Vault.write(new) }
+                handOver()
+            }
         }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))

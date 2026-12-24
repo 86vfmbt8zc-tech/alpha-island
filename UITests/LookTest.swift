@@ -60,7 +60,11 @@ final class LookTest: XCTestCase {
     // MARK: The preview inside the app
 
     func testLook() {
+        app.launchArguments = ["-lawha.key", "test-key"]
         app.launch()
+        app.buttons["جرّب المفتاح"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["المفتاح يعمل"].firstMatch.waitForExistence(timeout: 20), "the app tries the key")
+        shot("home")
         app.buttons["معاينة اللوحة"].firstMatch.tap()
         _ = app.otherElements["preview"].waitForExistence(timeout: 20)
         sleep(1); shot("preview-light")
@@ -110,7 +114,13 @@ final class LookTest: XCTestCase {
     private func reachOurs() {
         for i in 0..<5 {
             sleep(5)
-            if text.isEmpty { return }
+            // Our keyboard may be busy with it: a long line takes a while, and leaving would cut it short.
+            for _ in 0..<20 {
+                let now = text
+                if now.isEmpty { return }
+                sleep(2)
+                if now == text { break }
+            }
             dismissTips()
             shot("0-round\(i)")
             at(42, 916).tap()
@@ -126,6 +136,43 @@ final class LookTest: XCTestCase {
         sleep(4)
         shot("0-first")
         try? app.debugDescription.write(toFile: "/tmp/kb-\(look)-tree.txt", atomically: true, encoding: .utf8)
+    }
+
+    /// The key must reach the keyboard without being carried there: first by itself, then by copying it.
+    /// Runs before the others, while the keyboard knows nothing yet. Enter translates only when there is a key.
+    func testArrival() {
+        func start(_ env: [String: String]) {
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.words", ""]
+            app.launchEnvironment = env.merging(["LAWHA_NO_LINE": "1"]) { a, _ in a }
+            app.launch()
+            app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+            _ = field.waitForExistence(timeout: 20)
+            field.tap(); sleep(5)
+            dismissTips()
+        }
+        let sea = "Ich gehe morgen ans Meer"
+        start([:])
+        for i in 0..<5 {
+            key("س").tap(); sleep(1); enter.tap()
+            for _ in 0..<12 { if text == sea { break }; usleep(500_000) }
+            shot("0-arrival\(i)")
+            if text == sea { break }
+            app.terminate(); start([:])
+            at(42, 916).tap(); sleep(3); dismissTips()
+        }
+        expect("the key arrives through the keychain", sea, seconds: 1)
+
+        start(["LAWHA_FORGET": "1"])
+        sleep(1); shot("0-nokey")
+        key("س").tap(); sleep(1); enter.tap(); sleep(3)
+        note("without a key Enter gives «\(text)»")
+        delete.tap(); delete.tap()
+        UIPasteboard.general.string = "test-copied"
+        sleep(4); allowPaste(); sleep(2); shot("0-copied")
+        middle.tap(); sleep(2); allowPaste(); sleep(3)
+        key("س").tap(); sleep(1); enter.tap()
+        expect("the key arrives by copying it", sea)
+        app.launchEnvironment = [:]
     }
 
     func testReal() {

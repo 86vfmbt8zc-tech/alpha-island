@@ -77,6 +77,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        takeSettings()
         followHost()
         lookAtPasteboard()
         // The pasteboard tells a keyboard nothing about copies made in other apps, so its counter is read now and then.
@@ -109,6 +110,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        EmojiInk.forget()
         board.cover(with: nil)
         recorder.cool()
     }
@@ -129,12 +131,49 @@ final class KeyboardVC: UIInputViewController {
         guard job == nil, editor.before.hasSuffix(Handshake.tail) else { return }
         job = Task {
             defer { job = nil }
-            let line = await editor.wholeLine()
-            guard let t = Handshake.read(line) else { return }
-            teaching = t
-            Store.save(t)
-            await editor.replaceLine(line, with: "")
+            show(.busy("تصل الإعدادات"))
+            if let t = Handshake.read(await editor.wholeLine()) {
+                teaching = t
+                Store.save(t)
+                Vault.write(t)
+            }
+            guard !teaching.key.isEmpty else { return idle() }
+            await editor.erase(backTo: Handshake.head)
             flash("وصلت الإعدادات، لوحتك جاهزة")
+        }
+    }
+
+    /// Settings the app has left in the keychain.
+    private func takeSettings() {
+        guard hasFullAccess, let t = Vault.read(), t != teaching else { return }
+        #if !targetEnvironment(simulator)
+        guard !t.key.isEmpty else { return }
+        #endif
+        teaching = t
+        Store.save(t)
+        idle()
+    }
+
+    /// A copied key, or a copied settings line. A bare key is taken by itself only when there is none yet.
+    private func learnCopied(_ text: String, asked: Bool = false) {
+        guard let t = Handshake.teaching(in: text, now: teaching) else {
+            if asked { flash("المنسوخ ليس مفتاحًا") }
+            return
+        }
+        guard asked || teaching.key.isEmpty || Handshake.read(text) != nil else { return }
+        teaching = t
+        Store.save(t)
+        Vault.write(t)
+        flash("وصل المفتاح، لوحتك جاهزة")
+    }
+
+    private func pasteKey() {
+        show(.busy("يقرأ المفتاح"))
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = UIPasteboard.general.string ?? ""
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.learnCopied(text, asked: true) }
+            }
         }
     }
 
@@ -159,7 +198,7 @@ final class KeyboardVC: UIInputViewController {
         if let w = swiped { return show(.words(w.words)) }
         if let p = pasted { return show(.paste(p.text.map(Self.oneLine) ?? "صورة", caption: p.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(p))) }
         if !hasFullAccess { return show(.note("فعّل «السماح بالوصول الكامل»")) }
-        if teaching.key.isEmpty { return show(.note("افتح تطبيق «لوحة ألفا» وركّب المفتاح")) }
+        if teaching.key.isEmpty { return show(.ask("انسخ المفتاح ثم اضغط هنا")) }
         show(.idle("الإدخال يترجم إلى \(tongue.into)"))
     }
 
@@ -178,6 +217,7 @@ final class KeyboardVC: UIInputViewController {
         case .fix: takeFix()
         case .undo: undo()
         case .paste: usePasted()
+        case .ask: pasteKey()
         default: break
         }
     }
@@ -335,8 +375,8 @@ final class KeyboardVC: UIInputViewController {
 
     private func lookAtPasteboard() {
         guard hasFullAccess, !isPrivate else { return }
-        Clips.shared.takeNew { [weak self] clip in
-            guard let self, let clip else { return }
+        Clips.shared.takeNew(secret: { [weak self] in self?.learnCopied($0) }) { [weak self] clip in
+            guard let self else { return }
             self.pasted = clip
             (self.board.page as? ClipsView)?.refresh()
             if self.job == nil, self.board.page == nil { self.idle() }

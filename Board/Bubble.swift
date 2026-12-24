@@ -4,14 +4,14 @@ import UIKit
 /// Text placed by its baseline, so every key lines up the way Apple's do whatever the font's line height.
 enum Glyph {
     /// The system font as Arabic uses it: its brackets, slashes and dots differ from the Latin ones, and Apple's keys show these.
-    private static func font(_ size: CGFloat, _ script: Script) -> CTFont {
+    private static func font(_ size: CGFloat, latin: Bool) -> CTFont {
         let plain = UIFont.systemFont(ofSize: size) as CTFont
-        return script == .english ? plain : CTFontCreateUIFontForLanguage(.system, size, "ar" as CFString) ?? plain
+        return latin ? plain : CTFontCreateUIFontForLanguage(.system, size, "ar" as CFString) ?? plain
     }
 
     static func draw(_ s: String, size: CGFloat, script: Script = .arabic, font given: UIFont? = nil, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
-            .font: given.map { $0 as CTFont } ?? font(size, script),
+            .font: given.map { $0 as CTFont } ?? font(size, latin: script == .english && Metrics.isLatin(s)),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
         ]))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
@@ -78,7 +78,7 @@ final class Bubble: UIView {
         let left = max(m, k.minX - 14), right = min(host.bounds.width - m, k.maxX + 14)
         b.path = joined(key: k, head: CGRect(x: left, y: k.minY - rise, width: right - left, height: rise))
         let grow = rise / 69
-        b.single = (Layout.shown(text), k.minY - 22 * grow, Metrics.letter * (1 + 0.69 * grow))
+        b.single = (Layout.shown(text), k.minY - 22 * grow, (script == .english && Metrics.isLatin(text) ? Metrics.text(text, script).size : Metrics.letter) * (1 + 0.69 * grow))
         b.place(in: host)
         return b
     }

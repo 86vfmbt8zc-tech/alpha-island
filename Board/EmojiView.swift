@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 /// The emoji page: Apple does not lend its own to other keyboards.
@@ -103,7 +104,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
     func collectionView(_ c: UICollectionView, cellForItemAt i: IndexPath) -> UICollectionViewCell {
         let cell = c.dequeueReusableCell(withReuseIdentifier: "e", for: i)
-        (cell as? Cell)?.label.text = shown[i.item]
+        (cell as? Cell)?.face.emoji = shown[i.item]
         return cell
     }
 
@@ -117,17 +118,98 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     }
 
     private final class Cell: UICollectionViewCell {
-        let label = UILabel()
+        let face = Face()
         override init(frame: CGRect) {
             super.init(frame: frame)
-            label.font = .systemFont(ofSize: 32)
-            label.textAlignment = .center
-            label.frame = contentView.bounds
-            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            contentView.addSubview(label)
+            face.frame = contentView.bounds
+            face.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            contentView.addSubview(face)
         }
         required init?(coder: NSCoder) { fatalError("not used") }
-        override var isHighlighted: Bool { didSet { label.alpha = isHighlighted ? 0.4 : 1 } }
+        override var isHighlighted: Bool { didSet { face.alpha = isHighlighted ? 0.4 : 1 } }
+    }
+
+    private final class Face: UIView {
+        var emoji = "" { didSet { if emoji != oldValue { setNeedsDisplay() } } }
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isOpaque = false
+            contentMode = .redraw
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func draw(_ rect: CGRect) {
+            guard let ctx = UIGraphicsGetCurrentContext() else { return }
+            EmojiInk.draw(emoji, in: bounds, ctx)
+        }
+    }
+}
+
+/// Draws emoji without keeping them. The system remembers the picture of every emoji it has ever drawn, about 50 KB
+/// each, and never gives it back: a walk through all the pages takes 90 MB, and iOS closes a keyboard long before that.
+/// So a private copy of the font does the drawing, and is thrown away with all it remembers every hundred emoji.
+@MainActor enum EmojiInk {
+    private static let size: CGFloat = 32
+    private static let file = CTFontCopyAttribute(CTFontCreateWithName("AppleColorEmoji" as CFString, size, nil), kCTFontURLAttribute) as? URL
+    private static var font: CTFont?
+    private static var drawn = 0
+    /// Whether the private copy really draws; asked once.
+    private static let works: Bool = {
+        guard let f = fresh(), let c = bitmap(40, 40) else { return false }
+        write("😀", f, at: CGPoint(x: 2, y: 8), c)
+        guard let data = c.data else { return false }
+        let bytes = data.bindMemory(to: UInt8.self, capacity: c.bytesPerRow * 40)
+        let inked = (0..<c.bytesPerRow * 40).reduce(0) { $0 + (bytes[$1] > 60 ? 1 : 0) }
+        NSLog("lawha emoji: private font %@", inked > 800 ? "draws" : "draws nothing")
+        return inked > 800
+    }()
+
+    static func forget() { font = nil; drawn = 0 }
+
+    /// The file is mapped, not read, so it costs no memory of its own.
+    private static func fresh() -> CTFont? {
+        guard let file, let data = try? Data(contentsOf: file, options: .alwaysMapped),
+              let first = (CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor])?.first else { return nil }
+        return CTFontCreateWithFontDescriptor(first, size, nil)
+    }
+
+    private static func bitmap(_ w: Int, _ h: Int) -> CGContext? {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    private static func write(_ e: String, _ f: CTFont, at p: CGPoint, _ ctx: CGContext) {
+        ctx.textPosition = p
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: e, attributes: [.init(kCTFontAttributeName as String): f])), ctx)
+    }
+
+    static func draw(_ e: String, in r: CGRect, _ ctx: CGContext) {
+        autoreleasepool {
+            guard works else { return plain(e, in: r, ctx) }
+            if font == nil || drawn >= 100 { font = fresh(); drawn = 0 }
+            guard let font else { return plain(e, in: r, ctx) }
+            drawn += 1
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: e, attributes: [.init(kCTFontAttributeName as String): font]))
+            var up: CGFloat = 0, down: CGFloat = 0
+            let width = CTLineGetTypographicBounds(line, &up, &down, nil)
+            ctx.saveGState()
+            ctx.textMatrix = .identity
+            ctx.translateBy(x: r.midX - width / 2, y: r.midY + (up - down) / 2)
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.textPosition = .zero
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+        }
+    }
+
+    /// The ordinary way, through a picture of fewer pixels: the system then keeps a third as much.
+    private static func plain(_ e: String, in r: CGRect, _ ctx: CGContext) {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 2
+        let s = NSAttributedString(string: e, attributes: [.font: UIFont.systemFont(ofSize: size)])
+        let box = s.size()
+        UIGraphicsImageRenderer(size: r.size, format: f).image { _ in
+            s.draw(at: CGPoint(x: r.width / 2 - box.width / 2, y: r.height / 2 - box.height / 2))
+        }.draw(in: r)
     }
 }
 

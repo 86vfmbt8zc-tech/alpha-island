@@ -11,6 +11,14 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
+    /// Waits until the app reports a text other than `old`, for half a second at most.
+    private func change(from old: String) async {
+        for _ in 0..<25 {
+            await settle(20)
+            if (proxy.documentContextBeforeInput ?? "") != old { return await settle(10) }
+        }
+    }
+
     /// The end of the text back to the last line break, and whether there was one.
     private func tail(_ s: String) -> (line: String, broke: Bool) {
         guard let n = s.lastIndex(of: "\n") else { return (s, false) }
@@ -30,18 +38,33 @@ final class Editor {
         var line = first.line
         var moved = 0
         for _ in 0..<40 {
-            let step = (proxy.documentContextBeforeInput ?? "").utf16.count
+            let old = proxy.documentContextBeforeInput ?? ""
+            let step = old.utf16.count
             guard step > 0 else { break }
             proxy.adjustTextPosition(byCharacterOffset: -step)
             moved += step
-            await settle()
+            await change(from: old)
             let more = tail(proxy.documentContextBeforeInput ?? "")
             line = more.line + line
             if more.broke || more.line.isEmpty { break }
         }
+        let old = proxy.documentContextBeforeInput ?? ""
         proxy.adjustTextPosition(byCharacterOffset: moved)
-        await settle()
+        await change(from: old)
         return line + end
+    }
+
+    /// Deletes everything before the cursor back to `mark` and `mark` itself, and never past the line it is on.
+    func erase(backTo mark: String) async {
+        for _ in 0..<200 {
+            let all = proxy.documentContextBeforeInput ?? ""
+            let (line, broke) = tail(all)
+            guard !line.isEmpty else { return }
+            let start = line.range(of: mark, options: .backwards)?.lowerBound
+            for _ in 0..<line.distance(from: start ?? line.startIndex, to: line.endIndex) { proxy.deleteBackward() }
+            await change(from: all)
+            if start != nil || broke { return }
+        }
     }
 
     /// Puts `text` in the place of the line. `line` must be what `wholeLine` has just returned.

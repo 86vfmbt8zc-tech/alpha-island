@@ -61,12 +61,12 @@ enum Metrics {
     /// Size and baseline of a key's text, from the top of a 45-point key. Letters and digits share one line;
     /// Apple centres each sign on its own, in its own size.
     static func text(_ s: String, _ script: Script) -> (size: CGFloat, baseline: CGFloat) {
-        guard script == .english, let c = s.unicodeScalars.first else { return signs[s] ?? (23, 29) }
-        if c.properties.isLowercase { return (25, 29) }
-        return latinSigns[s] ?? (23, 30)
+        guard script == .english, isLatin(s) else { return signs[s] ?? (23, 29) }
+        return s.unicodeScalars.first!.properties.isLowercase ? (25, 29) : (21.6, 29)
     }
 
-    private static let latinSigns: [String: (CGFloat, CGFloat)] = [:]
+    /// Apple's English keys carry the same signs as its Arabic ones, apart from these two.
+    static func isLatin(_ s: String) -> Bool { s == ";" || s == "%" || s.contains { $0.isLetter || $0.isNumber } }
 
     private static let signs: [String: (CGFloat, CGFloat)] = [
         "-": (23, 27.7), "/": (21.9, 27.4), "\\": (21.9, 27.4), "|": (19.4, 26.5), "_": (23, 32.3), "~": (24, 28.4),

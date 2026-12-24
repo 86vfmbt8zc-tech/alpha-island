@@ -59,4 +59,27 @@ enum Handshake {
               let data = Data(base64Encoded: String(text[a.upperBound..<b.lowerBound])) else { return nil }
         return try? JSONDecoder().decode(Teaching.self, from: data)
     }
+
+    /// Whether this is a Gemini key and nothing else.
+    static func isKey(_ text: String) -> Bool {
+        #if targetEnvironment(simulator)
+        if text.hasPrefix("test-") { return true }
+        #endif
+        return (text.hasPrefix("AIza") || text.hasPrefix("AQ.")) && (30...200).contains(text.count)
+            && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+    }
+
+    /// The settings a copied text brings: the whole line, or only the key.
+    static func teaching(in copied: String, now: Teaching) -> Teaching? {
+        if let t = read(copied) { return t }
+        let key = copied.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isKey(key) else { return nil }
+        var t = now
+        t.key = key
+        return t
+    }
+
+    static func isSecret(_ copied: String) -> Bool {
+        copied.contains(head) || isKey(copied.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }

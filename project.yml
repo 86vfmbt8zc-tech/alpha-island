@@ -30,6 +30,8 @@ targets:
         NSMicrophoneUsageDescription: لتكتب اللوحة ما تقوله بصوتك.
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha, ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
+      # Only for the simulator: on the phone the signer gives both parts the same entitlements.
+      configs: { Debug: { CODE_SIGN_ENTITLEMENTS: UITests/Shared.entitlements } }
   LawhaKeys:
     type: app-extension
     platform: iOS
@@ -53,6 +55,7 @@ targets:
             RequestsOpenAccess: true
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha.keys }
+      configs: { Debug: { CODE_SIGN_ENTITLEMENTS: UITests/Shared.entitlements } }
   LawhaUITests:
     type: bundle.ui-testing
     platform: iOS
