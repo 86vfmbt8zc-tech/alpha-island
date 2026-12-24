@@ -176,6 +176,15 @@ final class LookTest: XCTestCase {
         app.launchEnvironment = [:]
     }
 
+    func testOld() {
+        open()
+        reachOurs()
+        shot("new")
+        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
+        old.launch(); sleep(6)
+        for i in 0..<4 { shot("old\(i)"); at(42, 916).tap(); sleep(4) }
+    }
+
     func testReal() {
         open()
         reachOurs()

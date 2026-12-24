@@ -121,6 +121,15 @@ final class KeyboardVC: UIInputViewController {
     deinit { NSLog("lawha memory: a keyboard goes") }
     #endif
 
+    #if DEBUG
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        var v: UIView? = view, line = ""
+        while let x = v { line += "\(type(of: x)) \(x.frame.integral) safe \(x.safeAreaInsets.top) | "; v = x.superview }
+        NSLog("lawha place screen %@ in-window %@ %@", "\(UIScreen.main.bounds.size)", "\(view.convert(view.bounds, to: nil).integral)", line)
+    }
+    #endif
+
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         EmojiInk.forget()

@@ -56,11 +56,23 @@ targets:
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha.keys }
       configs: { Debug: { CODE_SIGN_ENTITLEMENTS: UITests/Shared.entitlements } }
+  # Not in the IPA: an app in the older design, to see the keyboard there too.
+  OldHost:
+    type: application
+    platform: iOS
+    sources: [Old]
+    info:
+      path: Old/Info.plist
+      properties:
+        UIDesignRequiresCompatibility: true
+        UILaunchScreen: {}
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.oldhost }
   LawhaUITests:
     type: bundle.ui-testing
     platform: iOS
     sources: [UITests]
-    dependencies: [{ target: Lawha }]
+    dependencies: [{ target: Lawha }, { target: OldHost }]
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha.uitests, GENERATE_INFOPLIST_FILE: YES }
 schemes:
