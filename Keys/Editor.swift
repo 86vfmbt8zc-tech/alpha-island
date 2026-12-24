@@ -11,11 +11,15 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
-    /// Waits until the app reports a text other than `old`, for half a second at most.
+    /// Waits until the app reports a text other than `old`, for half a second at most. Right after a change it
+    /// reports no text at all for a moment, so «nothing» counts only when it lasts.
     private func change(from old: String) async {
+        var empty = 0
         for _ in 0..<25 {
             await settle(20)
-            if (proxy.documentContextBeforeInput ?? "") != old { return await settle(10) }
+            let now = proxy.documentContextBeforeInput ?? ""
+            empty = now.isEmpty ? empty + 1 : 0
+            if now != old, !now.isEmpty || empty > 12 { return await settle(10) }
         }
     }
 

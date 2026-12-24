@@ -166,6 +166,25 @@ final class KeysView: UIView {
         rebuild()
     }
 
+    /// iOS may hold on to a keyboard long after it has left the screen, and each one held costs memory.
+    /// So the keys go when the view has been away for a second, and come back with it.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            if rows.isEmpty { rebuild() }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.window == nil else { return }
+                for r in self.rows { for c in r { c.removeFromSuperview() } }
+                self.rows = []
+                self.swipe = nil
+                self.swipeKeys = nil
+            }
+        }
+    }
+
     /// Forgets every finger, for when the keyboard leaves the screen.
     func letGo() { for (t, p) in presses { drop(t, p) } }
 

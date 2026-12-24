@@ -108,6 +108,11 @@ final class KeyboardVC: UIInputViewController {
         Store.saveWords()
     }
 
+    #if DEBUG
+    private let counted: Void = NSLog("lawha memory: a keyboard comes")
+    deinit { NSLog("lawha memory: a keyboard goes") }
+    #endif
+
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         EmojiInk.forget()
@@ -313,9 +318,14 @@ final class KeyboardVC: UIInputViewController {
 
     // MARK: Swiping
 
+    /// One for all the keyboards of this process, which come and go with every field.
+    private static var reader: (script: Script, keys: Swipe.Keys, value: Swipe)?
+
     /// Reads the word list for the alphabet on screen; only one is kept in memory.
     private func loadWords(_ keys: Swipe.Keys) {
+        if let r = Self.reader, r.script == script, r.keys == keys { return board.keys.swipe = r.value }
         board.keys.swipe = nil
+        Self.reader = nil
         guard let url = Bundle(for: KeyboardVC.self).url(forResource: script == .arabic ? "ar" : "en", withExtension: "txt") else { return }
         var own = Store.words(script)
         for w in teaching.words { own[w] = 30 }
@@ -324,7 +334,11 @@ final class KeyboardVC: UIInputViewController {
             guard let list = try? String(contentsOf: url, encoding: .utf8) else { return }
             let reader = Swipe(keys: keys, list: list, own: own)
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { if self?.script == now { self?.board.keys.swipe = reader } }
+                MainActor.assumeIsolated {
+                    guard self?.script == now else { return }
+                    Self.reader = (now, keys, reader)
+                    self?.board.keys.swipe = reader
+                }
             }
         }
     }
