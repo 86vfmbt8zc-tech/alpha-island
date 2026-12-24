@@ -131,9 +131,12 @@ final class KeyboardVC: UIInputViewController {
         capitals()
     }
 
+    /// The settings line has been answered; once is enough.
+    private var welcomed = false
+
     /// Takes the settings line out of the field the app has put it in.
     private func learn() {
-        guard job == nil, editor.before.hasSuffix(Handshake.tail) else { return }
+        guard job == nil, !welcomed, editor.before.hasSuffix(Handshake.tail) else { return }
         job = Task {
             defer { job = nil }
             show(.busy("تصل الإعدادات"))
@@ -143,6 +146,7 @@ final class KeyboardVC: UIInputViewController {
                 Vault.write(t)
             }
             guard !teaching.key.isEmpty else { return idle() }
+            welcomed = true
             textDocumentProxy.insertText(Handshake.done)
             flash("وصلت الإعدادات، لوحتك جاهزة")
         }
@@ -433,7 +437,7 @@ final class KeyboardVC: UIInputViewController {
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard !Task.isCancelled, job == nil else { return }
             let text = editor.before
-            guard text.count >= 3, text.contains(where: \.isLetter), text != checked else { return }
+            guard text.count >= 3, text.contains(where: \.isLetter), text != checked, !text.contains(Handshake.tail) else { return }
             checked = text
             guard let found = try? await Brain.fixes(text, teaching), !Task.isCancelled, job == nil, editor.before == text else { return }
             fixes = found.filter { Editor.find($0.wrong, in: text) != nil }

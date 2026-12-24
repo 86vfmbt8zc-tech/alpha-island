@@ -63,7 +63,13 @@ struct TryScreen: View {
             var text: Binding<String>
             init(text: Binding<String>) { self.text = text }
             func textViewDidChange(_ v: UITextView) {
-                if v.text.contains(Handshake.head), v.text.hasSuffix(Handshake.done) { v.text = "" }
+                let line = v.text.contains(Handshake.head) && v.text.hasSuffix(Handshake.done)
+                if line || v.text == Handshake.done {
+                    v.text = ""
+                    // A keyboard is not told of a change the app makes by itself; opening the field anew tells it.
+                    v.resignFirstResponder()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { v.becomeFirstResponder() }
+                }
                 text.wrappedValue = v.text
             }
         }
