@@ -1,0 +1,128 @@
+import CoreText
+import UIKit
+
+/// Text placed by its baseline, so every key lines up the way Apple's do whatever the font's line height.
+enum Glyph {
+    static func draw(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
+            .font: UIFont.systemFont(ofSize: size, weight: weight),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
+        ]))
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        ctx.saveGState()
+        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.textPosition = CGPoint(x: x - width / 2, y: y)
+        CTLineDraw(line, ctx)
+        ctx.restoreGState()
+    }
+}
+
+/// What rises from a pressed key: the letter enlarged, or after a long press the letters hidden under it.
+final class Bubble: UIView {
+    private var path = UIBezierPath()
+    private var single: (text: String, baseline: CGFloat, size: CGFloat)?
+    private var list: [String] = []
+    private var cells: [CGRect] = []
+    private var selected = 0
+
+    /// The letter that will be typed when the finger lifts.
+    var chosen: String? { list.isEmpty ? nil : list[selected] }
+
+    private init(host: UIView) {
+        super.init(frame: host.bounds)
+        isOpaque = false
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+        host.addSubview(self)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The enlarged letter, joined to its key.
+    static func over(_ cell: KeyCell, in keys: UIView, text: String) -> Bubble? {
+        guard let host = keys.superview else { return nil }
+        let b = Bubble(host: host)
+        let k = keys.convert(cell.frame, to: host)
+        let m = Metrics.margin
+        // 69 points on Apple's; the top row has less room because a keyboard cannot draw above itself.
+        let rise = min(69, k.minY - 2)
+        let left = max(m, k.minX - 14), right = min(host.bounds.width - m, k.maxX + 14)
+        b.path = joined(key: k, head: CGRect(x: left, y: k.minY - rise, width: right - left, height: rise))
+        let grow = rise / 69
+        b.single = (Layout.shown(text), k.minY - 22 * grow, Metrics.letter * (1 + 0.69 * grow))
+        return b
+    }
+
+    /// A row of choices.
+    static func over(_ cell: KeyCell, in keys: UIView, more: Layout.More) -> Bubble? {
+        guard let host = keys.superview else { return nil }
+        let b = Bubble(host: host)
+        let k = keys.convert(cell.frame, to: host)
+        let height = min(68, k.minY - 5 - 2)
+        let pad = 10 * height / 68, cellWidth: CGFloat = 37.5
+        let n = CGFloat(more.list.count), side: CGFloat = 10
+        let width = n * cellWidth + 2 * side
+        // The starting choice sits over the key, pushed in where the screen ends.
+        let wanted = k.midX - side - (CGFloat(more.start) + 0.5) * cellWidth
+        let x = max(m0, min(wanted, host.bounds.width - m0 - width))
+        let box = CGRect(x: x, y: k.minY - 5 - height, width: width, height: height)
+        b.path = UIBezierPath(roundedRect: box, cornerRadius: 10)
+        b.cells = (0..<more.list.count).map {
+            CGRect(x: box.minX + side + CGFloat($0) * cellWidth, y: box.minY + pad, width: cellWidth, height: height - 2 * pad)
+        }
+        b.list = more.list
+        b.selected = more.start
+        return b
+    }
+
+    private static let m0: CGFloat = 4.67
+
+    func select(at p: CGPoint) {
+        guard let first = cells.first else { return }
+        let i = max(0, min(cells.count - 1, Int(((p.x - first.minX) / first.width).rounded(.down))))
+        if i != selected {
+            selected = i
+            setNeedsDisplay()
+        }
+    }
+
+    private static func joined(key k: CGRect, head h: CGRect) -> UIBezierPath {
+        let r: CGFloat = 11, c = Metrics.corner
+        let shoulder = k.minY - 15, waist = k.minY + 8
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: h.minX, y: h.minY + r))
+        p.addQuadCurve(to: CGPoint(x: h.minX + r, y: h.minY), controlPoint: CGPoint(x: h.minX, y: h.minY))
+        p.addLine(to: CGPoint(x: h.maxX - r, y: h.minY))
+        p.addQuadCurve(to: CGPoint(x: h.maxX, y: h.minY + r), controlPoint: CGPoint(x: h.maxX, y: h.minY))
+        p.addLine(to: CGPoint(x: h.maxX, y: shoulder))
+        p.addCurve(to: CGPoint(x: k.maxX, y: waist), controlPoint1: CGPoint(x: h.maxX, y: shoulder + 12), controlPoint2: CGPoint(x: k.maxX, y: waist - 13))
+        p.addLine(to: CGPoint(x: k.maxX, y: k.maxY - c))
+        p.addQuadCurve(to: CGPoint(x: k.maxX - c, y: k.maxY), controlPoint: CGPoint(x: k.maxX, y: k.maxY))
+        p.addLine(to: CGPoint(x: k.minX + c, y: k.maxY))
+        p.addQuadCurve(to: CGPoint(x: k.minX, y: k.maxY - c), controlPoint: CGPoint(x: k.minX, y: k.maxY))
+        p.addLine(to: CGPoint(x: k.minX, y: waist))
+        p.addCurve(to: CGPoint(x: h.minX, y: shoulder), controlPoint1: CGPoint(x: k.minX, y: waist - 13), controlPoint2: CGPoint(x: h.minX, y: shoulder + 12))
+        p.close()
+        return p
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        Palette.bubble.setFill()
+        path.fill()
+        Palette.bubbleEdge.setStroke()
+        path.lineWidth = 1 / 3
+        path.stroke()
+        if let s = single {
+            Glyph.draw(s.text, size: s.size, center: path.bounds.midX, baseline: s.baseline, color: .label, in: ctx)
+        }
+        for (i, c) in cells.enumerated() {
+            let on = i == selected
+            if on {
+                UIColor.systemBlue.setFill()
+                UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
+            }
+            Glyph.draw(Layout.shown(list[i]), size: Metrics.letter * 0.92, center: c.midX, baseline: c.minY + c.height * 0.635, color: on ? .white : .label, in: ctx)
+        }
+    }
+}

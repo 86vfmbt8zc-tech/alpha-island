@@ -1,0 +1,106 @@
+name: Keyboard
+
+on:
+  push:
+    branches: [keyboard]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keyboard
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Let the test build reach the stand-in server
+        run: /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" Keys/Info.plist
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | tee /tmp/kb-build.log | grep -E "error:|BUILD"
+      - name: Boot simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          DATA=~/Library/Developer/CoreSimulator/Devices/$UDID/data
+          mkdir -p "$DATA/Library/Preferences"
+          G="$DATA/Library/Preferences/.GlobalPreferences.plist"
+          defaults write "$G" AppleLanguages -array ar en
+          defaults write "$G" AppleLocale "ar_IT@numbers=arab"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
+          xcrun simctl spawn "$UDID" defaults write -g AppleKeyboards -array "com.dh4hr1.lawha.keys" "ar@sw=Arabic;hw=Automatic" "emoji@sw=Emoji"
+          xcrun simctl spawn "$UDID" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl privacy "$UDID" grant microphone com.dh4hr1.lawha
+          # «السماح بالوصول الكامل»
+          DB="$DATA/Library/TCC/TCC.db"
+          for id in com.dh4hr1.lawha com.dh4hr1.lawha.keys; do
+            sqlite3 "$DB" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version) VALUES ('kTCCServiceKeyboardNetwork', '$id', 0, 2, 2, 1);"
+          done
+          sqlite3 "$DB" "SELECT service, client, auth_value FROM access;" > /tmp/kb-access.txt; cat /tmp/kb-access.txt
+          xcrun simctl launch "$UDID" com.dh4hr1.lawha; sleep 15; xcrun simctl terminate "$UDID" com.dh4hr1.lawha || true
+      - name: Look and try
+        run: |
+          python3 UITests/mock.py &
+          MOCK=$!
+          xcrun simctl io "$UDID" recordVideo --codec=h264 /tmp/kb.mp4 &
+          REC=$!
+          set +e
+          CODE=0
+          for L in light dark; do
+            xcrun simctl ui "$UDID" appearance $L; sleep 3
+            TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
+              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $([ $L = dark ] && echo "-only-testing:LawhaUITests/LookTest/testPlanes") \
+              test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
+          done
+          kill -INT $REC; sleep 4; kill $MOCK
+          xcrun simctl spawn "$UDID" log show --style compact --last 25m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -iE "lawha|error|fault|capture|denied" | cut -c1-300 | tail -n 300 > /tmp/kb-system.txt || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lawha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
+          cat /tmp/kb-*-notes.txt
+          grep -hE "error:|Test Case.*(passed|failed)" /tmp/kb-test-*.txt | cut -c1-300
+          exit $CODE
+      - name: Publish pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out && cp /tmp/kb* out/ && (cd out && zip -qr ../look.zip .)
+          gh release create "keyboard-look-${{ github.run_number }}" look.zip $(ls /tmp/kb-*preview*.png /tmp/kb-*letters.png 2>/dev/null) --title "keyboard-look-${{ github.run_number }}" --notes "صور لوحة ألفا من المحاكي" --prerelease --target keyboard
+
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Build app (no signing)
+        run: |
+          set -o pipefail
+          xcodebuild -project Lawha.xcodeproj -scheme Lawha -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build 2>&1 | tee /tmp/kb-ipa.log | grep -E "error:|BUILD" | tail -n 40
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Lawha.app
+          test -d "$APP/PlugIns/LawhaKeys.appex"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry Keyboard.ipa Payload
+          ls -la Keyboard.ipa
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "keyboard-${{ github.run_number }}" Keyboard.ipa --title "لوحة ألفا 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target keyboard

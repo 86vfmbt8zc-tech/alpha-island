@@ -1,16 +1,23 @@
 import Foundation
 
-/// اللغة التي تخرج بها الرسالة عند ضغط «إدخال».
+/// The language a message comes out in when Enter is pressed.
 enum Tongue: String, Codable, CaseIterable {
-    case german, italian, english, french, fusha
+    case german, italian, english
 
     var name: String {
         switch self {
         case .german: "ألماني"
         case .italian: "إيطالي"
         case .english: "إنجليزي"
-        case .french: "فرنسي"
-        case .fusha: "فصحى"
+        }
+    }
+
+    /// «إلى …»
+    var into: String {
+        switch self {
+        case .german: "الألمانية"
+        case .italian: "الإيطالية"
+        case .english: "الإنجليزية"
         }
     }
 
@@ -20,9 +27,12 @@ enum Tongue: String, Codable, CaseIterable {
         case .german: "German"
         case .italian: "Italian"
         case .english: "English"
-        case .french: "French"
-        case .fusha: "Modern Standard Arabic"
         }
+    }
+
+    var next: Tongue {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
 }
 
@@ -34,10 +44,10 @@ struct Teaching: Codable, Equatable {
 }
 
 /// Sideloaded apps lose App Groups when they are re-signed, so the app hands its settings over
-/// through the text field itself: it writes this one line, the keyboard swallows it.
+/// through a text field: the field holds this one line, and the keyboard swallows it.
 enum Handshake {
-    private static let head = "لوحة٪"
-    private static let tail = "٪تم"
+    static let head = "لوحة٪"
+    static let tail = "٪تم"
 
     static func line(_ t: Teaching) -> String {
         let body = (try? JSONEncoder().encode(t).base64EncodedString()) ?? ""
@@ -49,8 +59,4 @@ enum Handshake {
               let data = Data(base64Encoded: String(text[a.upperBound..<b.lowerBound])) else { return nil }
         return try? JSONDecoder().decode(Teaching.self, from: data)
     }
-
-    /// The keyboard's answer, read by the app.
-    static let ok = "٪وصل٪"
-    static let noAccess = "٪مقفل٪"
 }

@@ -11,13 +11,20 @@ final class Recorder: NSObject {
     var onLevel: ((Float) -> Void)?
     var onStarted: (() -> Void)?
     var onEnded: ((String) -> Void)?
+    /// The longest recording has been reached.
+    var onFull: (() -> Void)?
 
-    private(set) var recording = false
+    /// The microphone is on or being opened.
+    var isOn: Bool { recording || wantsStart }
+    private var recording = false
     private var ready = false
     private var wantsStart = false
     private var pcm = Data()
     private var web: WKWebView?
     private var beat: Timer?
+    /// WebKit can stay silent instead of failing; after this long without sound the attempt is over.
+    private static let patience: TimeInterval = 8
+    private var lastSound = Date()
 
     /// The page must stay inside the visible keyboard; WebKit freezes it otherwise.
     func warm(in view: UIView) {
@@ -28,6 +35,10 @@ final class Recorder: NSObject {
         c.mediaTypesRequiringUserActionForPlayback = []
         c.websiteDataStore = .nonPersistent()
         c.userContentController.add(Relay(self), name: "capture")
+        #if targetEnvironment(simulator)
+        // The build machine has no microphone; WebKit's own test tone stands in for one.
+        c.preferences.setValue(true, forKey: "mockCaptureDevicesEnabled")
+        #endif
         let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: c)
         w.uiDelegate = self
         w.navigationDelegate = self
@@ -57,15 +68,24 @@ final class Recorder: NSObject {
         guard !recording else { return }
         warm(in: view)
         pcm = Data()
+        lastSound = Date()
+        beat?.invalidate()
+        beat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
         guard ready else { wantsStart = true; return }
         recording = true
-        beat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.web?.evaluateJavaScript("captureHeartbeat(); 0") }
-        }
         web?.evaluateJavaScript("startCapture(); 0") { [weak self] _, e in
             guard let e else { return }
             MainActor.assumeIsolated { self?.fail(e.localizedDescription) }
         }
+    }
+
+    private func tick() {
+        if Date().timeIntervalSince(lastSound) > Self.patience { return fail("silent") }
+        guard recording else { return }
+        web?.evaluateJavaScript("captureHeartbeat(); 0")
+        if Double(pcm.count) > Self.limit * 32_000 { onFull?() }
     }
 
     /// Ends the recording and hands over what was heard.
@@ -84,8 +104,8 @@ final class Recorder: NSObject {
     }
 
     private func fail(_ why: String) {
-        guard recording || wantsStart else { return }
-        end()
+        guard isOn else { return }
+        cool()          // the next attempt starts from a clean page
         onEnded?(why)
     }
 
@@ -99,6 +119,7 @@ final class Recorder: NSObject {
         case "audio":
             guard recording, let s = m["data"] as? String, let d = Data(base64Encoded: s) else { return }
             pcm.append(d)
+            lastSound = Date()
             onLevel?((m["rms"] as? NSNumber)?.floatValue ?? 0)
         case "interrupted", "failed": fail(m["reason"] as? String ?? type)
         default: break

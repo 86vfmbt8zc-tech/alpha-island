@@ -14,32 +14,35 @@ targets:
   Lawha:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources: [App, Board, Shared]
     dependencies: [{ target: LawhaKeys }]
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: لوحة ألفا
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ar
         CFBundleLocalizations: [ar]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
-        NSMicrophoneUsageDescription: باش تحكي ولوحتك تكتب كلامك.
-        NSSpeechRecognitionUsageDescription: باش تحوّل صوتك إلى كتابة.
+        NSMicrophoneUsageDescription: لتكتب اللوحة ما تقوله بصوتك.
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha }
   LawhaKeys:
     type: app-extension
     platform: iOS
-    sources: [Keys, Shared]
+    sources: [Keys, Board, Shared]
     info:
       path: Keys/Info.plist
       properties:
         CFBundleDisplayName: لوحة ألفا
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ar
-        NSMicrophoneUsageDescription: باش تحكي ولوحتك تكتب كلامك.
-        NSSpeechRecognitionUsageDescription: باش تحوّل صوتك إلى كتابة.
+        CFBundleLocalizations: [ar]
+        NSMicrophoneUsageDescription: لتكتب اللوحة ما تقوله بصوتك.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: LawhaKeys.KeyboardVC

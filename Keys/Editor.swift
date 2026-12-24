@@ -1,7 +1,7 @@
 import UIKit
 
 /// Reads and rewrites the line being typed through the only door a keyboard has: `textDocumentProxy`.
-/// Every step leaves the host app a moment to catch up, otherwise it reports stale text.
+/// The app on the other side answers a little late, so every step gives it a moment and then checks.
 @MainActor
 final class Editor {
     private unowned let host: UIInputViewController
@@ -11,64 +11,86 @@ final class Editor {
 
     private func settle(_ ms: UInt64 = 45) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
 
-    private func tail(_ s: String) -> (String, Bool) {
+    /// The end of the text back to the last line break, and whether there was one.
+    private func tail(_ s: String) -> (line: String, broke: Bool) {
         guard let n = s.lastIndex(of: "\n") else { return (s, false) }
         return (String(s[s.index(after: n)...]), true)
     }
 
     /// The part of the line before the cursor, as the app reports it right now.
-    var before: String { tail(proxy.documentContextBeforeInput ?? "").0 }
+    var before: String { tail(proxy.documentContextBeforeInput ?? "").line }
     var after: String { String((proxy.documentContextAfterInput ?? "").prefix { $0 != "\n" }) }
 
-    /// The whole line, even when the app only shows the keyboard its last few sentences.
+    /// The whole line. An app may show the keyboard only the last few sentences, so a long line is
+    /// read by walking the cursor back and then returning it.
     func wholeLine() async -> String {
-        var line = before
+        let first = tail(proxy.documentContextBeforeInput ?? "")
         let end = after
-        let hitBreak = tail(proxy.documentContextBeforeInput ?? "").1
-        if !hitBreak, line.utf16.count > 100 {
-            var moved = 0
-            for _ in 0..<12 {
-                let step = (proxy.documentContextBeforeInput ?? "").utf16.count
-                guard step > 0 else { break }
-                proxy.adjustTextPosition(byCharacterOffset: -step)
-                moved += step
-                await settle()
-                let (more, stop) = tail(proxy.documentContextBeforeInput ?? "")
-                line = more + line
-                if stop || more.isEmpty { break }
-            }
-            proxy.adjustTextPosition(byCharacterOffset: moved)
+        guard !first.broke, first.line.utf16.count > 100 else { return first.line + end }
+        var line = first.line
+        var moved = 0
+        for _ in 0..<40 {
+            let step = (proxy.documentContextBeforeInput ?? "").utf16.count
+            guard step > 0 else { break }
+            proxy.adjustTextPosition(byCharacterOffset: -step)
+            moved += step
             await settle()
+            let more = tail(proxy.documentContextBeforeInput ?? "")
+            line = more.line + line
+            if more.broke || more.line.isEmpty { break }
         }
+        proxy.adjustTextPosition(byCharacterOffset: moved)
+        await settle()
         return line + end
     }
 
-    /// Replaces the line with `text`. The line must be the one `wholeLine` returned.
+    /// Puts `text` in the place of the line. `line` must be what `wholeLine` has just returned.
     func replaceLine(_ line: String, with text: String) async {
         let end = after
         if !end.isEmpty {
             proxy.adjustTextPosition(byCharacterOffset: end.utf16.count)
             await settle()
         }
-        var left = line.count
-        for _ in 0..<6 {
-            for _ in 0..<left { proxy.deleteBackward() }
-            await settle(60)
-            left = before.count          // a mark on a letter can take a delete of its own
-            if left == 0 { break }
+        for _ in 0..<line.count { proxy.deleteBackward() }
+        // An Arabic mark can take a delete of its own, which leaves a few letters. Only what is still
+        // the start of this same line is deleted, never the line above.
+        for _ in 0..<12 {
+            await settle(40)
+            let left = before
+            if left.isEmpty { break }
+            if left.count < line.count, line.hasPrefix(left) {
+                for _ in 0..<left.count { proxy.deleteBackward() }
+            }
         }
         proxy.insertText(text)
         await settle(60)
     }
 
-    /// Swaps one word before the cursor, leaving the cursor where it was.
+    /// The last place `word` stands on its own in `text`.
+    static func find(_ word: String, in text: String) -> Range<String.Index>? {
+        func isPart(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+        var end = text.endIndex
+        while let r = text.range(of: word, options: .backwards, range: text.startIndex..<end) {
+            let free = (r.lowerBound == text.startIndex || !isPart(text[text.index(before: r.lowerBound)]))
+                && (r.upperBound == text.endIndex || !isPart(text[r.upperBound]))
+            if free { return r }
+            end = r.lowerBound
+        }
+        return nil
+    }
+
+    /// Corrects one word before the cursor and leaves the cursor where it was.
     func swap(_ fix: Fix) async -> Bool {
         let line = before
-        guard let r = line.range(of: fix.wrong, options: .backwards) else { return false }
+        guard let r = Self.find(fix.wrong, in: line) else { return false }
         let rest = line[r.upperBound...].utf16.count
         if rest > 0 {
             proxy.adjustTextPosition(byCharacterOffset: -rest)
             await settle()
+            guard before.hasSuffix(fix.wrong) else {
+                proxy.adjustTextPosition(byCharacterOffset: rest)
+                return false
+            }
         }
         for _ in 0..<fix.wrong.count { proxy.deleteBackward() }
         proxy.insertText(fix.right)

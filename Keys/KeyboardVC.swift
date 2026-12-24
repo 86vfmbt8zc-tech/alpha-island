@@ -1,225 +1,317 @@
+import AVFoundation
 import UIKit
 
-/// الصنف الرئيسي للوحة: يربط المفاتيح بالحقل، بالتصحيح، بالترجمة، وبالإملاء الصوتي.
+/// The keyboard itself: keys go to the text, pauses go to the corrector, Enter goes to the translator.
 final class KeyboardVC: UIInputViewController {
-    private var board: KeyboardView!
+    private let board = KeyboardView()
     private lazy var editor = Editor(self)
     private let recorder = Recorder()
-    private var teaching = Teaching()
-    private var tongue: Tongue = .german
+    private var teaching = Store.read()
+    private var tongue = Store.tongue()
 
-    private var fixJob: Task<Void, Never>?
-    private var shownFix: Fix?
-    private var idleStatus = ""
+    /// A translation, a transcription or an undo in progress; one at a time.
+    private var job: Task<Void, Never>?
+    private var checking: Task<Void, Never>?
+    private var resting: Task<Void, Never>?
+    private var fixes: [Fix] = []
+    private var checked = ""
+    private var translated: (from: String, to: String)?
+    private var lastSpace = Date.distantPast
+
+    /// Apple's key click needs an input view that asks for it.
+    private final class ClickView: UIInputView, UIInputViewAudioFeedback {
+        var enableInputClicksWhenVisible: Bool { true }
+    }
+
+    override func loadView() {
+        let v = ClickView(frame: .zero, inputViewStyle: .keyboard)
+        v.allowsSelfSizing = true
+        view = v
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        teaching = Store.read()
-        tongue = Store.tongue()
-        board = KeyboardView(frame: .zero)
+        // This keyboard brings its own microphone, so the system leaves its button out.
+        hasDictationKey = true
+        board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.translatesAutoresizingMaskIntoConstraints = false
-        board.use(easternDigits: digitsAreEastern())
         view.addSubview(board)
+        let height = view.heightAnchor.constraint(equalToConstant: Metrics.total(UIScreen.main.bounds.width))
+        height.priority = .init(999)
         NSLayoutConstraint.activate([
             board.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             board.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             board.topAnchor.constraint(equalTo: view.topAnchor),
             board.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            height,
         ])
-        board.heightAnchor.constraint(equalToConstant: 291).isActive = true
-        wire()
-        board.setLang(tongue.name)
-        showIdle()
-        recorder.onLevel = { [weak self] rms in self?.meter(rms) }
-        recorder.onStarted = { [weak self] in self?.board.setStatus("يسمعك… اضغط المايك للإرسال", gold: true) }
-        recorder.onEnded = { [weak self] why in self?.micFailed(why) }
+
+        board.act = { [weak self] in self?.press($0) }
+        board.strip.onLang = { [weak self] in self?.nextTongue() }
+        board.strip.onMic = { [weak self] in self?.microphone() }
+        board.strip.onMiddle = { [weak self] in self?.middle() }
+        board.strip.setLang(tongue.name)
+        recorder.onStarted = { [weak self] in self?.board.strip.set(.listening) }
+        recorder.onLevel = { [weak self] in self?.board.strip.level($0) }
+        recorder.onEnded = { [weak self] in self?.microphoneFailed($0) }
+        recorder.onFull = { [weak self] in self?.finishDictation() }
+        idle()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        followHost()
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        board.keys.showsGlobe = needsInputModeSwitchKey
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         recorder.cool()
-        fixJob?.cancel()
+        checking?.cancel()
+        job?.cancel()
+        board.keys.letGo()
     }
 
-    private func wire() {
-        board.onCap = { [weak self] cap in self?.key(cap) }
-        board.onLang = { [weak self] in self?.cycleLang() }
-        board.onShift = {}
-        board.onMic = { [weak self] in self?.micTapped() }
+    override func textDidChange(_ textInput: UITextInput?) {
+        super.textDidChange(textInput)
+        followHost()
     }
 
-
-
-    override func textDidChange(_ proxy: UITextInput?) {
-        super.textDidChange(proxy)
-        swallowHandshake()
+    private func followHost() {
+        board.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
+        learn()
     }
 
-    /// The app writes one line into the field; the keyboard eats it and keeps the key.
-    private func swallowHandshake() {
-        guard let before = textDocumentProxy.documentContextBeforeInput, before.contains("لوحة٪"), before.contains("٪تم"),
-              let t = Handshake.read(before) else { return }
-        let marker = before.range(of: "لوحة٪")!
-        let tail = before.range(of: "٪تم", range: marker.lowerBound..<before.endIndex)!
-        let count = before.distance(from: marker.lowerBound, to: tail.upperBound)
-        for _ in 0..<count { textDocumentProxy.deleteBackward() }
-        teaching = t
-        Store.save(t)
-        board.setStatus("وصل المفتاح، لوحتك جاهزة ✓", gold: true)
-        showIdleLater()
+    /// Takes the settings line out of the field the app has put it in.
+    private func learn() {
+        guard job == nil, editor.before.hasSuffix(Handshake.tail) else { return }
+        job = Task {
+            defer { job = nil }
+            let line = await editor.wholeLine()
+            guard let t = Handshake.read(line) else { return }
+            teaching = t
+            Store.save(t)
+            await editor.replaceLine(line, with: "")
+            flash("وصلت الإعدادات، لوحتك جاهزة")
+        }
     }
 
-    // MARK: المفاتيح
-    private func key(_ cap: Cap) {
-        switch cap {
-        case .letter(let s):
-            textDocumentProxy.insertText(s)
-            scheduleCheck()
-        case .space:
-            textDocumentProxy.insertText(" ")
-            scheduleCheck(now: true)
-        case .delete:
-            if let fix = shownFix { dismissFix(fix) }
-            textDocumentProxy.deleteBackward()
-            scheduleCheck()
-        case .globe:
-            advanceToNextInputMode()
-        case .ret:
-            onReturn()
+    // MARK: Strip
+
+    private func show(_ s: StripView.Show) {
+        resting?.cancel()
+        board.strip.set(s)
+    }
+
+    private func flash(_ text: String) {
+        show(.note(text))
+        resting = Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled { idle() }
+        }
+    }
+
+    private func idle() {
+        if recorder.isOn { return }
+        if let f = fixes.first { return show(.fix(wrong: f.wrong, right: f.right)) }
+        if !hasFullAccess { return show(.note("فعّل «السماح بالوصول الكامل»")) }
+        if teaching.key.isEmpty { return show(.note("افتح تطبيق «لوحة ألفا» وركّب المفتاح")) }
+        show(.idle("الإدخال يترجم إلى \(tongue.into)"))
+    }
+
+    private var canAsk: Bool { hasFullAccess && !teaching.key.isEmpty }
+
+    private func nextTongue() {
+        tongue = tongue.next
+        Store.setTongue(tongue)
+        board.strip.setLang(tongue.name)
+        translated = nil
+        if job == nil { idle() }
+    }
+
+    private func middle() {
+        switch board.strip.show {
+        case .fix: takeFix()
+        case .undo: undo()
         default: break
         }
     }
 
-    // MARK: التصحيح
-    private func scheduleCheck(now: Bool = false) {
-        guard hasFullAccess, !teaching.key.isEmpty else { return }
-        fixJob?.cancel()
-        let delay = now ? 0.15 : 0.9
-        fixJob = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
-            guard let self, !Task.isCancelled else { return }
-            let line = await self.editor.wholeLine()
-            let words = line.split(whereSeparator: { " \n،,.؟?!".contains($0) })
-            guard words.count >= 1, line.count >= 3 else { await self.showIdle(); return }
-            if let fix = try? await Brain.fixes(line, self.teaching).first, !Task.isCancelled {
-                self.offerFix(fix)
-            } else if !Task.isCancelled {
-                await self.showIdle()
+    // MARK: Keys
+
+    private func press(_ a: Act) {
+        switch a {
+        case .insert(let s):
+            textDocumentProxy.insertText(s)
+            typed()
+        case .space:
+            // Two quick spaces end a sentence, as on Apple's.
+            if Date().timeIntervalSince(lastSpace) < 0.6, let b = textDocumentProxy.documentContextBeforeInput,
+               b.hasSuffix(" "), let c = b.dropLast().last, c.isLetter || c.isNumber {
+                textDocumentProxy.deleteBackward()
+                textDocumentProxy.insertText(". ")
+                lastSpace = .distantPast
+            } else {
+                textDocumentProxy.insertText(" ")
+                lastSpace = Date()
             }
+            typed()
+        case .delete:
+            textDocumentProxy.deleteBackward()
+            typed()
+        case .deleteWord:
+            let b = textDocumentProxy.documentContextBeforeInput ?? ""
+            let rest = b.reversed().drop { $0.isWhitespace }.drop { !$0.isWhitespace }.count
+            for _ in 0..<max(1, b.count - rest) { textDocumentProxy.deleteBackward() }
+            typed()
+        case .move(let steps):
+            // The finger moves on screen; the text counts from its own beginning.
+            let near = (textDocumentProxy.documentContextBeforeInput?.suffix(12) ?? "") + (textDocumentProxy.documentContextAfterInput?.prefix(12) ?? "")
+            let leftToRight = near.last { $0.isLetter }.map { $0.unicodeScalars.first!.value < 0x590 } ?? false
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: leftToRight ? steps : -steps)
+        case .enter:
+            enter()
+        case .globe:
+            advanceToNextInputMode()
+        case .emoji:
+            break
         }
     }
 
-    private func offerFix(_ fix: Fix) {
-        shownFix = fix
-        board.setStatus("‹ \(fix.wrong) ← \(fix.right) ›", gold: true)
-        board.statusLabel.isUserInteractionEnabled = true
-        let tap = UITapGestureRecognizer(target: self, action: #selector(takeFix))
-        board.statusLabel.gestureRecognizers?.forEach { board.statusLabel.removeGestureRecognizer($0) }
-        board.statusLabel.addGestureRecognizer(tap)
+    private func typed() {
+        if translated != nil || !fixes.isEmpty || resting != nil {
+            translated = nil
+            fixes = []
+            if job == nil { idle() }
+        }
+        checkSoon()
     }
 
-    @objc private func takeFix() {
-        guard let fix = shownFix else { return }
-        Task {
-            _ = await editor.swap(fix)
-            dismissFix(fix)
+    // MARK: Correcting
+
+    /// Asks only when typing pauses, and never twice for the same text: the free allowance is counted per question.
+    private func checkSoon() {
+        checking?.cancel()
+        guard canAsk, !recorder.isOn else { return }
+        checking = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, job == nil else { return }
+            let text = editor.before
+            guard text.count >= 3, text.contains(where: \.isLetter), text != checked else { return }
+            checked = text
+            guard let found = try? await Brain.fixes(text, teaching), !Task.isCancelled, job == nil, editor.before == text else { return }
+            fixes = found.filter { Editor.find($0.wrong, in: text) != nil }
+            if !fixes.isEmpty { idle() }
         }
     }
 
-    private func dismissFix(_ fix: Fix) {
-        shownFix = nil
-        showIdle()
+    private func takeFix() {
+        guard job == nil, let f = fixes.first else { return }
+        fixes.removeFirst()
+        job = Task {
+            _ = await editor.swap(f)
+            checked = editor.before
+            job = nil
+            idle()
+        }
     }
 
-    private func showIdle() {
-        shownFix = nil
-        board.statusLabel.isUserInteractionEnabled = false
-        if !hasFullAccess { board.setStatus("فعّل «السماح بالوصول الكامل»"); return }
-        if teaching.key.isEmpty { board.setStatus("افتح «لوحة ألفا» وضع المفتاح"); return }
-        board.setStatus("إدخال = يترجم ويبعث بـ\(tongue.name)")
-    }
+    // MARK: Translating
 
-    // MARK: الترجمة عند الإدخال
-    private func onReturn() {
-        guard hasFullAccess, !teaching.key.isEmpty else { textDocumentProxy.insertText("\n"); return }
-        fixJob?.cancel()
-        let proxy = textDocumentProxy
-        Task {
+    /// The first Enter turns the line into the chosen language; Enter on a translated line is an ordinary Enter.
+    private func enter() {
+        guard job == nil, !recorder.isOn else { return }
+        guard canAsk, !isSearchOrAddress else { return textDocumentProxy.insertText("\n") }
+        checking?.cancel()
+        fixes = []
+        job = Task {
+            defer { job = nil }
             let line = await editor.wholeLine()
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { proxy.insertText("\n"); return }
-            board.setStatus("يترجم إلى \(tongue.name)…", gold: true, busy: true)
+            guard line.contains(where: \.isLetter), line != translated?.to else {
+                translated = nil
+                textDocumentProxy.insertText("\n")
+                return idle()
+            }
+            show(.busy("يترجم إلى \(tongue.into)"))
             do {
-                let out = try await Brain.translate(trimmed, to: tongue, teaching)
+                let out = try await Brain.translate(line.trimmingCharacters(in: .whitespaces), to: tongue, teaching)
+                guard await editor.wholeLine() == line else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
-                proxy.insertText("\n")
-                board.setStatus("أُرسل بـ\(tongue.name) ✓", gold: true, busy: false)
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                showIdle()
+                translated = (line, out)
+                show(.undo("تُرجم إلى \(tongue.into)"))
+            } catch is CancellationError {
+                idle()
             } catch {
-                board.setStatus((error as? AIError)?.arabic ?? "تعذّرت الترجمة", busy: false)
-                try? await Task.sleep(nanoseconds: 1_600_000_000)
-                showIdle()
+                flash((error as? AIError)?.arabic ?? "تعذّرت الترجمة")
             }
         }
     }
 
-    // MARK: اللغة
-    private func cycleLang() {
-        let all = Tongue.allCases
-        tongue = all[(all.firstIndex(of: tongue)! + 1) % all.count]
-        Store.setTongue(tongue)
-        board.setLang(tongue.name)
-        if shownFix == nil { showIdle() }
-    }
-
-    // MARK: المايك
-    private func micTapped() {
-        guard hasFullAccess else { board.setStatus("فعّل «السماح بالوصول الكامل» للمايك"); return }
-        guard !teaching.key.isEmpty else { board.setStatus("ضع المفتاح أولًا من التطبيق"); return }
-        if recorder.recording {
-            let pcm = recorder.stop()
-            finishDictation(pcm)
-        } else {
-            recorder.start(in: board)
-            board.setStatus("يبدأ…", gold: true)
+    /// Fields where Enter means «go», not «write this in German».
+    private var isSearchOrAddress: Bool {
+        switch textDocumentProxy.returnKeyType {
+        case .go, .google, .search, .yahoo, .route, .join, .emergencyCall: return true
+        default: break
+        }
+        switch textDocumentProxy.keyboardType {
+        case .URL, .emailAddress, .webSearch: return true
+        default: return false
         }
     }
 
-    private func meter(_ rms: Float) {
-        guard recorder.recording else { return }
-        let bars = min(6, Int(rms * 60))
-        board.setStatus("يسمعك " + String(repeating: "▍", count: max(1, bars)) + "  — اضغط للإرسال", gold: true)
+    private func undo() {
+        guard job == nil, let t = translated else { return }
+        job = Task {
+            let line = await editor.wholeLine()
+            if line == t.to { await editor.replaceLine(line, with: t.from) }
+            translated = nil
+            checked = editor.before
+            job = nil
+            idle()
+        }
     }
 
-    private func finishDictation(_ pcm: Data) {
-        guard pcm.count > 3200 else { board.setStatus("لم أسمع شيئًا"); return showIdleLater() }
-        board.setStatus("يحوّل الصوت…", gold: true, busy: true)
-        Task {
+    // MARK: Speaking
+
+    private func microphone() {
+        guard job == nil else { return }
+        if recorder.isOn { return finishDictation() }
+        guard canAsk else { return idle() }
+        guard AVAudioApplication.shared.recordPermission == .granted else { return flash("اسمح بالميكروفون من تطبيق «لوحة ألفا»") }
+        checking?.cancel()
+        fixes = []
+        show(.busy("يفتح الميكروفون"))
+        recorder.start(in: board)
+    }
+
+    private func microphoneFailed(_ why: String) {
+        NSLog("lawha microphone: %@", why)
+        flash("لم يعمل الميكروفون، أعد المحاولة")
+    }
+
+    private func finishDictation() {
+        let pcm = recorder.stop()
+        // Less than a third of a second is a slip of the finger.
+        guard pcm.count > 10_000 else { return flash("لم أسمع شيئًا") }
+        show(.busy("يكتب ما قلته"))
+        job = Task {
+            defer { job = nil }
             do {
                 let text = try await Brain.transcribe(Brain.wav(pcm), teaching)
-                if text.isEmpty { board.setStatus("لم أسمع كلامًا", busy: false) }
-                else { textDocumentProxy.insertText(text); board.setStatus("✓", gold: true, busy: false) }
+                guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
+                let glued = editor.before.last.map { !$0.isWhitespace } ?? false
+                textDocumentProxy.insertText((glued ? " " : "") + text)
+                translated = nil
+                idle()
+            } catch is CancellationError {
+                idle()
             } catch {
-                board.setStatus((error as? AIError)?.arabic ?? "تعذّر التحويل", busy: false)
+                flash((error as? AIError)?.arabic ?? "تعذّر تحويل الصوت")
             }
-            showIdleLater()
         }
-    }
-
-    private func micFailed(_ why: String) {
-        board.setStatus("المايك ما خدمش، أعد المحاولة")
-        showIdleLater()
-    }
-
-    private func showIdleLater() {
-        Task { try? await Task.sleep(nanoseconds: 1_500_000_000); showIdle() }
-    }
-
-    // MARK: الأرقام حسب ضبط الهاتف
-    private func digitsAreEastern() -> Bool {
-        let f = NumberFormatter(); f.locale = Locale.current
-        let s = f.string(from: 3) ?? "3"
-        return s != "3"
     }
 }

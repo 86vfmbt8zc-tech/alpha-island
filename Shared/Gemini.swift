@@ -29,14 +29,16 @@ struct Gemini {
         return "https://generativelanguage.googleapis.com/v1beta/models/"
     }
 
-    func ask(_ system: String, text: String, wav: Data? = nil, models: [String] = quick, timeout: TimeInterval = 20) async throws -> String {
+    func ask(_ system: String, text: String, wav: Data? = nil, models: [String] = quick, json: Bool = false, timeout: TimeInterval = 20) async throws -> String {
         guard !key.isEmpty else { throw AIError.noKey }
         var parts: [[String: Any]] = [["text": text]]
         if let wav { parts.append(["inlineData": ["mimeType": "audio/wav", "data": wav.base64EncodedString()]]) }
-        let body = try JSONSerialization.data(withJSONObject: [
+        var ask: [String: Any] = [
             "systemInstruction": ["parts": [["text": system]]],
             "contents": [["role": "user", "parts": parts]],
-        ])
+        ]
+        if json { ask["generationConfig"] = ["responseMimeType": "application/json"] }
+        let body = try JSONSerialization.data(withJSONObject: ask)
         var last = AIError.empty
         for model in models {
             do { return try await send(body, model: model, timeout: timeout) }
@@ -83,7 +85,7 @@ struct Fix: Equatable {
     var right: String
 }
 
-/// ثلاث مهام: تصحيح، ترجمة، إملاء.
+/// The three jobs: correcting, translating, writing down speech.
 enum Brain {
     private static func who(_ t: Teaching) -> String {
         var s = "The writer is Tunisian and writes everyday Tunisian Arabic (Derja) in Arabic script, often mixing French, Italian, English or German words."
@@ -101,7 +103,7 @@ enum Brain {
         If you are not sure, leave it.
         Answer with JSON only: {"fixes":[{"wrong":"<exact word as typed>","right":"<corrected>"}]} with at most 4 items, or {"fixes":[]}.
         """
-        let raw = try await Gemini(key: t.key).ask(system, text: text, models: Gemini.light, timeout: 12)
+        let raw = try await Gemini(key: t.key).ask(system, text: text, models: Gemini.light, json: true, timeout: 12)
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"), a < b,
               let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any],
               let list = o["fixes"] as? [[String: Any]] else { return [] }
@@ -120,8 +122,10 @@ enum Brain {
         Answer with the translation only, no quotes, no notes.
         """
         let out = try await Gemini(key: t.key).ask(system, text: text)
-        guard !out.isEmpty else { throw AIError.empty }
-        return out
+        // One line went in, so one line comes out; a break would split what Enter replaces.
+        let line = out.split(whereSeparator: \.isNewline).joined(separator: " ")
+        guard !line.isEmpty else { throw AIError.empty }
+        return line
     }
 
     static func transcribe(_ wav: Data, _ t: Teaching) async throws -> String {
@@ -133,7 +137,7 @@ enum Brain {
         Answer with the text only.
         """
         let out = try await Gemini(key: t.key).ask(system, text: "Transcribe.", wav: wav, timeout: 60)
-        return out == "-" ? "" : out
+        return out == "-" ? "" : out.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
     /// Raw 16 kHz mono samples → a file the model accepts.

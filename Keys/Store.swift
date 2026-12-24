@@ -1,7 +1,6 @@
 import Foundation
 
-/// التطبيقات المحمّلة جانبيًا تفقد App Groups بعد إعادة التوقيع، فالمفتاح يدخل عبر الحقل نفسه،
-/// ويُحفظ في ذاكرة الامتداد الخاصة (تبقى بين الجلسات).
+/// What the keyboard remembers, in its own private storage: settings arrive through the text field (see `Handshake`).
 enum Store {
     private static let d = UserDefaults.standard
     private static let kTeach = "lawha.teaching", kTongue = "lawha.tongue"

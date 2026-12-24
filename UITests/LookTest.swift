@@ -1,12 +1,134 @@
 import XCTest
 
+/// Looks at the keyboard and uses it. Keys are pressed by place, since the letters live in another process.
 final class LookTest: XCTestCase {
-    func shot(_ n: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/kb-\(n).png")) }
+    private let app = XCUIApplication()
+    private let look = ProcessInfo.processInfo.environment["LOOK"] ?? "light"
+
+    override func setUp() { continueAfterFailure = true }
+
+    private func shot(_ n: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/kb-\(look)-\(n).png"))
+    }
+    private func note(_ s: String) {
+        let url = URL(fileURLWithPath: "/tmp/kb-\(look)-notes.txt")
+        let old = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        try? (old + s + "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: The preview inside the app
+
     func testLook() {
-        let app = XCUIApplication(); app.launch()
+        app.launch()
         app.buttons["معاينة اللوحة"].firstMatch.tap()
-        _ = app.otherElements["preview"].waitForExistence(timeout: 10)
-        sleep(1); shot("light")
-        app.buttons["داكن"].tap(); sleep(1); shot("dark")
+        _ = app.otherElements["preview"].waitForExistence(timeout: 20)
+        sleep(1); shot("preview-light")
+        app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
+    }
+
+    // MARK: The real keyboard
+
+    private let rows = ["ض ص ث ق ف غ ع ه خ ح ج", "ش س ي ب ل ا ت ن م ك ة", "ء ظ ط ذ د ز ر و ى"].map { $0.split(separator: " ").map(String.init) }
+    private var top: CGFloat = 611
+
+    private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: top + y))
+    }
+    private func row(_ r: Int) -> CGFloat { 44 + 8 + CGFloat(r) * 56 + 22 }
+    private func key(_ s: String) -> XCUICoordinate {
+        if s == " " { return at(190, row(3)) }
+        for (r, list) in rows.enumerated() { if let c = list.firstIndex(of: s) { return at(20 / 3 + CGFloat(c) * 39.333 + 16.7, row(r)) } }
+        fatalError("no key \(s)")
+    }
+    private func type(_ s: String) { for c in s { key(String(c)).tap() } }
+    private var middle: XCUICoordinate { at(200, 22) }
+    private var mic: XCUICoordinate { at(26, 22) }
+    private var lang: XCUICoordinate { at(390, 22) }
+    private var enter: XCUICoordinate { at(380, row(3)) }
+    private var delete: XCUICoordinate { at(408, row(2)) }
+
+    private var field: XCUIElement { app.textViews["field"] }
+    private var text: String { field.value as? String ?? "?" }
+    private func expect(_ what: String, _ wanted: String, seconds: Int = 12) {
+        for _ in 0..<(seconds * 2) { if text == wanted { break }; usleep(500_000) }
+        let got = text
+        note("\(got == wanted ? "ok  " : "FAIL") \(what): «\(got)»" + (got == wanted ? "" : " wanted «\(wanted)»"))
+        XCTAssertEqual(got, wanted, what)
+    }
+
+    private func open() {
+        // A long list of words makes a settings line of several thousand letters, the hardest case for the hand-over.
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")]
+        app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        sleep(4)
+        shot("0-first")
+        try? app.debugDescription.write(toFile: "/tmp/kb-\(look)-tree.txt", atomically: true, encoding: .utf8)
+    }
+
+    func testReal() {
+        open()
+        for _ in 0..<4 where !text.isEmpty {
+            // Not our keyboard yet: the globe goes to the next one.
+            sleep(4)
+            if text.isEmpty { break }
+            at(42, 305).tap()
+            sleep(3)
+            shot("0-after-globe")
+        }
+        expect("settings line swallowed", "", seconds: 20)
+        sleep(4); shot("1-letters")
+        guard text.isEmpty else { return }
+
+        type("نمشي للبحرر غدوة")
+        expect("typing", "نمشي للبحرر غدوة")
+        sleep(4); shot("2-fix")
+        middle.tap()
+        expect("correction", "نمشي للبحر غدوة")
+        sleep(1); shot("3-fixed")
+
+        enter.tap()
+        expect("translation", "Ich gehe morgen ans Meer")
+        sleep(1); shot("4-german")
+        middle.tap()
+        expect("undo", "نمشي للبحر غدوة")
+
+        lang.tap(); sleep(1); shot("5-italian")
+        enter.tap()
+        expect("second language", "Domani vado al mare")
+        enter.tap()
+        expect("Enter on a translated line is Enter", "Domani vado al mare\n")
+
+        mic.tap(); sleep(5); shot("6-listening")
+        mic.tap()
+        expect("dictation", "Domani vado al mare\nابعثلي voice note توا", seconds: 20)
+        sleep(1); shot("7-dictated")
+    }
+
+    func testPlanes() {
+        open()
+        for _ in 0..<4 where !text.isEmpty { sleep(4); if text.isEmpty { break }; at(42, 305).tap(); sleep(3) }
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(4); shot("a-letters")
+        at(30, row(3)).tap(); sleep(1); shot("b-digits")
+        at(30, row(2)).tap(); sleep(1); shot("c-symbols")
+        at(30, row(3)).tap(); sleep(1)
+        at(85, row(3)).tap(); sleep(2); shot("d-emoji")
+        at(80, 90).tap(); sleep(1)
+        at(30, row(3)).tap(); sleep(1); shot("e-back")
+        for (n, k) in [("seen", key("س")), ("dad", key("ض")), ("ta", key("ة"))] { hold(k, "f-\(n)") }
+        for (n, k) in [("alef", key("ا")), ("jim", key("ج")), ("hamza", key("ء")), ("marks", at(300, row(3)))] { hold(k, "g-\(n)") }
+        hold(key(" "), "h-cursor")
+        note("typed by holding: «\(text)»")
+        delete.press(forDuration: 5)
+        note("after a long delete: «\(text)»")
+    }
+
+    private func hold(_ c: XCUICoordinate, _ n: String) {
+        let done = expectation(description: n)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.3) { self.shot(n); done.fulfill() }
+        c.press(forDuration: 2)
+        wait(for: [done], timeout: 15)
     }
 }
