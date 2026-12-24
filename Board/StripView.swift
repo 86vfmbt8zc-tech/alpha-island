@@ -119,7 +119,7 @@ final class StripView: UIView {
         let long = UILongPressGestureRecognizer(target: self, action: #selector(longMic))
         long.minimumPressDuration = 0.4
         mic.addGestureRecognizer(long)
-        wallet.setImage(Self.icon("doc.on.clipboard"), for: .normal)
+        wallet.setImage(Self.icon("clipboard"), for: .normal)
         wallet.accessibilityLabel = "المحفظة"
         scriptButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .medium)
 
