@@ -1,18 +1,14 @@
-name: Apple keyboard probe
+name: Keyboard lab
 on:
   push:
-    branches: [keyboard]
-    paths: ["UITests/AppleProbe.swift", ".github/workflows/probe.yml"]
+    branches: [keyboard-lab]
 permissions:
   contents: write
+concurrency: { group: keyboard-lab, cancel-in-progress: true }
 jobs:
   probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, xcode-27]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -21,12 +17,12 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
-          xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | grep -E "error:|BUILD"
+          xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | tee /tmp/kb-build.log | grep -E "error:|BUILD"
       - name: Boot
         run: |
-          xcrun simctl list devices available | grep -E "iPhone|--"
           UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
           echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl list devices available | grep -E "^--|$UDID" > /tmp/kb-device.txt
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
           S="xcrun simctl spawn $UDID defaults write -g"
@@ -35,15 +31,20 @@ jobs:
           $S AppleLocale "ar_IT@numbers=arab"
           xcrun simctl spawn $UDID defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true
           xcrun simctl shutdown "$UDID"; xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
+          xcrun simctl launch "$UDID" com.dh4hr1.lawha; sleep 20; xcrun simctl terminate "$UDID" com.dh4hr1.lawha || true
       - name: Probe
         run: |
-          xcrun simctl io "$UDID" recordVideo --codec=h264 /tmp/kb.mp4 & REC=$!
-          sleep 2; set +e
-          xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" -only-testing:LawhaUITests/AppleProbe test-without-building > /tmp/kb-log.txt 2>&1
-          sleep 2; kill -INT $REC; sleep 4; tail -30 /tmp/kb-log.txt; ls -la /tmp/kb*
+          set +e
+          T="xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination id=$UDID -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building"
+          for L in light dark; do
+            xcrun simctl ui "$UDID" appearance $L; sleep 3
+            TEST_RUNNER_LOOK=$L $T -only-testing:LawhaUITests/AppleProbe > /tmp/kb-log-$L.txt 2>&1
+          done
+          grep -hE "error:|Executed|Test Case.*(passed|failed)" /tmp/kb-log-*.txt; ls /tmp/kb* | wc -l
       - name: Publish
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir -p out && cp /tmp/kb* out/ 2>/dev/null; cd out && zip -qr ../probe-${{ matrix.os }}.zip . && cd ..
-          gh release create "kb-probe-${{ matrix.os }}-${{ github.run_number }}" probe-${{ matrix.os }}.zip --title probe --notes probe --prerelease --target keyboard
+          mkdir -p out && cp /tmp/kb* out/; cd out && zip -qr ../lab.zip . && cd ..
+          gh release create "kb-lab-${{ github.run_number }}" lab.zip --title lab --notes lab --prerelease --target keyboard-lab
