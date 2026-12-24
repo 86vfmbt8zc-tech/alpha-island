@@ -31,28 +31,25 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
           echo "UDID=$UDID" >> $GITHUB_ENV
-          DATA=~/Library/Developer/CoreSimulator/Devices/$UDID/data
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Lawha.app
+          xcrun simctl privacy "$UDID" grant microphone com.dh4hr1.lawha
           S="xcrun simctl spawn $UDID defaults write"
-          $S -g AppleKeyboards -array "com.dh4hr1.lawha.keys" "ar@sw=Arabic;hw=Automatic" "emoji@sw=Emoji"
-          $S -g AppleLanguages -array ar en
-          $S -g AppleLocale "ar_IT@numbers=arab"
           for d in com.apple.Preferences com.apple.keyboard.preferences; do
             for k in DidShowContinuousPathIntroduction DidShowInternationalInfoIntroduction DidShowGestureKeyboardIntroduction; do $S $d $k -bool true; done
           done
-          xcrun simctl privacy "$UDID" grant microphone com.dh4hr1.lawha
-          # «السماح بالوصول الكامل»
-          DB="$DATA/Library/TCC/TCC.db"
-          for id in com.dh4hr1.lawha com.dh4hr1.lawha.keys; do
-            sqlite3 "$DB" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version) VALUES ('kTCCServiceKeyboardNetwork', '$id', 0, 2, 2, 1);"
-          done
-          sqlite3 "$DB" "SELECT service, client, auth_value FROM access;" > /tmp/kb-access.txt; grep Keyboard /tmp/kb-access.txt
-          xcrun simctl shutdown "$UDID"; xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl spawn "$UDID" defaults read -g AppleKeyboards | tee /tmp/kb-keyboards.txt
-          xcrun simctl launch "$UDID" com.dh4hr1.lawha; sleep 15; xcrun simctl terminate "$UDID" com.dh4hr1.lawha || true
+      - name: Turn the keyboard on in Settings
+        run: |
+          set +e
+          TEST_RUNNER_LOOK=set xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
+            -only-testing:LawhaUITests/LookTest/testEnable test-without-building > /tmp/kb-test-set.txt 2>&1
+          cat /tmp/kb-set-notes.txt
+          DB=~/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db
+          (xcrun simctl spawn "$UDID" defaults read -g AppleKeyboards; sqlite3 "$DB" "SELECT service, client, client_type, auth_value, auth_reason FROM access WHERE client LIKE '%lawha%';") 2>&1 | tee /tmp/kb-keyboards.txt
+          xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array ar en
+          xcrun simctl spawn "$UDID" defaults write -g AppleLocale "ar_IT@numbers=arab"
       - name: Look and try
         run: |
           python3 UITests/mock.py &
@@ -64,7 +61,7 @@ jobs:
           for L in light dark; do
             xcrun simctl ui "$UDID" appearance $L; sleep 3
             TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
-              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $([ $L = dark ] && echo "-only-testing:LawhaUITests/LookTest/testPlanes") \
+              CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $([ $L = dark ] && echo "-only-testing:LawhaUITests/LookTest/testPlanes" || echo "-skip-testing:LawhaUITests/LookTest/testEnable") \
               test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
           done
           kill -INT $REC; sleep 4; kill $MOCK

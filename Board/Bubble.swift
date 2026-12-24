@@ -3,9 +3,14 @@ import UIKit
 
 /// Text placed by its baseline, so every key lines up the way Apple's do whatever the font's line height.
 enum Glyph {
-    static func draw(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
+    /// The system font as Arabic uses it: its brackets, slashes and dots differ from the Latin ones, and Apple's keys show these.
+    private static func font(_ size: CGFloat) -> CTFont {
+        CTFontCreateUIFontForLanguage(.system, size, "ar" as CFString) ?? UIFont.systemFont(ofSize: size) as CTFont
+    }
+
+    static func draw(_ s: String, size: CGFloat, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
-            .font: UIFont.systemFont(ofSize: size, weight: weight),
+            .font: font(size),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
         ]))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)

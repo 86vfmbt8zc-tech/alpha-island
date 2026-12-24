@@ -47,12 +47,12 @@ enum Metrics {
     static let corner: CGFloat = 8.5
 
     static let letter: CGFloat = 23
-    static let sign: CGFloat = 22
-    static let mode: CGFloat = 18
+    static let sign: CGFloat = 23
+    static let mode: CGFloat = 19
 
     /// Where a key's text stands, from the top of a 45-point key.
     static func baseline(_ s: String, _ letters: Bool) -> CGFloat {
-        letters ? 29 : signs[s] ?? 29.3
+        letters ? 29 : signs[s] ?? 29
     }
     /// Apple centres some signs instead of standing them on the line.
     private static let signs: [String: CGFloat] = [:]
@@ -67,7 +67,8 @@ enum Metrics {
 /// Apple's Arabic layout, left to right.
 enum Layout {
     static let eastern = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"]
-    static let lettersLabel = "ابج"
+    /// Three separate letters, as on Apple's key: the invisible character between them stops them from joining.
+    static let lettersLabel = "ا\u{200C}ب\u{200C}ج"
     static let symbolsLabel = "#+="
 
     private static func row(_ s: String) -> [Cap] { s.split(separator: " ").map { .letter(String($0)) } }
