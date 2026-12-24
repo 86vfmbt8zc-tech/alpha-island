@@ -3,7 +3,7 @@ import UIKit
 /// تخطيط لوحة آبل العربية، مقيس من النظام نفسه. الصفوف الثلاثة ثم صف القاعدة.
 enum Cap: Equatable {
     case letter(String)
-    case shift, delete, digits, letters, emoji, globe, space, ret, mic, dict
+    case shift, delete, digits, letters, symbols, emoji, globe, space, ret, mic, dict
 }
 
 enum Layout {
