@@ -161,10 +161,11 @@ final class KeysView: UIView {
         switch cap {
         case .letter(let raw):
             let s = digit(raw)
-            return KeyCell(.letter(s), .text(Layout.shown(s), size: plane == .letters ? Metrics.letter : Metrics.sign, baseline: Metrics.baseline(s, plane == .letters)))
+            let t = Metrics.text(s)
+            return KeyCell(.letter(s), .text(Layout.shown(s), size: t.size, baseline: t.baseline))
         case .delete: return KeyCell(cap, symbol("delete.right", 19))
         case .digits: return KeyCell(cap, mode(Layout.eastern[1...3].map(digit).joined(), 28))
-        case .symbols: return KeyCell(cap, .text(Layout.symbolsLabel, size: 14, baseline: 25.7))
+        case .symbols: return KeyCell(cap, .text(Layout.symbolsLabel, size: 12.9, baseline: 26.2))
         case .letters: return KeyCell(cap, mode(Layout.lettersLabel, 28))
         case .emoji: return KeyCell(cap, .smile)
         case .globe: return KeyCell(cap, symbol("globe", 20))

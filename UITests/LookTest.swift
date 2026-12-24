@@ -21,10 +21,11 @@ final class LookTest: XCTestCase {
     /// Runs first and alone, while the simulator still speaks English.
     func testEnable() {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        let ours = "لوحة ألفا"
         func tap(_ names: String...) {
             for _ in 0..<4 {
                 for n in names {
-                    let e = settings.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", n, n + ",")).allElementsBoundByIndex.last { $0.isHittable }
+                    let e = settings.descendants(matching: .any).matching(NSPredicate(format: n == ours ? "label CONTAINS %@" : "label == %@", n)).allElementsBoundByIndex.last { $0.isHittable }
                     if let e {
                         e.tap(); sleep(2)
                         return
@@ -37,9 +38,9 @@ final class LookTest: XCTestCase {
         }
         settings.launch(); sleep(3)
         tap("General"); tap("Keyboard"); tap("Keyboards"); shot("s1")
-        tap("Add New Keyboard…", "Add New Keyboard..."); sleep(2); shot("s2")
-        tap("لوحة ألفا"); sleep(1); shot("s3")
-        tap("لوحة ألفا"); sleep(1); shot("s4")
+        tap("Add New Keyboard", "Add New Keyboard…"); sleep(2); shot("s2")
+        tap(ours); sleep(1); shot("s3")
+        tap(ours); sleep(1); shot("s4")
         let access = settings.switches.firstMatch
         if access.waitForExistence(timeout: 5), access.value as? String != "1" {
             access.switches.firstMatch.exists ? access.switches.firstMatch.tap() : access.tap()

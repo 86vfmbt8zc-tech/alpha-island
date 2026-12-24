@@ -47,15 +47,20 @@ enum Metrics {
     static let corner: CGFloat = 8.5
 
     static let letter: CGFloat = 23
-    static let sign: CGFloat = 23
     static let mode: CGFloat = 19
 
-    /// Where a key's text stands, from the top of a 45-point key.
-    static func baseline(_ s: String, _ letters: Bool) -> CGFloat {
-        letters ? 29 : signs[s] ?? 29
-    }
-    /// Apple centres some signs instead of standing them on the line.
-    private static let signs: [String: CGFloat] = [:]
+    /// Size and baseline of a key's text, from the top of a 45-point key. Letters and digits share one line;
+    /// Apple centres each sign on its own, in its own size.
+    static func text(_ s: String) -> (size: CGFloat, baseline: CGFloat) { signs[s] ?? (23, 29) }
+
+    private static let signs: [String: (CGFloat, CGFloat)] = [
+        "-": (23, 27.7), "/": (21.9, 27.4), "\\": (21.9, 27.4), "|": (19.4, 26.5), "_": (23, 32.3), "~": (24, 28.4),
+        "(": (21.8, 28), ")": (21.8, 28), "[": (22.5, 27.6), "]": (22.5, 27.6), "{": (22.3, 27.5), "}": (22.3, 27.5),
+        ".": (23, 32), ",": (25, 32), "،": (28, 33.2), ":": (24.5, 30.3), "؛": (23, 27.9), "!": (22, 29.3), "?": (22, 29), "؟": (20, 28.3),
+        "'": (23, 31), "\"": (23, 31), "&": (21.7, 29), "@": (21.3, 28.1), "#": (25.5, 30),
+        "$": (21.8, 29), "€": (21, 28.6), "£": (21, 28.6), "¥": (21.8, 29),
+        "^": (18.5, 27.1), "*": (31.5, 38), "+": (22.5, 27.5), "=": (18.8, 26.3), "<": (23, 27.3), ">": (23, 27.3), "•": (35.5, 31.7),
+    ]
 
     /// Distance from one row to the next: Apple uses 56 on the large phones and 54 on the others.
     static func pitch(_ width: CGFloat) -> CGFloat { width >= 428 ? 56 : 54 }
