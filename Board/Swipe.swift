@@ -152,7 +152,8 @@ final class Swipe: @unchecked Sendable {
         guard let p = keysOf(typed), p.count > 1 else { return [] }
         var best: [(Float, Int)] = []
         func offer(_ w: Int, _ score: Float) {
-            guard words[w].text != typed, !best.contains(where: { words[$0.1].text == words[w].text }) else { return }
+            // Most words fall out here, before anything is compared letter by letter.
+            guard best.count < n || score > best[n - 1].0, words[w].text != typed, !best.contains(where: { words[$0.1].text == words[w].text }) else { return }
             best.append((score, w))
             best.sort { $0.0 > $1.0 }
             if best.count > n { best.removeLast() }

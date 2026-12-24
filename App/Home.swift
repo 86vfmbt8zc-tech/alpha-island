@@ -65,6 +65,15 @@ struct Home: View {
                 }
 
                 Section {
+                    NavigationLink("تركيب المفتاح والتجربة") { TryScreen(line: Handshake.line(teaching)) }
+                        .disabled(teaching.key.isEmpty)
+                } header: {
+                    Text("اللوحة")
+                } footer: {
+                    Text("أضف اللوحة أولًا: الإعدادات، عام، لوحة المفاتيح، لوحات المفاتيح، إضافة لوحة مفاتيح، «لوحة ألفا»، ثم فعّل «السماح بالوصول الكامل».")
+                }
+
+                Section {
                     TextField("اسمك", text: $name)
                     TextField("كلماتك الخاصة، بينها فاصلة", text: $words, axis: .vertical).lineLimit(2...5)
                 } header: {
@@ -112,15 +121,6 @@ struct Home: View {
                             }
                         }
                     }
-                }
-
-                Section {
-                    NavigationLink("تركيب المفتاح والتجربة") { TryScreen(line: Handshake.line(teaching)) }
-                        .disabled(teaching.key.isEmpty)
-                } header: {
-                    Text("اللوحة")
-                } footer: {
-                    Text("أضف اللوحة أولًا: الإعدادات، عام، لوحة المفاتيح، لوحات المفاتيح، إضافة لوحة مفاتيح، «لوحة ألفا»، ثم فعّل «السماح بالوصول الكامل».")
                 }
 
                 Section {

@@ -156,7 +156,10 @@ final class KeysView: UIView {
         var steps = 0
         var slid = false
         var line: [CGPoint] = []
-        init(_ c: KeyCell) { cell = c }
+        /// The key the finger came down on, and when.
+        let first: KeyCell
+        let start = Date()
+        init(_ c: KeyCell) { (cell, first) = (c, c) }
     }
 
     override init(frame: CGRect) {
@@ -404,6 +407,7 @@ final class KeysView: UIView {
         guard let c = p.cell else { return }
         UIDevice.current.playInputClick()
         tapper?.impactOccurred(intensity: 0.7)
+        tapper?.prepare()
         switch c.cap {
         case .letter:
             rise(p)
@@ -523,6 +527,11 @@ final class KeysView: UIView {
         switch (p.mode, c.cap) {
         case (.swipe, _):
             guard let swipe, let step = letterStep else { return }
+            // A quick tap that slipped a little is still a tap.
+            if let q = point, Date().timeIntervalSince(p.start) < 0.15, hypot(q.x - p.origin.x, q.y - p.origin.y) < step * 1.6, case .letter(let s) = p.first.cap {
+                follow(p.first.cap, p.origin)
+                return type(s)
+            }
             let found = swipe.read(p.line.map { (Float($0.x / step), Float($0.y / step)) })
             if !found.isEmpty {
                 act?(.words(found.map(cased)))

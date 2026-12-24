@@ -46,6 +46,8 @@ final class Clips: @unchecked Sendable {
     private struct Copy {
         var count = -1
         var at = Date.distantPast
+        /// What kind of thing it is, asked once: every question goes to another process.
+        var kind: Offer??
     }
 
     /// Shared by all the keyboards of this process: iOS often puts a new one on screen after it has asked its question.
@@ -64,8 +66,11 @@ final class Clips: @unchecked Sendable {
         if count != newest.count { newest = Copy(count: count, at: Date()) }
         guard count != UserDefaults.standard.integer(forKey: seenKey), Date().timeIntervalSince(newest.at) < Self.offered else { return nil }
         if let l = latest, l.count == count { return .clip(l.clip) }
-        guard board.hasStrings || board.hasImages || board.hasURLs else { return nil }
-        return .unread(picture: board.hasImages)
+        if let known = newest.kind { return known }
+        let picture = board.hasImages
+        let kind: Offer? = picture || board.hasStrings || board.hasURLs ? .unread(picture: picture) : nil
+        newest.kind = .some(kind)
+        return kind
     }
 
     /// The copy on the pasteboard has been used.

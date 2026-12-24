@@ -106,9 +106,27 @@ final class KeyboardVC: UIInputViewController {
         idle()
     }
 
+    /// iOS waits at the sides of the screen to see whether a finger is going back a page, and the keys there answer late.
+    /// These two tell it that the sides belong to the keys.
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right] }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        var v: UIView? = view
+        while let x = v {
+            for g in x.gestureRecognizers ?? [] {
+                g.delaysTouchesBegan = false
+                g.delaysTouchesEnded = false
+            }
+            v = x.superview
+        }
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isUp = true
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         takeSettings()
         followHost()
         lookAtPasteboard()
@@ -425,12 +443,24 @@ final class KeyboardVC: UIInputViewController {
         change = nil
         fixes = []
         swiped = nil
-        if seen.isEmpty { draft = nil }
-        suggest()
-        if job == nil { idle() }
+        options = []
+        lastTyped = Date()
         capitals()
         checkSoon()
+        // The strip follows a moment later, once for several quick keys: the next touch must never wait for it.
+        guard !following else { return }
+        following = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.following = false
+                if self.seen.isEmpty { self.draft = nil }
+                self.suggest()
+            }
+        }
     }
+    private var following = false
+    private var lastTyped = Date.distantPast
 
     // MARK: Finishing words, sums and shortcuts
 
@@ -440,24 +470,36 @@ final class KeyboardVC: UIInputViewController {
         return String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { $0.isLetter }.reversed())
     }
 
+    /// Fills `options` and shows them. Words are looked up beside the main thread, which belongs to the fingers.
     private func suggest() {
+        guess += 1
         options = []
-        guard let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else { return }
+        func showNow() { if job == nil { idle() } }
+        guard let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else { return showNow() }
         if let s = shortcut(at: before) {
             options = [Option(title: s.long, gone: s.short.count, add: s.long + " ")]
-            return
+            return showNow()
         }
         if before.last == "=" {
             if let r = Sum.result(atEndOf: before.dropLast()) { options = [Option(title: r, gone: 0, add: r)] }
-            return
+            return showNow()
         }
-        guard word.count > 1, textDocumentProxy.documentContextAfterInput?.first?.isLetter != true, let reader = board.keys.swipe else { return }
-        let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
-        options = reader.complete(word).map {
-            let w = loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0
-            return Option(title: w, gone: word.count, add: w + " ")
+        guard word.count > 1, textDocumentProxy.documentContextAfterInput?.first?.isLetter != true, let reader = board.keys.swipe else { return showNow() }
+        let mine = guess
+        Self.library.async {
+            let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
+            let found = reader.complete(word).map { loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.guess == mine, self.swiped == nil, self.change == nil else { return }
+                    self.options = found.map { Option(title: $0, gone: word.count, add: $0 + " ") }
+                    if self.job == nil { self.idle() }
+                }
+            }
         }
     }
+    private static let library = DispatchQueue(label: "lawha.words", qos: .userInitiated)
+    private var guess = 0
 
     private func shortcut(at before: String) -> Teaching.Shortcut? {
         teaching.shortcuts.first { s in
@@ -540,6 +582,8 @@ final class KeyboardVC: UIInputViewController {
         change = nil
         fixes = []
         options = []
+        guess += 1
+        lastTyped = Date()
         spaced = false
         swiped = (text, list)
         swipedAt = Date()
@@ -579,7 +623,8 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func lookAtPasteboard() {
-        guard hasFullAccess, !isPrivate else { return }
+        // Asking the pasteboard takes time, and nobody copies while typing.
+        guard hasFullAccess, !isPrivate, Date().timeIntervalSince(lastTyped) > 1.5 else { return }
         let now = Clips.shared.offer()
         if now != offer {
             offer = now
@@ -758,6 +803,7 @@ final class KeyboardVC: UIInputViewController {
 
     /// The text has just been rewritten: nothing found in the old one holds any more.
     private func startOver() {
+        guess += 1
         fixes = []
         swiped = nil
         options = []
