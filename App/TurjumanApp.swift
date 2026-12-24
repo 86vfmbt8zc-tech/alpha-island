@@ -2,17 +2,13 @@ import SwiftUI
 
 @main
 struct TurjumanApp: App {
-    var body: some Scene {
-        WindowGroup {
-            VStack(spacing: 16) {
-                Text("ترجمان").font(.largeTitle.bold())
-                Text("نسخة تجربة. افتح الإعدادات، التطبيقات، التطبيقات الافتراضية، ترجمة، وانظر هل يظهر «ترجمان».")
-                    .multilineTextAlignment(.center)
-                Button("افتح الإعدادات") { UIApplication.shared.open(URL(string: UIApplication.openDefaultApplicationsSettingsURLString)!) }
-                    .buttonStyle(.borderedProminent)
-            }
-            .padding(32)
-            .environment(\.layoutDirection, .rightToLeft)
+    init() {
+        // The big title at the top in the app's own face.
+        _ = Look.ready
+        if let f = UIFont(name: "ReemKufi-Bold", size: 36) {
+            UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: f)]
         }
     }
+
+    var body: some Scene { WindowGroup { Home() } }
 }

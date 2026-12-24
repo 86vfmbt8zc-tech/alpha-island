@@ -19,28 +19,40 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: xcodegen generate
-      - name: Apple's own template and interface
+      - name: Let the test build reach the stand-in server
         run: |
-          set +e
-          X=$(xcode-select -p); xcodebuild -version | tee /tmp/tj-xcode.txt
-          find "$X" -iname "*TranslationUIProvider*" -maxdepth 12 2>/dev/null | grep -i simulator >> /tmp/tj-xcode.txt
-          F=$(find "$X/Platforms/iPhoneSimulator.platform" -path "*TranslationUIProvider*" -name "arm64*.swiftinterface" | head -1); cp "$F" /tmp/tj-interface.txt
-          T=$(find "$X" -type d -iname "*Translation*.xctemplate" 2>/dev/null | head -1); echo "$T" >> /tmp/tj-xcode.txt; cat "$T"/*.plist "$T"/*.swift > /tmp/tj-template.txt 2>/dev/null
+          for P in App Sheet Share; do /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" $P/Info.plist; done
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project Turjuman.xcodeproj -scheme Turjuman -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build 2>&1 | tee /tmp/tj-build.log | grep -E "error:|BUILD"
-          find dd/Build/Products -name "*.appex" -o -name "Extensions" | tee /tmp/tj-tree.txt
-      - name: Boot and look
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | tee /tmp/tj-build.log | grep -E "error:|BUILD"
+      - name: Boot simulator
         run: |
-          set +e
           UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Turjuman.app; echo "install $?" | tee /tmp/tj-install.txt
-          xcrun simctl launch "$UDID" com.dh4hr1.turjuman; sleep 8; xcrun simctl io "$UDID" screenshot /tmp/tj-app.png
-          xcrun simctl listapps "$UDID" | grep -A12 turjuman >> /tmp/tj-install.txt
-          xcrun simctl spawn "$UDID" pluginkit -mv 2>/dev/null | grep -i turjuman >> /tmp/tj-install.txt
+          xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array ar en
+          xcrun simctl spawn "$UDID" defaults write -g AppleLocale "ar_IT@numbers=latn"
+          xcrun simctl shutdown "$UDID"; xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/Turjuman.app
+          cp UITests/bill.png /tmp/bill.png; xcrun simctl addmedia "$UDID" /tmp/bill.png
+      - name: Look and try
+        run: |
+          python3 UITests/mock.py &
+          set +e
+          CODE=0
+          for L in light dark; do
+            xcrun simctl ui "$UDID" appearance $L; sleep 3
+            TEST_RUNNER_LOOK=$L xcodebuild -project Turjuman.xcodeproj -scheme Turjuman -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
+              $([ $L = dark ] && echo "-only-testing:TurjumanUITests/LookTest/testApp") test-without-building > /tmp/tj-test-$L.txt 2>&1 || CODE=1
+          done
+          kill %1
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Turjuman*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/tj-crash.txt; done
+          xcrun simctl spawn "$UDID" log show --style compact --last 25m --predicate 'process BEGINSWITH "Turjuman"' 2>/dev/null | grep -iE "error|fault|denied" | cut -c1-300 | tail -200 > /tmp/tj-system.txt
+          cat /tmp/tj-*-notes.txt; grep -hE "error:|Test Case.*(passed|failed)" /tmp/tj-test-*.txt | cut -c1-300
+          exit $CODE
       - name: Publish pictures
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
