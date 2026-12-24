@@ -29,6 +29,7 @@ struct TryScreen: View {
             v.font = .systemFont(ofSize: 20)
             v.accessibilityIdentifier = "field"
             v.textAlignment = .natural
+            v.allowsEditingTextAttributes = true          // so that a picture can be dropped here too
             v.backgroundColor = .secondarySystemBackground
             v.layer.cornerRadius = 14
             v.layer.cornerCurve = .continuous

@@ -4,13 +4,14 @@ import UIKit
 /// Text placed by its baseline, so every key lines up the way Apple's do whatever the font's line height.
 enum Glyph {
     /// The system font as Arabic uses it: its brackets, slashes and dots differ from the Latin ones, and Apple's keys show these.
-    private static func font(_ size: CGFloat) -> CTFont {
-        CTFontCreateUIFontForLanguage(.system, size, "ar" as CFString) ?? UIFont.systemFont(ofSize: size) as CTFont
+    private static func font(_ size: CGFloat, _ script: Script) -> CTFont {
+        let plain = UIFont.systemFont(ofSize: size) as CTFont
+        return script == .english ? plain : CTFontCreateUIFontForLanguage(.system, size, "ar" as CFString) ?? plain
     }
 
-    static func draw(_ s: String, size: CGFloat, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
+    static func draw(_ s: String, size: CGFloat, script: Script = .arabic, font given: UIFont? = nil, center x: CGFloat, baseline y: CGFloat, color: UIColor, in ctx: CGContext) {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
-            .font: font(size),
+            .font: given.map { $0 as CTFont } ?? font(size, script),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor,
         ]))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
@@ -42,24 +43,34 @@ final class Bubble: UIView {
     private var list: [String] = []
     private var cells: [CGRect] = []
     private var selected = 0
+    private let script: Script
 
     /// The letter that will be typed when the finger lifts.
     var chosen: String? { list.isEmpty ? nil : list[selected] }
 
-    private init(host: UIView) {
-        super.init(frame: host.bounds)
+    private init(script: Script) {
+        self.script = script
+        super.init(frame: .zero)
         isOpaque = false
         isUserInteractionEnabled = false
         contentMode = .redraw
+    }
+
+    /// No bigger than its outline: a keyboard gets little memory, and this appears at every touch.
+    /// The bounds keep the keyboard's own coordinates.
+    private func place(in host: UIView) {
+        let box = path.bounds.insetBy(dx: -1, dy: -1).integral
+        frame = box
+        bounds.origin = box.origin
         host.addSubview(self)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// The enlarged letter, joined to its key.
-    static func over(_ cell: KeyCell, in keys: UIView, text: String) -> Bubble? {
+    static func over(_ cell: KeyCell, in keys: UIView, text: String, script: Script) -> Bubble? {
         guard let host = keys.superview else { return nil }
-        let b = Bubble(host: host)
+        let b = Bubble(script: script)
         let k = keys.convert(cell.frame, to: host)
         let m = Metrics.margin
         // 69 points on Apple's; the top row has less room because a keyboard cannot draw above itself.
@@ -68,13 +79,14 @@ final class Bubble: UIView {
         b.path = joined(key: k, head: CGRect(x: left, y: k.minY - rise, width: right - left, height: rise))
         let grow = rise / 69
         b.single = (Layout.shown(text), k.minY - 22 * grow, Metrics.letter * (1 + 0.69 * grow))
+        b.place(in: host)
         return b
     }
 
     /// A row of choices.
-    static func over(_ cell: KeyCell, in keys: UIView, more: Layout.More) -> Bubble? {
+    static func over(_ cell: KeyCell, in keys: UIView, more: Layout.More, script: Script) -> Bubble? {
         guard let host = keys.superview else { return nil }
-        let b = Bubble(host: host)
+        let b = Bubble(script: script)
         let k = keys.convert(cell.frame, to: host)
         let height = min(68, k.minY - 5 - 0.5)
         let pad = 10 * height / 68, cellWidth: CGFloat = 37.5
@@ -90,6 +102,7 @@ final class Bubble: UIView {
         }
         b.list = more.list
         b.selected = more.start
+        b.place(in: host)
         return b
     }
 
@@ -132,7 +145,7 @@ final class Bubble: UIView {
         path.lineWidth = 1 / 3
         path.stroke()
         if let s = single {
-            Glyph.draw(s.text, size: s.size, center: path.bounds.midX, baseline: s.baseline, color: .label, in: ctx)
+            Glyph.draw(s.text, size: s.size, script: script, center: path.bounds.midX, baseline: s.baseline, color: .label, in: ctx)
         }
         for (i, c) in cells.enumerated() {
             let on = i == selected
@@ -141,7 +154,7 @@ final class Bubble: UIView {
                 UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
             }
             let shown = Layout.shown(list[i]), mark = Glyph.isMark(shown)
-            Glyph.draw(shown, size: mark ? 24.6 : 21.2, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : .label, in: ctx)
+            Glyph.draw(shown, size: mark ? 24.6 : 21.2, script: script, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : .label, in: ctx)
         }
     }
 }

@@ -84,8 +84,10 @@ final class LookTest: XCTestCase {
         fatalError("no key \(s)")
     }
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
-    private var middle: XCUICoordinate { at(200, 634) }
-    private var mic: XCUICoordinate { at(26, 634) }
+    private var middle: XCUICoordinate { at(235, 634) }
+    private var mic: XCUICoordinate { at(25, 634) }
+    private var walletButton: XCUICoordinate { at(67, 634) }
+    private var scriptButton: XCUICoordinate { at(107, 634) }
     private var lang: XCUICoordinate { at(390, 634) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
@@ -182,6 +184,105 @@ final class LookTest: XCTestCase {
         note("typed by holding: «\(text)»")
         delete.press(forDuration: 5)
         note("after a long delete: «\(text)»")
+    }
+
+    // MARK: English, swiping, pasting and the wallet
+
+    private let latin = ["qwertyuiop", "asdfghjkl", "zxcvbnm"].map { $0.map(String.init) }
+    private func latinKey(_ s: String) -> XCUICoordinate {
+        if s == " " { return at(220, row(3)) }
+        let first: [CGFloat] = [20 / 3, 28.3, 71.3]
+        for (r, list) in latin.enumerated() { if let c = list.firstIndex(of: s) { return at(first[r] + CGFloat(c) * 43.333 + 18.7, row(r)) } }
+        fatalError("no key \(s)")
+    }
+    /// A finger that crosses the keys in one straight line, which is all a test can draw.
+    private func swipe(_ a: XCUICoordinate, _ b: XCUICoordinate) { a.press(forDuration: 0.02, thenDragTo: b, withVelocity: 500, thenHoldForDuration: 0.05) }
+
+    /// iOS asks before a keyboard reads what another app copied.
+    private func allowPaste() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for host in [home, app] {
+            for n in ["Allow Paste", "السماح باللصق"] {
+                let b = host.buttons[n].firstMatch
+                if b.exists { shot("n-question"); b.tap(); note("iOS asked before pasting"); sleep(2); return }
+            }
+        }
+    }
+
+    private func clearField() {
+        for _ in 0..<6 where !text.isEmpty { delete.press(forDuration: 4) }
+    }
+
+    func testMore() {
+        open()
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3)
+
+        // Swiping in Arabic: ف to ي, then م to ن.
+        swipe(key("ف"), key("ي"))
+        expect("swipe", "في")
+        sleep(1); shot("j-swipe")
+        swipe(key("م"), key("ن"))
+        expect("second swipe brings its own space", "في من")
+        delete.tap()
+        expect("one delete takes the swiped word back", "في")
+        clearField()
+
+        // English
+        scriptButton.tap(); sleep(2); shot("k-english")
+        for c in "hello" { latinKey(String(c)).tap() }
+        expect("a sentence starts with a capital", "Hello")
+        latinKey(" ").tap()
+        swipe(latinKey("t"), latinKey("e"))
+        expect("English swipe", "Hello tree")
+        shot("k-swipe")
+        at(31, row(2)).tap(); sleep(1); shot("k-shift")
+        at(31, row(2)).doubleTap(); sleep(1); shot("k-caps")
+        at(31, row(2)).tap(); sleep(1)
+        at(30, row(3)).tap(); sleep(1); shot("k-digits")
+        at(30, row(2)).tap(); sleep(1); shot("k-symbols")
+        at(30, row(3)).tap(); sleep(1)
+        hold(latinKey("e"), "k-hold")
+        clearField()
+        scriptButton.tap(); sleep(2)
+
+        // Copied in another app
+        UIPasteboard.general.string = "السحب يكون أنعم"
+        sleep(4); allowPaste(); sleep(2); shot("n-paste")
+        middle.tap()
+        expect("paste from the strip", "السحب يكون أنعم")
+        clearField()
+        let r = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
+        UIPasteboard.general.image = r.image { c in
+            UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+            UIColor.systemOrange.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 180, y: 80, width: 240, height: 240))
+        }
+        sleep(4); allowPaste(); sleep(2); shot("n-picture")
+        UIPasteboard.general.string = "https://dh4hr1.com"
+        sleep(4); allowPaste(); sleep(2)
+        walletButton.tap(); sleep(2); shot("o-wallet")
+        at(365, 700).tap()
+        expect("a card types its text", "https://dh4hr1.com")
+        // The second card is the picture: held, then carried up into the field.
+        at(220, 700).press(forDuration: 1.2, thenDragTo: at(220, 330), withVelocity: .slow, thenHoldForDuration: 1.5)
+        sleep(3); shot("o-dragged")
+        note("after dragging the picture: \(text.contains("\u{FFFC}") ? "ok   it landed" : "it did not land") «\(text)»")
+        at(400, row(3)).tap(); sleep(1); shot("o-edit")
+        at(400, row(3)).tap(); sleep(1)
+        at(30, row(3)).tap(); sleep(1); shot("o-back")
+        clearField()
+
+        // Every emoji page, end to end: this is where a keyboard could run out of memory.
+        at(85, row(3)).tap(); sleep(1)
+        for i in 1...8 {
+            at(66 + CGFloat(i) * 37, row(3)).tap(); usleep(400_000)
+            for _ in 0..<6 { at(400, 740).press(forDuration: 0.01, thenDragTo: at(20, 740), withVelocity: 3000, thenHoldForDuration: 0) }
+        }
+        sleep(1); shot("p-emoji-end")
+        at(30, row(3)).tap(); sleep(1); shot("p-back")
+        key("س").tap()
+        expect("alive after all the emoji", "س")
     }
 
     private func hold(_ c: XCUICoordinate, _ n: String) {

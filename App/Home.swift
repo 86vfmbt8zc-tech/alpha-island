@@ -53,6 +53,14 @@ struct Home: View {
                 }
 
                 Section {
+                    Button("السماح باللصق دون سؤال") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+                } header: {
+                    Text("المحفظة")
+                } footer: {
+                    Text("تحفظ اللوحة ما تنسخه من نصوص وصور في هاتفك فقط. لكي لا يسألك الهاتف كل مرة: اللصق من التطبيقات الأخرى، ثم السماح. يظهر هذا الخيار بعد أول لصق.")
+                }
+
+                Section {
                     NavigationLink("تركيب المفتاح والتجربة") { TryScreen(line: Handshake.line(teaching)) }
                         .disabled(teaching.key.isEmpty)
                     NavigationLink("معاينة اللوحة") { PreviewScreen() }

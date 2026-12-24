@@ -18,6 +18,13 @@ final class KeyboardVC: UIInputViewController {
     private var translated: (from: String, to: String)?
     private var lastSpace = Date.distantPast
 
+    private var script = Store.script()
+    /// The word a swipe has just typed, with what stands before it, and what else it may have been.
+    private var swiped: (typed: String, words: [String])?
+    /// Just copied and not used yet.
+    private var pasted: Clip?
+    private var watch: Timer?
+
     /// Apple's key click needs an input view that asks for it.
     private final class ClickView: UIInputView, UIInputViewAudioFeedback {
         var enableInputClicksWhenVisible: Bool { true }
@@ -38,6 +45,8 @@ final class KeyboardVC: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
+        board.keys.onKeys = { [weak self] in self?.loadWords($0) }
+        board.keys.script = script
         board.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(board)
         let height = view.heightAnchor.constraint(equalToConstant: Metrics.total(UIScreen.main.bounds.width))
@@ -54,7 +63,11 @@ final class KeyboardVC: UIInputViewController {
         board.strip.onLang = { [weak self] in self?.nextTongue() }
         board.strip.onMic = { [weak self] in self?.microphone() }
         board.strip.onMiddle = { [weak self] in self?.middle() }
+        board.strip.onWallet = { [weak self] in self?.wallet() }
+        board.strip.onScript = { [weak self] in self?.changeScript() }
+        board.strip.onWord = { [weak self] in self?.choose($0) }
         board.strip.setLang(tongue.name)
+        board.strip.setScript(script)
         recorder.onStarted = { [weak self] in self?.board.strip.set(.listening) }
         recorder.onLevel = { [weak self] in self?.board.strip.level($0) }
         recorder.onEnded = { [weak self] in self?.microphoneFailed($0) }
@@ -65,6 +78,17 @@ final class KeyboardVC: UIInputViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         followHost()
+        lookAtPasteboard()
+        // The pasteboard tells a keyboard nothing about copies made in other apps, so its counter is read now and then.
+        watch?.invalidate()
+        watch = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lookAtPasteboard()
+                #if DEBUG
+                logMemory()
+                #endif
+            }
+        }
     }
 
     override func viewWillLayoutSubviews() {
@@ -74,10 +98,19 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        watch?.invalidate()
         recorder.cool()
         checking?.cancel()
         job?.cancel()
         board.keys.letGo()
+        board.cover(with: nil)
+        Store.saveWords()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        board.cover(with: nil)
+        recorder.cool()
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
@@ -88,6 +121,7 @@ final class KeyboardVC: UIInputViewController {
     private func followHost() {
         board.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
         learn()
+        capitals()
     }
 
     /// Takes the settings line out of the field the app has put it in.
@@ -122,6 +156,8 @@ final class KeyboardVC: UIInputViewController {
     private func idle() {
         if recorder.isOn { return }
         if let f = fixes.first { return show(.fix(wrong: f.wrong, right: f.right)) }
+        if let w = swiped { return show(.words(w.words)) }
+        if let p = pasted { return show(.paste(p.text.map(Self.oneLine) ?? "صورة", caption: p.type == nil ? "لصق ما نسخته" : "صورة منسوخة", image: Clips.shared.picture(p))) }
         if !hasFullAccess { return show(.note("فعّل «السماح بالوصول الكامل»")) }
         if teaching.key.isEmpty { return show(.note("افتح تطبيق «لوحة ألفا» وركّب المفتاح")) }
         show(.idle("الإدخال يترجم إلى \(tongue.into)"))
@@ -141,6 +177,7 @@ final class KeyboardVC: UIInputViewController {
         switch board.strip.show {
         case .fix: takeFix()
         case .undo: undo()
+        case .paste: usePasted()
         default: break
         }
     }
@@ -150,9 +187,15 @@ final class KeyboardVC: UIInputViewController {
     private func press(_ a: Act) {
         switch a {
         case .insert(let s):
+            // After a swiped word a letter starts the next one; a sign belongs to the last.
+            if swiped != nil, s.first?.isLetter == true { textDocumentProxy.insertText(" ") }
+            if s.first?.isLetter != true { rememberWord() }
             textDocumentProxy.insertText(s)
             typed()
+        case .words(let list):
+            swipedWord(list)
         case .space:
+            rememberWord()
             // Two quick spaces end a sentence, as on Apple's.
             if Date().timeIntervalSince(lastSpace) < 0.6, let b = textDocumentProxy.documentContextBeforeInput,
                b.hasSuffix(" "), let c = b.dropLast().last, c.isLetter || c.isNumber {
@@ -165,7 +208,8 @@ final class KeyboardVC: UIInputViewController {
             }
             typed()
         case .delete:
-            textDocumentProxy.deleteBackward()
+            // The first delete after a swipe takes the whole word back.
+            for _ in 0..<(swiped?.typed.count ?? 1) { textDocumentProxy.deleteBackward() }
             typed()
         case .deleteWord:
             let b = textDocumentProxy.documentContextBeforeInput ?? ""
@@ -187,12 +231,142 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func typed() {
-        if translated != nil || !fixes.isEmpty || resting != nil {
+        if translated != nil || !fixes.isEmpty || resting != nil || swiped != nil || pasted != nil {
             translated = nil
             fixes = []
+            swiped = nil
+            pasted = nil
             if job == nil { idle() }
         }
+        capitals()
         checkSoon()
+    }
+
+    // MARK: Alphabets
+
+    private func changeScript() {
+        script = script.other
+        Store.setScript(script)
+        board.cover(with: nil)
+        board.keys.script = script
+        board.strip.setScript(script)
+        capitals()
+    }
+
+    /// English sentences start with a capital, unless the field says otherwise.
+    private func capitals() {
+        guard script == .english, board.keys.shift != .locked else { return }
+        let kind = textDocumentProxy.autocapitalizationType ?? .sentences
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let trimmed = before.reversed().drop { $0 == " " }
+        let start = trimmed.isEmpty || trimmed.first == "\n" || (before.hasSuffix(" ") && ".?!؟".contains(trimmed.first!))
+        let wanted = switch kind {
+        case .none: false
+        case .allCharacters: true
+        case .words: before.isEmpty || before.last?.isWhitespace == true
+        default: start
+        }
+        board.keys.shift = wanted && !isAddress ? .once : .off
+    }
+
+    private var isAddress: Bool { textDocumentProxy.keyboardType == .URL || textDocumentProxy.keyboardType == .emailAddress }
+
+    // MARK: Swiping
+
+    /// Reads the word list for the alphabet on screen; only one is kept in memory.
+    private func loadWords(_ keys: Swipe.Keys) {
+        board.keys.swipe = nil
+        guard let url = Bundle(for: KeyboardVC.self).url(forResource: script == .arabic ? "ar" : "en", withExtension: "txt") else { return }
+        var own = Store.words(script)
+        for w in teaching.words { own[w] = 30 }
+        let now = script
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let list = try? String(contentsOf: url, encoding: .utf8) else { return }
+            let reader = Swipe(keys: keys, list: list, own: own)
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { if self?.script == now { self?.board.keys.swipe = reader } }
+            }
+        }
+    }
+
+    private func swipedWord(_ list: [String]) {
+        guard let first = list.first else { return }
+        let last = textDocumentProxy.documentContextBeforeInput?.last
+        let glued = last.map { !$0.isWhitespace && !"([{«“\"'".contains($0) } ?? false
+        let text = (glued ? " " : "") + first
+        textDocumentProxy.insertText(text)
+        translated = nil
+        fixes = []
+        pasted = nil
+        swiped = (text, list)
+        if job == nil { idle() }
+        capitals()
+        checkSoon()
+    }
+
+    /// Takes one of the other words instead.
+    private func choose(_ i: Int) {
+        guard let s = swiped, s.words.indices.contains(i) else { return }
+        let lead = s.typed.hasPrefix(" ") ? " " : ""
+        for _ in 0..<s.typed.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(lead + s.words[i])
+        var words = s.words
+        words.insert(words.remove(at: i), at: 0)
+        swiped = (lead + words[0], words)
+        if !isPrivate { Store.count(words[0], script) }
+        idle()
+        checkSoon()
+    }
+
+    /// Counts the words this person writes, on the phone only, so that swipes find them.
+    private func rememberWord() {
+        guard !isPrivate, let b = textDocumentProxy.documentContextBeforeInput else { return }
+        let word = String(b.reversed().prefix { $0.isLetter }.reversed())
+        let wanted: ClosedRange<UInt32> = script == .arabic ? 0x600...0x6FF : 0x41...0x24F
+        guard (2...18).contains(word.count), word.unicodeScalars.allSatisfy({ wanted.contains($0.value) }) else { return }
+        Store.count(script == .english ? word.lowercased() : word, script)
+    }
+
+    // MARK: Pasting and the wallet
+
+    private static func oneLine(_ s: String) -> String {
+        String(s.prefix(120).split(whereSeparator: \.isNewline).joined(separator: " "))
+    }
+
+    private func lookAtPasteboard() {
+        guard hasFullAccess, !isPrivate else { return }
+        Clips.shared.takeNew { [weak self] clip in
+            guard let self, let clip else { return }
+            self.pasted = clip
+            (self.board.page as? ClipsView)?.refresh()
+            if self.job == nil, self.board.page == nil { self.idle() }
+        }
+    }
+
+    private func usePasted() {
+        guard let p = pasted else { return }
+        use(p)
+    }
+
+    /// A text is typed. A picture can only be pasted by the app itself, so it goes back on the pasteboard.
+    private func use(_ clip: Clip) {
+        if let text = clip.text {
+            textDocumentProxy.insertText(text)
+            typed()
+        } else {
+            Clips.shared.copyBack(clip)
+            pasted = nil
+            flash("اضغط مطوّلًا في الخانة ثم «لصق»")
+        }
+    }
+
+    private func wallet() {
+        if board.page is ClipsView { return board.cover(with: nil) }
+        guard hasFullAccess else { return idle() }
+        let v = ClipsView(script: script)
+        v.onUse = { [weak self] in self?.use($0) }
+        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        board.cover(with: v)
     }
 
     // MARK: Correcting
@@ -232,6 +406,9 @@ final class KeyboardVC: UIInputViewController {
         guard canAsk, !isPrivate, !isSearchOrAddress else { return textDocumentProxy.insertText("\n") }
         checking?.cancel()
         fixes = []
+        swiped = nil
+        pasted = nil
+        rememberWord()
         job = Task {
             defer { job = nil }
             let line = await editor.wholeLine()
@@ -243,6 +420,10 @@ final class KeyboardVC: UIInputViewController {
             show(.busy("يترجم إلى \(tongue.into)"))
             do {
                 let out = try await Brain.translate(line.trimmingCharacters(in: .whitespaces), to: tongue, teaching)
+                if out == line.trimmingCharacters(in: .whitespaces) {
+                    textDocumentProxy.insertText("\n")
+                    return idle()
+                }
                 guard await editor.wholeLine() == line else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
                 translated = (line, out)
@@ -292,6 +473,8 @@ final class KeyboardVC: UIInputViewController {
         guard AVAudioApplication.shared.recordPermission == .granted else { return flash("اسمح بالميكروفون من تطبيق «لوحة ألفا»") }
         checking?.cancel()
         fixes = []
+        swiped = nil
+        pasted = nil
         show(.busy("يفتح الميكروفون"))
         recorder.start(in: board)
     }
@@ -333,3 +516,15 @@ private extension UITextDocumentProxy {
         }
     }
 }
+
+#if DEBUG
+/// For the test runs: iOS closes a keyboard that grows too big, so its size is written to the log.
+private func logMemory() {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let ok = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    if ok == KERN_SUCCESS { NSLog("lawha memory %.1f MB", Double(info.phys_footprint) / 1_048_576) }
+}
+#endif

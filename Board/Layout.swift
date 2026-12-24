@@ -1,9 +1,15 @@
 import UIKit
 
+/// Which alphabet the keys show.
+enum Script: String {
+    case arabic, english
+    var other: Script { self == .arabic ? .english : .arabic }
+}
+
 /// What a key is.
 enum Cap: Equatable {
     case letter(String)
-    case delete, digits, letters, symbols, emoji, globe, space, marks, enter
+    case delete, digits, letters, symbols, emoji, globe, space, marks, enter, shift
 
     var id: String {
         switch self {
@@ -17,6 +23,7 @@ enum Cap: Equatable {
         case .space: "space"
         case .marks: "marks"
         case .enter: "enter"
+        case .shift: "shift"
         }
     }
 
@@ -33,6 +40,7 @@ enum Cap: Equatable {
         case .space: "مسافة"
         case .marks: "تشكيل"
         case .enter: "إدخال"
+        case .shift: "أحرف كبيرة"
         }
     }
 }
@@ -52,7 +60,13 @@ enum Metrics {
 
     /// Size and baseline of a key's text, from the top of a 45-point key. Letters and digits share one line;
     /// Apple centres each sign on its own, in its own size.
-    static func text(_ s: String) -> (size: CGFloat, baseline: CGFloat) { signs[s] ?? (23, 29) }
+    static func text(_ s: String, _ script: Script) -> (size: CGFloat, baseline: CGFloat) {
+        guard script == .english, let c = s.unicodeScalars.first else { return signs[s] ?? (23, 29) }
+        if c.properties.isLowercase { return (25, 29) }
+        return latinSigns[s] ?? (23, 30)
+    }
+
+    private static let latinSigns: [String: (CGFloat, CGFloat)] = [:]
 
     private static let signs: [String: (CGFloat, CGFloat)] = [
         "-": (23, 27.7), "/": (21.9, 27.4), "\\": (21.9, 27.4), "|": (19.4, 26.5), "_": (23, 32.3), "~": (24, 28.4),
@@ -70,30 +84,28 @@ enum Metrics {
     static func total(_ width: CGFloat) -> CGFloat { strip + keys(width) }
 }
 
-/// Apple's Arabic layout, left to right.
+/// Apple's Arabic and English layouts, left to right.
 enum Layout {
     static let eastern = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"]
     /// Three separate letters, as on Apple's key: the invisible character between them stops them from joining.
-    static let lettersLabel = "ا\u{200C}ب\u{200C}ج"
+    static func lettersLabel(_ s: Script) -> String { s == .arabic ? "ا\u{200C}ب\u{200C}ج" : "ABC" }
     static let symbolsLabel = "#+="
 
     private static func row(_ s: String) -> [Cap] { s.split(separator: " ").map { .letter(String($0)) } }
 
-    static let letters: [[Cap]] = [
-        row("ض ص ث ق ف غ ع ه خ ح ج"),
-        row("ش س ي ب ل ا ت ن م ك ة"),
-        row("ء ظ ط ذ د ز ر و ى") + [.delete],
-    ]
-    static let digits: [[Cap]] = [
-        row("١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠"),
-        row("- / : ؛ ( ) $ & @ \""),
-        [.symbols] + row(". ، ؟ ! '") + [.delete],
-    ]
-    static let symbols: [[Cap]] = [
-        row("[ ] { } # ٪ ^ * + ="),
-        row("_ \\ | ~ < > € £ ¥ •"),
-        [.digits] + row(". , ? ! '") + [.delete],
-    ]
+    static func letters(_ script: Script) -> [[Cap]] {
+        script == .arabic
+            ? [row("ض ص ث ق ف غ ع ه خ ح ج"), row("ش س ي ب ل ا ت ن م ك ة"), row("ء ظ ط ذ د ز ر و ى") + [.delete]]
+            : [row("q w e r t y u i o p"), row("a s d f g h j k l"), [.shift] + row("z x c v b n m") + [.delete]]
+    }
+    static func digits(_ script: Script) -> [[Cap]] {
+        script == .arabic
+            ? [row("١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠"), row("- / : ؛ ( ) $ & @ \""), [.symbols] + row(". ، ؟ ! '") + [.delete]]
+            : [row("1 2 3 4 5 6 7 8 9 0"), row("- / : ; ( ) $ & @ \""), [.symbols] + row(". , ? ! '") + [.delete]]
+    }
+    static func symbols(_ script: Script) -> [[Cap]] {
+        [row(script == .arabic ? "[ ] { } # ٪ ^ * + =" : "[ ] { } # % ^ * + ="), row("_ \\ | ~ < > € £ ¥ •"), [.digits] + row(". , ? ! '") + [.delete]]
+    }
 
     /// What a long press offers: the choices from left to right and which one the finger starts on.
     struct More {
@@ -108,7 +120,14 @@ enum Layout {
         }
     }
 
-    static let more: [String: More] = {
+    /// The same choices as capitals when the key is one.
+    static func more(for s: String) -> More? {
+        if let m = more[s] { return m }
+        guard let m = more[s.lowercased()] else { return nil }
+        return More(m.list.map { $0 == "ß" ? "ẞ" : $0.uppercased() }, m.start)
+    }
+
+    private static let more: [String: More] = {
         var m: [String: More] = [
             "ف": More("ف ڤ", 0), "ه": More("هـ ه", 1), "ج": More("چ ج", 1),
             "ي": More("ي ئ", 0), "ب": More("ب پ", 0), "ل": More("لا ل", 1), "ا": More("آ إ أ ا", 3), "ك": More("گ ك", 1),
@@ -116,6 +135,7 @@ enum Layout {
             "-": More("- – — •", 0), "/": More("/ \\", 0), "&": More("& §", 0), "\"": More("« » „ “ ” \"", 5),
             "$": More("¢ ₽ £ € ﷼ $ ¥ ₩", 5),
         ]
+        for (k, v) in latin { m[k] = v }
         // The other set of digits hides under each digit.
         for (i, e) in eastern.enumerated() {
             let opensRight = (1...5).contains(i)
@@ -124,6 +144,13 @@ enum Layout {
         }
         return m
     }()
+
+    /// Accents, with the ones German, Italian and French need.
+    private static let latin: [String: More] = [
+        "e": More("e è é ê ë ē ę", 0), "r": More("r ř", 0), "t": More("t ț ť þ", 0), "y": More("ÿ ý y", 2), "u": More("ū ú ù û ü u", 5),
+        "i": More("ī į í ì ï î i", 6), "o": More("ō ø œ õ ó ò ô ö o", 8), "a": More("a à á â ä æ ã å ā", 0), "s": More("s ß ś š", 0),
+        "d": More("d ð ď", 0), "g": More("g ğ ġ", 0), "l": More("ł l", 1), "z": More("z ž ź ż", 0), "c": More("c ç ć č", 0), "n": More("n ñ ń", 0),
+    ]
 
     /// Listed one scalar at a time: next to a space these marks would join it.
     static let marks = More(["\u{0653}", "\u{0670}", "\u{0640}", "\u{0652}", "\u{0650}", "\u{064F}", "\u{0651}", "\u{064B}", "\u{064E}", "\u{064D}", "\u{064C}"], 7)

@@ -1,7 +1,7 @@
 import UIKit
 
 /// The one thing this keyboard adds to Apple's: a bar above the keys, in the place of the suggestions.
-/// Right: the language Enter translates into. Middle: what is going on. Left: the microphone.
+/// Right: the language Enter translates into. Middle: what is going on. Left: the microphone, the wallet, the alphabet.
 final class StripView: UIView {
     enum Show: Equatable {
         case idle(String)
@@ -10,11 +10,18 @@ final class StripView: UIView {
         case fix(wrong: String, right: String)
         case undo(String)
         case listening
+        /// What a swipe may have meant; the first is already typed.
+        case words([String])
+        /// Something just copied: a tap types it.
+        case paste(String, caption: String, image: UIImage?)
     }
 
     var onLang: (() -> Void)?
     var onMic: (() -> Void)?
     var onMiddle: (() -> Void)?
+    var onWallet: (() -> Void)?
+    var onScript: (() -> Void)?
+    var onWord: ((Int) -> Void)?
 
     private let lang = UIButton(type: .system)
     private let mic = UIButton(type: .system)
@@ -22,6 +29,12 @@ final class StripView: UIView {
     private let label = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let wave = WaveView()
+    private let wallet = UIButton(type: .system)
+    private let scriptButton = UIButton(type: .system)
+    private var wordButtons: [UIButton] = []
+    private var dividers: [UIView] = []
+    private let picture = UIImageView()
+    private let caption = UILabel()
     private(set) var show: Show = .idle("")
 
     override init(frame: CGRect) {
@@ -54,18 +67,56 @@ final class StripView: UIView {
         mic.accessibilityIdentifier = "mic"
         mic.addAction(UIAction { [weak self] _ in self?.onMic?() }, for: .touchUpInside)
 
+        wallet.setImage(UIImage(systemName: "doc.on.clipboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)), for: .normal)
+        wallet.tintColor = .label
+        wallet.accessibilityIdentifier = "wallet"
+        wallet.accessibilityLabel = "المحفظة"
+        wallet.addAction(UIAction { [weak self] _ in self?.onWallet?() }, for: .touchUpInside)
+
+        scriptButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
+        scriptButton.tintColor = .label
+        scriptButton.accessibilityIdentifier = "script"
+        scriptButton.addAction(UIAction { [weak self] _ in self?.onScript?() }, for: .touchUpInside)
+
+        for i in 0..<3 {
+            let b = UIButton(type: .system)
+            b.tintColor = .label
+            b.titleLabel?.font = .systemFont(ofSize: 17)
+            b.titleLabel?.adjustsFontSizeToFitWidth = true
+            b.titleLabel?.minimumScaleFactor = 0.7
+            b.accessibilityIdentifier = "word\(i)"
+            b.addAction(UIAction { [weak self] _ in self?.onWord?(i) }, for: .touchUpInside)
+            wordButtons.append(b)
+            addSubview(b)
+            if i < 2 {
+                let d = UIView()
+                d.backgroundColor = .separator
+                dividers.append(d)
+                addSubview(d)
+            }
+        }
+        picture.contentMode = .scaleAspectFill
+        picture.clipsToBounds = true
+        picture.layer.cornerRadius = 5
+        picture.layer.cornerCurve = .continuous
+        caption.font = .systemFont(ofSize: 11)
+        caption.textColor = .secondaryLabel
+        caption.textAlignment = .center
+
         middle.accessibilityIdentifier = "status"
         middle.addAction(UIAction { [weak self] _ in self?.onMiddle?() }, for: .touchUpInside)
 
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.7
+        label.minimumScaleFactor = 0.75
+        label.lineBreakMode = .byTruncatingTail
         label.isUserInteractionEnabled = false
         spinner.isUserInteractionEnabled = false
         spinner.hidesWhenStopped = true
         wave.isUserInteractionEnabled = false
         wave.isHidden = true
-        for v in [middle, label, spinner, wave, lang, mic] { addSubview(v) }
+        for v in [middle, label, caption, picture, spinner, wave, lang, mic, wallet, scriptButton] { addSubview(v) }
+        setScript(.arabic)
         set(.idle(""))
     }
 
@@ -77,8 +128,15 @@ final class StripView: UIView {
         setNeedsLayout()
     }
 
+    /// The button names the alphabet it leads to.
+    func setScript(_ s: Script) {
+        scriptButton.setTitle(s == .arabic ? "EN" : "ع", for: .normal)
+        scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
+    }
+
     func set(_ s: Show) {
         show = s
+        for v in wordButtons + dividers + [picture, caption] { v.isHidden = true }
         spinner.stopAnimating()
         wave.isHidden = true
         label.isHidden = false
@@ -117,6 +175,22 @@ final class StripView: UIView {
         case .listening:
             label.isHidden = true
             wave.isHidden = false
+        case .words(let list):
+            label.isHidden = true
+            for (i, b) in wordButtons.enumerated() where i < list.count {
+                b.setTitle(list[i], for: .normal)
+                b.isHidden = false
+            }
+            for (i, d) in dividers.enumerated() { d.isHidden = i + 1 >= list.count }
+        case .paste(let text, let under, let image):
+            label.text = text
+            label.font = .systemFont(ofSize: 15)
+            label.textColor = .label
+            caption.text = under
+            caption.isHidden = false
+            picture.image = image
+            picture.isHidden = image == nil
+            middle.isEnabled = true
         }
         middle.accessibilityLabel = s == .listening ? "يسمعك" : label.text
 
@@ -133,12 +207,33 @@ final class StripView: UIView {
         super.layoutSubviews()
         // Drawn a little above the middle, because the system leaves space over the strip.
         let w = bounds.width, h = bounds.height - 4
-        mic.frame = CGRect(x: 2, y: 0, width: 48, height: h)
+        mic.frame = CGRect(x: 4, y: 0, width: 42, height: h)
+        wallet.frame = CGRect(x: 46, y: 0, width: 42, height: h)
+        scriptButton.frame = CGRect(x: 88, y: 0, width: 38, height: h)
         let pill = max(66, lang.sizeThatFits(CGSize(width: 200, height: 38)).width)
         lang.frame = CGRect(x: w - Metrics.margin - pill, y: 0, width: pill, height: bounds.height)
-        middle.frame = CGRect(x: 52, y: 0, width: lang.frame.minX - 52 - 6, height: h)
+        middle.frame = CGRect(x: 128, y: 0, width: lang.frame.minX - 128 - 6, height: h)
         wave.frame = middle.frame.insetBy(dx: 12, dy: 5)
         label.frame = middle.frame.insetBy(dx: 4, dy: 0)
+        if case .words(let list) = show, !list.isEmpty {
+            // The likeliest on the right, where Arabic starts reading.
+            let part = middle.frame.width / CGFloat(list.count)
+            for (i, b) in wordButtons.enumerated() where i < list.count {
+                b.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: 0, width: part, height: h)
+            }
+            for (i, d) in dividers.enumerated() {
+                d.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: 7, width: 1 / 3, height: h - 14)
+            }
+        }
+        if case .paste(_, _, let image) = show {
+            var room = middle.frame.insetBy(dx: 4, dy: 0)
+            if image != nil {
+                picture.frame = CGRect(x: room.maxX - h + 4, y: 2, width: h - 4, height: h - 4)
+                room.size.width -= h + 4
+            }
+            label.frame = CGRect(x: room.minX, y: 0, width: room.width, height: 20)
+            caption.frame = CGRect(x: room.minX, y: 19, width: room.width, height: 14)
+        }
         if spinner.isAnimating {
             let text = min(label.intrinsicContentSize.width, middle.frame.width - 30)
             spinner.center = CGPoint(x: middle.frame.midX + text / 2 + 6, y: h / 2)

@@ -17,8 +17,8 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private var tab = 0
     private var repeating: Timer?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(script: Script) {
+        super.init(frame: .zero)
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
         semanticContentAttribute = .forceLeftToRight
 
@@ -28,12 +28,13 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         grid.backgroundColor = .clear
         grid.semanticContentAttribute = .forceLeftToRight
         grid.showsHorizontalScrollIndicator = false
+        grid.keepEdgesClear()
         grid.register(Cell.self, forCellWithReuseIdentifier: "e")
         grid.dataSource = self
         grid.delegate = self
         addSubview(grid)
 
-        back.setTitle(Layout.lettersLabel, for: .normal)
+        back.setTitle(Layout.lettersLabel(script), for: .normal)
         back.titleLabel?.font = .systemFont(ofSize: 18)
         back.tintColor = .label
         back.accessibilityIdentifier = "letters"
@@ -127,5 +128,15 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         }
         required init?(coder: NSCoder) { fatalError("not used") }
         override var isHighlighted: Bool { didSet { label.alpha = isHighlighted ? 0.4 : 1 } }
+    }
+}
+
+extension UIScrollView {
+    /// iOS blurs whatever scrolls against an edge; on a page this small that hides a whole row.
+    func keepEdgesClear() {
+        contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            for e in [topEdgeEffect, bottomEdgeEffect, leftEdgeEffect, rightEdgeEffect] { e.isHidden = true }
+        }
     }
 }

@@ -14,7 +14,7 @@ targets:
   Lawha:
     type: application
     platform: iOS
-    sources: [App, Board, Shared]
+    sources: [App, { path: Board, excludes: [Words, "Words/**"] }, Shared]
     dependencies: [{ target: LawhaKeys }]
     info:
       path: App/Info.plist

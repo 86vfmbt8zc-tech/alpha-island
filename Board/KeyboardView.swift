@@ -4,7 +4,8 @@ import UIKit
 final class KeyboardView: UIView {
     let strip = StripView()
     let keys = KeysView()
-    private var emoji: EmojiView?
+    /// What covers the keys: the emoji page, or the wallet the owner hands over.
+    private(set) var page: UIView?
 
     /// Everything the keys ask for, except what this view settles itself.
     var act: ((Act) -> Void)?
@@ -14,28 +15,26 @@ final class KeyboardView: UIView {
         addSubview(strip)
         addSubview(keys)
         keys.act = { [weak self] a in
-            if a == .emoji { self?.showEmoji(true) } else { self?.act?(a) }
+            if a == .emoji { self?.showEmoji() } else { self?.act?(a) }
         }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func showEmoji(_ on: Bool) {
-        keys.isHidden = on
-        guard on else {
-            emoji?.removeFromSuperview()
-            emoji = nil          // hundreds of cells; a keyboard has little memory
-            return
-        }
-        let e = EmojiView()
+    private func showEmoji() {
+        let e = EmojiView(script: keys.script)
         e.onPick = { [weak self] in self?.act?(.insert($0)) }
         e.onDelete = { [weak self] in self?.act?(.delete) }
-        e.onLetters = { [weak self] in
-            self?.keys.show(.letters)
-            self?.showEmoji(false)
-        }
-        addSubview(e)
-        emoji = e
+        e.onLetters = { [weak self] in self?.cover(with: nil) }
+        cover(with: e)
+    }
+
+    /// Puts a page in the place of the keys, or brings the letters back. A page is thrown away when it goes: a keyboard has little memory.
+    func cover(with view: UIView?) {
+        page?.removeFromSuperview()
+        page = view
+        keys.isHidden = view != nil
+        if let view { addSubview(view) } else { keys.show(.letters) }
         setNeedsLayout()
     }
 
@@ -48,6 +47,6 @@ final class KeyboardView: UIView {
         strip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.strip)
         let rest = CGRect(x: 0, y: Metrics.strip, width: bounds.width, height: bounds.height - Metrics.strip)
         keys.frame = rest
-        emoji?.frame = rest
+        page?.frame = rest
     }
 }

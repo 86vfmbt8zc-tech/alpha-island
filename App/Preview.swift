@@ -49,6 +49,10 @@ struct PreviewScreen: View {
             }
             label()
             v.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
+            v.strip.onScript = {
+                v.keys.script = v.keys.script.other
+                v.strip.setScript(v.keys.script)
+            }
             v.strip.onLang = { tongue = tongue.next; label() }
             v.accessibilityIdentifier = "preview"
             v.act = { a in

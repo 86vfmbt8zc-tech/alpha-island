@@ -6,6 +6,8 @@ enum Act: Equatable {
     case space, delete, deleteWord, enter, globe, emoji
     /// Steps on screen, positive to the right.
     case move(Int)
+    /// A swipe over the letters, as the words it may be, likeliest first.
+    case words([String])
 }
 
 /// One key as Apple draws it: a flat rounded rectangle with a letter or a symbol.
@@ -20,10 +22,12 @@ final class KeyCell: UIView {
     let cap: Cap
     private let face: Face
     private let hint: String?
+    private let script: Script
 
-    init(_ cap: Cap, _ face: Face, hint: String? = nil) {
+    init(_ cap: Cap, _ face: Face, script: Script, hint: String? = nil) {
         self.cap = cap
         self.face = face
+        self.script = script
         self.hint = hint
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -50,7 +54,7 @@ final class KeyCell: UIView {
         let w = bounds.width, h = bounds.height, k = h / 45
         switch face {
         case .text(let s, let size, let baseline):
-            Glyph.draw(s, size: size, center: w / 2, baseline: baseline * k, color: .label, in: ctx)
+            Glyph.draw(s, size: size, script: script, center: w / 2, baseline: baseline * k, color: .label, in: ctx)
         case .symbol(let image):
             guard let i = image?.withTintColor(.label, renderingMode: .alwaysOriginal) else { break }
             i.draw(at: CGPoint(x: (w - i.size.width) / 2, y: (h - i.size.height) / 2))
@@ -60,7 +64,8 @@ final class KeyCell: UIView {
             break
         }
         if let hint {
-            Glyph.draw(hint, size: 13.5, center: w - 9, baseline: 38.8 * k, color: Palette.hint, in: ctx)
+            let narrow = script == .english ? UIFont.systemFont(ofSize: 13.2, weight: .regular, width: .compressed) : nil
+            Glyph.draw(hint, size: 13.5, font: narrow, center: w - (narrow == nil ? 9 : 10), baseline: (narrow == nil ? 38.8 : 39) * k, color: Palette.hint, in: ctx)
         }
     }
 
@@ -109,19 +114,38 @@ final class KeysView: UIView {
     /// Only phones with a home button need the globe among the keys; the others have it below.
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuild() } } }
 
+    /// Which alphabet; the owner of the view sets it.
+    var script = Script.arabic {
+        didSet {
+            guard script != oldValue else { return }
+            shift = .off
+            show(.letters)
+        }
+    }
+    enum Shift { case off, once, locked }
+    var shift = Shift.off { didSet { if shift != oldValue, script == .english, plane == .letters { rebuild() } } }
+    private var lastShift = Date.distantPast
+    /// Reads swipes; without it a sliding finger only moves to the next key.
+    var swipe: Swipe?
+    /// Called when the letters have a new place or a new alphabet, and swipes need new lines.
+    var onKeys: ((Swipe.Keys) -> Void)?
+    private var swipeKeys: Swipe.Keys?
+    private let trail = Trail()
+
     private(set) var plane = Plane.letters
     private var typedInPlane = false
     private var rows: [[KeyCell]] = []
     private var presses: [UITouch: Press] = [:]
 
     private final class Press {
-        enum Mode { case tap, more, cursor, repeating }
+        enum Mode { case tap, more, cursor, repeating, swipe }
         var cell: KeyCell?
         var mode = Mode.tap
         var timer: Timer?
         var bubble: Bubble?
         var origin = CGPoint.zero
         var steps = 0
+        var line: [CGPoint] = []
         init(_ c: KeyCell) { cell = c }
     }
 
@@ -131,6 +155,7 @@ final class KeysView: UIView {
         // A keyboard gets no touches where it draws nothing at all.
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
         rebuild()
+        addSubview(trail)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -157,36 +182,42 @@ final class KeysView: UIView {
     }
 
     private func cell(_ cap: Cap) -> KeyCell {
-        let mode = { (s: String, y: CGFloat) in KeyCell.Face.text(s, size: Metrics.mode, baseline: y) }
+        let arabic = script == .arabic
+        func key(_ cap: Cap, _ face: KeyCell.Face, hint: String? = nil) -> KeyCell { KeyCell(cap, face, script: script, hint: hint) }
         switch cap {
         case .letter(let raw):
-            let s = digit(raw)
-            let t = Metrics.text(s)
-            return KeyCell(.letter(s), .text(Layout.shown(s), size: t.size, baseline: t.baseline))
-        case .delete: return KeyCell(cap, symbol("delete.right", 19))
-        case .digits: return KeyCell(cap, mode(Layout.eastern[1...3].map(digit).joined(), 28))
-        case .symbols: return KeyCell(cap, .text(Layout.symbolsLabel, size: 12.9, baseline: 26.2))
-        case .letters: return KeyCell(cap, mode(Layout.lettersLabel, 28))
-        case .emoji: return KeyCell(cap, .smile)
-        case .globe: return KeyCell(cap, symbol("globe", 20))
-        case .space: return KeyCell(cap, .none, hint: "ع")
-        case .marks: return KeyCell(cap, .text(Layout.shown("\u{064B}"), size: 26.7, baseline: 30))
-        case .enter: return KeyCell(cap, symbol("return.right", 19))
+            let s = arabic ? digit(raw) : plane == .letters && shift != .off ? raw.uppercased() : raw
+            let t = Metrics.text(s, script)
+            return key(.letter(s), .text(Layout.shown(s), size: t.size, baseline: t.baseline))
+        case .delete: return key(cap, symbol(arabic ? "delete.right" : "delete.left", 19))
+        case .shift: return key(cap, symbol(shift == .off ? "shift" : shift == .once ? "shift.fill" : "capslock.fill", 19))
+        case .digits:
+            let s = arabic ? Layout.eastern[1...3].map(digit).joined() : "123"
+            return key(cap, .text(s, size: Metrics.mode, baseline: 28))
+        case .symbols: return key(cap, .text(Layout.symbolsLabel, size: arabic ? 12.9 : 15, baseline: arabic ? 26.2 : 27))
+        case .letters: return key(cap, .text(Layout.lettersLabel(script), size: Metrics.mode, baseline: 28))
+        case .emoji: return key(cap, .smile)
+        case .globe: return key(cap, symbol("globe", 20))
+        case .space: return key(cap, .none, hint: arabic ? "ع" : "EN")
+        case .marks: return key(cap, .text(Layout.shown("\u{064B}"), size: 26.7, baseline: 30))
+        case .enter: return key(cap, symbol(arabic ? "return.right" : "return.left", 19))
         }
     }
 
     private func rebuild() {
         for r in rows { for c in r { c.removeFromSuperview() } }
         let caps: [[Cap]] = switch plane {
-        case .letters: Layout.letters
-        case .digits: Layout.digits
-        case .symbols: Layout.symbols
+        case .letters: Layout.letters(script)
+        case .digits: Layout.digits(script)
+        case .symbols: Layout.symbols(script)
         }
         let letters = plane == .letters
-        let bottom: [Cap] = [letters ? .digits : .letters] + (showsGlobe ? [.globe] : []) + [.emoji, .space] + (letters ? [.marks] : []) + [.enter]
+        let bottom: [Cap] = [letters ? .digits : .letters] + (showsGlobe ? [.globe] : []) + [.emoji, .space] + (letters && script == .arabic ? [.marks] : []) + [.enter]
         rows = (caps + [bottom]).map { $0.map(cell) }
-        for r in rows { for c in r { addSubview(c) } }
+        for r in rows { for c in r { insertSubview(c, at: 0) } }
+        // At once: the next touch may come before the next frame, and it looks for the keys by their place.
         setNeedsLayout()
+        layoutIfNeeded()
     }
 
     override func layoutSubviews() {
@@ -211,7 +242,11 @@ final class KeysView: UIView {
                     let n = CGFloat(c.cap == .space ? 8 - taken : c.cap == .enter ? 2 : 1)
                     put(c, n * u + (n - 1) * g)
                 }
-            case (2, .letters):
+            case (1, .letters) where script == .english:
+                let u = unit(10)
+                x = m + (u + g) / 2
+                for c in row { put(c, u) }
+            case (2, .letters) where script == .arabic:
                 let u = unit(11)
                 for c in row where c.cap != .delete { put(c, u) }
                 let d = 1.47 * u
@@ -228,6 +263,27 @@ final class KeysView: UIView {
                 for c in row { put(c, u) }
             }
         }
+        trail.frame = bounds
+        measureLetters()
+    }
+
+    /// Tells the swipe reader where the letters are, in key widths.
+    private func measureLetters() {
+        guard plane == .letters, let step = letterStep else { return }
+        var k = Swipe.Keys(middles: [], index: [:])
+        for c in rows.joined() {
+            guard case .letter(let s) = c.cap, let letter = s.lowercased().first else { continue }
+            k.index[letter] = k.middles.count
+            k.middles.append((Float(c.frame.midX / step), Float(c.frame.midY / step)))
+        }
+        guard k != swipeKeys else { return }
+        swipeKeys = k
+        onKeys?(k)
+    }
+
+    private var letterStep: CGFloat? {
+        guard let a = rows.first?.first, let b = rows.first?.dropFirst().first, b.frame.minX > a.frame.minX else { return nil }
+        return b.frame.minX - a.frame.minX
     }
 
     // MARK: Touches
@@ -242,11 +298,13 @@ final class KeysView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
+            if presses.values.contains(where: { $0.mode == .swipe }) { continue }
             // The next finger is down before the last one is up: type the last letter now, in order.
             for (old, p) in presses where p.mode == .tap { finish(old, p) }
             guard let c = nearest(t.location(in: self)) else { continue }
             let p = Press(c)
             p.origin = t.location(in: self)
+            p.line = [p.origin]
             presses[t] = p
             begin(p)
         }
@@ -279,6 +337,12 @@ final class KeysView: UIView {
                 $0.mode = .cursor
                 self?.blank(true)
             }
+        case .shift:
+            p.cell = nil
+            // Twice in a row keeps the capitals on.
+            let again = Date().timeIntervalSince(lastShift) < 0.35
+            lastShift = again ? .distantPast : Date()
+            shift = again ? .locked : shift == .off ? .once : .off
         case .digits: p.cell = nil; show(.digits)
         case .letters: p.cell = nil; show(.letters)
         case .symbols: p.cell = nil; show(.symbols)
@@ -290,9 +354,9 @@ final class KeysView: UIView {
     private func rise(_ p: Press) {
         guard let c = p.cell, case .letter(let s) = c.cap else { return }
         p.bubble?.removeFromSuperview()
-        p.bubble = Bubble.over(c, in: self, text: s)
+        p.bubble = Bubble.over(c, in: self, text: s, script: script)
         p.timer?.invalidate()
-        if let more = Layout.more[s] { after(0.45, p) { [weak self] in self?.open($0, more) } }
+        if let more = Layout.more(for: s) { after(0.45, p) { [weak self] in self?.open($0, more) } }
     }
 
     private func open(_ p: Press, _ more: Layout.More) {
@@ -300,7 +364,7 @@ final class KeysView: UIView {
         p.bubble?.removeFromSuperview()
         c.isDown = false
         p.mode = .more
-        p.bubble = Bubble.over(c, in: self, more: more)
+        p.bubble = Bubble.over(c, in: self, more: more, script: script)
     }
 
     private func keepDeleting(_ p: Press, count: Int) {
@@ -327,7 +391,19 @@ final class KeysView: UIView {
                 }
             case .repeating:
                 break
+            case .swipe:
+                for u in event?.coalescedTouches(for: t) ?? [t] { p.line.append(u.location(in: self)) }
+                trail.follow(p.line)
             case .tap:
+                p.line.append(at)
+                if swipe != nil, plane == .letters, let c = p.cell, case .letter = c.cap, let step = letterStep,
+                   hypot(at.x - p.origin.x, at.y - p.origin.y) > step * 0.9 {
+                    p.mode = .swipe
+                    p.timer?.invalidate()
+                    p.bubble?.removeFromSuperview()
+                    trail.follow(p.line)
+                    continue
+                }
                 // A finger that slides to a neighbour types the neighbour, as on Apple's.
                 guard let c = p.cell, case .letter = c.cap, let next = nearest(at), next !== c, case .letter = next.cap else { continue }
                 p.cell = next
@@ -350,6 +426,7 @@ final class KeysView: UIView {
         p.bubble?.removeFromSuperview()
         p.cell?.isDown = false
         if p.mode == .cursor { blank(false) }
+        if p.mode == .swipe { trail.fade() }
     }
 
     private func finish(_ t: UITouch, _ p: Press, at point: CGPoint? = nil) {
@@ -357,6 +434,13 @@ final class KeysView: UIView {
         drop(t, p)
         guard let c = p.cell else { return }
         switch (p.mode, c.cap) {
+        case (.swipe, _):
+            guard let swipe, let step = letterStep else { return }
+            let found = swipe.read(p.line.map { (Float($0.x / step), Float($0.y / step)) })
+            if !found.isEmpty {
+                act?(.words(found.map(cased)))
+                if shift == .once { shift = .off }
+            }
         case (.more, _):
             if let chosen { type(chosen) }
         case (.tap, .letter(let s)):
@@ -378,5 +462,47 @@ final class KeysView: UIView {
     private func type(_ s: String) {
         typedInPlane = true
         act?(.insert(s))
+        if shift == .once { shift = .off }
+    }
+
+    private func cased(_ w: String) -> String {
+        if shift == .locked { return w.uppercased() }
+        return shift == .once || w == "i" || w.hasPrefix("i'") ? w.prefix(1).uppercased() + w.dropFirst() : w
+    }
+}
+
+/// The light a swiping finger leaves behind it.
+final class Trail: UIView {
+    private let line = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        line.fillColor = nil
+        line.lineWidth = 9
+        line.lineCap = .round
+        line.lineJoin = .round
+        layer.addSublayer(line)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func follow(_ points: [CGPoint]) {
+        let recent = points.suffix(28)
+        guard let first = recent.first else { return }
+        let p = UIBezierPath()
+        p.move(to: first)
+        for q in recent.dropFirst() { p.addLine(to: q) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        line.removeAllAnimations()
+        line.opacity = 1
+        line.strokeColor = UIColor.systemBlue.resolvedColor(with: traitCollection).withAlphaComponent(0.55).cgColor
+        line.path = p.cgPath
+        CATransaction.commit()
+    }
+
+    func fade() {
+        line.opacity = 0
     }
 }
