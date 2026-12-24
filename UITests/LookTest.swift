@@ -151,7 +151,9 @@ final class LookTest: XCTestCase {
             app.launch()
             app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
             _ = field.waitForExistence(timeout: 20)
-            field.tap(); sleep(5)
+            // A tap would move the cursor away from the end of the line.
+            if !line { field.tap() }
+            sleep(5)
             dismissTips()
         }
         let sea = "Ich gehe morgen ans Meer"

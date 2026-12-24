@@ -74,7 +74,7 @@ final class Editor {
             let passed = String((ahead.substring(to: step)).suffix(20)), old = rawBefore
             proxy.adjustTextPosition(byCharacterOffset: step)
             moved -= step
-            guard await wait({ rawBefore != old && rawBefore.hasSuffix(passed) }) else { return nil }
+            guard await wait(3000, { rawBefore != old && rawBefore.hasSuffix(passed) }) else { return nil }
         }
         return sure ? line + end : nil
     }
