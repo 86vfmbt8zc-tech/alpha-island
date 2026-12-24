@@ -26,6 +26,8 @@ targets:
         CFBundleLocalizations: [ar]
         com.apple.developer.translation-ui-provider.network-access: true
         UILaunchScreen: {}
+        # The shortcut «اشرح الشاشة» opens this.
+        CFBundleURLTypes: [{ CFBundleURLName: com.dh4hr1.turjuman, CFBundleURLSchemes: [turjuman] }]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: لتصوير ما تريد شرحه.

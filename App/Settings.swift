@@ -12,7 +12,13 @@ struct SettingsView: View {
             Form {
                 Section {
                     if has, !changing {
-                        LabeledContent("المفتاح") { Label("محفوظ", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                        HStack(spacing: 6) {
+                            Text("المفتاح")
+                            Spacer()
+                            Text("محفوظ").foregroundStyle(.secondary)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                        .accessibilityElement(children: .combine)
                         Button("تغيير المفتاح") { changing = true }
                     } else {
                         KeyCard { has = true; changing = false }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
@@ -20,14 +26,22 @@ struct SettingsView: View {
                 } header: { Text("الذكاء الاصطناعي") }
 
                 Section {
-                    Button("اجعله التطبيق الأساسي للترجمة") { UIApplication.shared.open(URL(string: UIApplication.openDefaultApplicationsSettingsURLString)!) }
-                } footer: {
-                    Text("اختر «ترجمة» ثم «ترجمان». بعدها حدّد أي نص في أي تطبيق واضغط «ترجمة». إن لم يظهر ترجمان في القائمة، فشهادة التوقيع لا تسمح بذلك، واستعمل زر «مشاركة» بدلًا منه.")
+                    if Permit.translator == .no {
+                        Label("شهادة التوقيع لا تحمل إذن آبل", systemImage: "xmark.seal").foregroundStyle(.secondary)
+                    } else {
+                        Button("اجعله التطبيق الأساسي للترجمة") { UIApplication.shared.open(URL(string: UIApplication.openDefaultApplicationsSettingsURLString)!) }
+                    }
+                } header: { Text("التطبيق الأساسي للترجمة") } footer: {
+                    switch Permit.translator {
+                    case .no: Text("قرأت الشهادة التي وُقّع بها التطبيق: ليس فيها الإذن الذي تطلبه آبل، لذلك لا يظهر ترجمان في قائمة تطبيقات الترجمة. كل ما عدا ذلك يعمل.")
+                    case .yes: Text("شهادتك تحمل إذن آبل. اختر «ترجمة» ثم «ترجمان». إن لم تجده هناك، فقد سقط الإذن أثناء التوقيع.")
+                    case .unknown: Text("اختر «ترجمة» ثم «ترجمان». بعدها حدّد أي نص في أي تطبيق واضغط «ترجمة».")
+                    }
                 }
 
                 Section("من أي تطبيق") {
                     Label("اضغط «مشاركة» على صورة أو نص أو ملف، ثم اختر «ترجمان».", systemImage: "square.and.arrow.up")
-                    Label("لشرح ما على الشاشة بنقرتين على ظهر الهاتف: أنشئ في تطبيق «الاختصارات» اختصارًا من «أخذ لقطة شاشة» ثم «اشرح صورة»، واختره في الإعدادات، تسهيلات الاستخدام، اللمس، النقر على ظهر الجهاز.", systemImage: "hand.tap")
+                    Label("لشرح ما على الشاشة بنقرتين على ظهر الهاتف: أضف اختصار «اشرح الشاشة»، ثم اختره في الإعدادات، تسهيلات الاستخدام، اللمس، النقر على ظهر الجهاز، نقر مزدوج.", systemImage: "hand.tap")
                 }
 
                 Section {

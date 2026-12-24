@@ -26,8 +26,8 @@ final class LookTest: XCTestCase {
 
     func testApp() {
         app.launchEnvironment = ["TJ_KEY": ""]
-        app.launch(); sleep(2); shot("a-first")
-        see("asks for the key when there is none", "المفتاح نفسه")
+        app.launch(); sleep(2)
+        see("asks for the key when there is none", "المفتاح نفسه", seconds: 30); shot("a-first")
         app.terminate()
 
         app.launchEnvironment = ["TJ_KEY": "test-key", "TJ_IMAGE": "/tmp/bill.png"]
@@ -79,7 +79,11 @@ final class LookTest: XCTestCase {
             }
             return false
         }
-        if !press(["ترجمة", "الترجمة", "Translation"]) { s.swipeUp(); _ = press(["ترجمة", "الترجمة", "Translation"]) }
+        func find(_ names: [String]) { for _ in 0..<4 { if press(names) { return }; s.swipeUp(); sleep(1) } }
+        // The simulator opens the first page of Settings instead of the list of defaults.
+        if !s.staticTexts["التطبيقات الافتراضية"].exists { find(["التطبيقات"]); shot("m-apps") }
+        find(["التطبيقات الافتراضية", "Default Apps"]); shot("m-list")
+        find(["ترجمة", "الترجمة", "Translation"])
         shot("n-translation")
         note("Turjuman among the phone's translators: \(press(["ترجمان"]) ? "ok   yes" : "NO")"); shot("o-chosen")
 
@@ -101,10 +105,26 @@ final class LookTest: XCTestCase {
         try? web.debugDescription.write(toFile: "/tmp/tj-\(look)-web.txt", atomically: true, encoding: .utf8)
     }
 
+    /// What the shortcut «اشرح الشاشة» does: a picture on the clipboard, and the app's own address.
+    func testScreen() {
+        app.launchEnvironment = ["TJ_KEY": "test-key"]
+        app.launch(); sleep(2)
+        UIPasteboard.general.image = UIImage(contentsOfFile: "/tmp/bill.png")
+        app.open(URL(string: "turjuman://clipboard")!); sleep(3); shot("v-asks")
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for a in [home, app] {
+            let b = a.buttons.matching(NSPredicate(format: "label CONTAINS 'السماح' AND NOT (label CONTAINS 'عدم')")).firstMatch
+            if b.exists { b.tap(); break }
+        }
+        see("explains the screen", "فاتورة كهرباء سنوية", seconds: 20); shot("w-screen")
+    }
+
     /// «مشاركة» in Photos.
     func testShare() {
         let p = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         p.launch(); sleep(4)
+        let no = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["عدم السماح"]
+        if no.waitForExistence(timeout: 8) { no.tap(); sleep(1) }
         for n in ["Continue", "متابعة", "Not Now", "ليس الآن"] where p.buttons[n].exists { p.buttons[n].tap(); sleep(2) }
         let last = p.images.allElementsBoundByIndex.last { $0.isHittable && $0.frame.width > 80 }
         last?.tap(); sleep(2); shot("s-photo")

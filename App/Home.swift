@@ -64,6 +64,16 @@ struct Home: View {
             Inbox.shared.input = nil
             open(i)
         }
+        .onOpenURL { u in
+            guard u.host() == "clipboard" else { return }
+            showSettings = false
+            // Reading may wait for iOS's question, so not on the main thread.
+            Task.detached {
+                let board = UIPasteboard.general
+                let found = board.image?.jpegData(compressionQuality: 0.9).flatMap { Intake.read($0, .jpeg) } ?? board.string.map(Input.text)
+                await MainActor.run { if let found { open(found) } else { trouble = "اضغط «السماح باللصق» لأرى ما على الشاشة" } }
+            }
+        }
         .arabic()
         #if targetEnvironment(simulator)
         .onAppear {
