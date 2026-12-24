@@ -16,13 +16,15 @@ struct PreviewScreen: View {
             VStack(spacing: 0) {
                 Board(dark: dark, text: $text)
                     .frame(height: Metrics.total(UIScreen.main.bounds.width))
+                    .padding(.top, 16)
                 HStack {
                     Image(systemName: "globe").font(.system(size: 25.5))
                     Spacer()
                 }
                 .environment(\.layoutDirection, .leftToRight)
                 .padding(.horizontal, 28.5)
-                .frame(height: 58, alignment: .top)
+                .padding(.top, 21)
+                .frame(height: 75, alignment: .top)
             }
             .background(Color(Palette.backdrop), in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous))
         }

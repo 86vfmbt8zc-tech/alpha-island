@@ -39,9 +39,10 @@ enum Cap: Equatable {
 
 /// Sizes in points, measured on Apple's Arabic keyboard on a 440-point-wide screen.
 enum Metrics {
-    static let strip: CGFloat = 44
+    static let strip: CGFloat = 38
     static let top: CGFloat = 8
-    static let bottom: CGFloat = 22
+    /// The system adds its own space under a keyboard that is not Apple's; with 5 more the keys land where Apple's do.
+    static let bottom: CGFloat = 5
     static let margin: CGFloat = 20 / 3
     static let gap: CGFloat = 6
     static let corner: CGFloat = 8.5
@@ -132,6 +133,6 @@ enum Layout {
         if s == "'" { return "’" }
         if s == "\"" { return "”" }
         guard let u = s.unicodeScalars.first, s.unicodeScalars.count == 1, u.properties.canonicalCombiningClass != .notReordered else { return s }
-        return "\u{25CC}" + s
+        return Glyph.circle + s
     }
 }

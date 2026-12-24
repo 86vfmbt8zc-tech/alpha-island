@@ -23,6 +23,12 @@ final class KeyboardVC: UIInputViewController {
         var enableInputClicksWhenVisible: Bool { true }
     }
 
+    /// This keyboard brings its own microphone; with this the system may leave its button out.
+    override var hasDictationKey: Bool {
+        get { true }
+        set {}
+    }
+
     override func loadView() {
         let v = ClickView(frame: .zero, inputViewStyle: .keyboard)
         v.allowsSelfSizing = true
@@ -31,8 +37,6 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // This keyboard brings its own microphone, so the system leaves its button out.
-        hasDictationKey = true
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(board)

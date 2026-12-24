@@ -298,6 +298,7 @@ final class KeysView: UIView {
     private func open(_ p: Press, _ more: Layout.More) {
         guard let c = p.cell else { return }
         p.bubble?.removeFromSuperview()
+        c.isDown = false
         p.mode = .more
         p.bubble = Bubble.over(c, in: self, more: more)
     }

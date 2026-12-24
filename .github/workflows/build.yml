@@ -65,7 +65,7 @@ jobs:
               test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
           done
           kill -INT $REC; sleep 4; kill $MOCK
-          xcrun simctl spawn "$UDID" log show --style compact --last 25m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -iE "lawha|error|fault|capture|denied" | cut -c1-300 | tail -n 300 > /tmp/kb-system.txt || true
+          xcrun simctl spawn "$UDID" log show --style compact --last 25m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha microphone|error|fault|capture|denied" | cut -c1-300 | tail -n 300 > /tmp/kb-system.txt || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lawha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
           cat /tmp/kb-*-notes.txt
           grep -hE "error:|Test Case.*(passed|failed)" /tmp/kb-test-*.txt | cut -c1-300

@@ -19,7 +19,17 @@ enum Glyph {
         ctx.textPosition = CGPoint(x: x - width / 2, y: y)
         CTLineDraw(line, ctx)
         ctx.restoreGState()
+        // The font's dotted circle is fainter than the one on Apple's keys, so its dots are gone over.
+        guard s.hasPrefix(circle) else { return }
+        let k = size / 26.7, middle = CGPoint(x: x, y: y - 6.1 * k)
+        ctx.setFillColor(color.cgColor)
+        for i in 0..<16 {
+            let a = CGFloat(i) * .pi / 8
+            ctx.fillEllipse(in: CGRect(x: middle.x + 5.12 * k * cos(a) - 0.62 * k, y: middle.y + 5.12 * k * sin(a) - 0.62 * k, width: 1.24 * k, height: 1.24 * k))
+        }
     }
+
+    static let circle = "\u{25CC}"
 }
 
 /// What rises from a pressed key: the letter enlarged, or after a long press the letters hidden under it.
@@ -50,7 +60,7 @@ final class Bubble: UIView {
         let k = keys.convert(cell.frame, to: host)
         let m = Metrics.margin
         // 69 points on Apple's; the top row has less room because a keyboard cannot draw above itself.
-        let rise = min(69, k.minY - 2)
+        let rise = min(69, k.minY - 0.5)
         let left = max(m, k.minX - 14), right = min(host.bounds.width - m, k.maxX + 14)
         b.path = joined(key: k, head: CGRect(x: left, y: k.minY - rise, width: right - left, height: rise))
         let grow = rise / 69
@@ -63,7 +73,7 @@ final class Bubble: UIView {
         guard let host = keys.superview else { return nil }
         let b = Bubble(host: host)
         let k = keys.convert(cell.frame, to: host)
-        let height = min(68, k.minY - 5 - 2)
+        let height = min(68, k.minY - 5 - 0.5)
         let pad = 10 * height / 68, cellWidth: CGFloat = 37.5
         let n = CGFloat(more.list.count), side: CGFloat = 10
         let width = n * cellWidth + 2 * side
@@ -127,7 +137,8 @@ final class Bubble: UIView {
                 UIColor.systemBlue.setFill()
                 UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
             }
-            Glyph.draw(Layout.shown(list[i]), size: Metrics.letter * 0.92, center: c.midX, baseline: c.minY + c.height * 0.635, color: on ? .white : .label, in: ctx)
+            let shown = Layout.shown(list[i]), mark = shown.hasPrefix(Glyph.circle)
+            Glyph.draw(shown, size: mark ? 24.6 : 21.2, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : .label, in: ctx)
         }
     }
 }

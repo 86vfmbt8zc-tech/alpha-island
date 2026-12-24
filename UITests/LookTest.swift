@@ -67,21 +67,20 @@ final class LookTest: XCTestCase {
     // MARK: The real keyboard
 
     private let rows = ["ض ص ث ق ف غ ع ه خ ح ج", "ش س ي ب ل ا ت ن م ك ة", "ء ظ ط ذ د ز ر و ى"].map { $0.split(separator: " ").map(String.init) }
-    private var top: CGFloat = 611
 
     private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: top + y))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
-    private func row(_ r: Int) -> CGFloat { 44 + 8 + CGFloat(r) * 56 + 22 }
+    private func row(_ r: Int) -> CGFloat { 663 + 22 + CGFloat(r) * 56 }
     private func key(_ s: String) -> XCUICoordinate {
         if s == " " { return at(190, row(3)) }
         for (r, list) in rows.enumerated() { if let c = list.firstIndex(of: s) { return at(20 / 3 + CGFloat(c) * 39.333 + 16.7, row(r)) } }
         fatalError("no key \(s)")
     }
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
-    private var middle: XCUICoordinate { at(200, 22) }
-    private var mic: XCUICoordinate { at(26, 22) }
-    private var lang: XCUICoordinate { at(390, 22) }
+    private var middle: XCUICoordinate { at(200, 634) }
+    private var mic: XCUICoordinate { at(26, 634) }
+    private var lang: XCUICoordinate { at(390, 634) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
 
@@ -106,7 +105,7 @@ final class LookTest: XCTestCase {
             if text.isEmpty { return }
             dismissTips()
             shot("0-round\(i)")
-            at(42, 305).tap()
+            at(42, 916).tap()
         }
     }
 
@@ -128,6 +127,13 @@ final class LookTest: XCTestCase {
         sleep(4); shot("1-letters")
         guard text.isEmpty else { return }
 
+        // Between two keys there is no dead ground.
+        at(20 / 3 + 39.333 + 16.7, row(1) - 26).tap()
+        for _ in 0..<10 { if !text.isEmpty { break }; usleep(300_000) }
+        note("a touch in the gap types «\(text)»")
+        delete.tap()
+        expect("one delete", "")
+
         type("نمشي للبحرر غدوة")
         expect("typing", "نمشي للبحرر غدوة")
         sleep(4); shot("2-fix")
@@ -147,7 +153,7 @@ final class LookTest: XCTestCase {
         enter.tap()
         expect("Enter on a translated line is Enter", "Domani vado al mare\n")
 
-        mic.tap(); sleep(5); shot("6-listening")
+        mic.tap(); sleep(1); shot("6-opening"); sleep(5); shot("6-listening")
         mic.tap()
         expect("dictation", "Domani vado al mare\nابعثلي voice note توا", seconds: 20)
         sleep(1); shot("7-dictated")
@@ -162,7 +168,7 @@ final class LookTest: XCTestCase {
         at(30, row(2)).tap(); sleep(1); shot("c-symbols")
         at(30, row(3)).tap(); sleep(1)
         at(85, row(3)).tap(); sleep(2); shot("d-emoji")
-        at(80, 90).tap(); sleep(1)
+        at(80, 700).tap(); sleep(1)
         at(30, row(3)).tap(); sleep(1); shot("e-back")
         for (n, k) in [("seen", key("س")), ("dad", key("ض")), ("ta", key("ة"))] { hold(k, "f-\(n)") }
         for (n, k) in [("alef", key("ا")), ("jim", key("ج")), ("hamza", key("ء")), ("marks", at(300, row(3)))] { hold(k, "g-\(n)") }

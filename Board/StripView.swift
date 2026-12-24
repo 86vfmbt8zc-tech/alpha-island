@@ -26,6 +26,8 @@ final class StripView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        // As on the keys: without a trace of colour the empty parts would not feel a touch.
+        backgroundColor = UIColor(white: 0.5, alpha: 0.005)
 
         var pill = UIButton.Configuration.plain()
         pill.background.backgroundColor = Palette.key
@@ -35,7 +37,9 @@ final class StripView: UIView {
         pill.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
         pill.imagePlacement = .trailing
         pill.imagePadding = 5
-        pill.contentInsets = .init(top: 0, leading: 13, bottom: 0, trailing: 11)
+        // The whole height answers the finger; only 32 points of it are drawn.
+        pill.background.backgroundInsets = .init(top: 1, leading: 0, bottom: 5, trailing: 0)
+        pill.contentInsets = .init(top: 1, leading: 13, bottom: 5, trailing: 11)
         pill.titleTextAttributesTransformer = .init { a in
             var a = a
             a.font = .systemFont(ofSize: 15, weight: .medium)
@@ -127,12 +131,13 @@ final class StripView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, h = bounds.height
+        // Drawn a little above the middle, because the system leaves space over the strip.
+        let w = bounds.width, h = bounds.height - 4
         mic.frame = CGRect(x: 2, y: 0, width: 48, height: h)
-        let pill = max(66, lang.sizeThatFits(CGSize(width: 200, height: 32)).width)
-        lang.frame = CGRect(x: w - Metrics.margin - pill, y: (h - 32) / 2, width: pill, height: 32)
+        let pill = max(66, lang.sizeThatFits(CGSize(width: 200, height: 38)).width)
+        lang.frame = CGRect(x: w - Metrics.margin - pill, y: 0, width: pill, height: bounds.height)
         middle.frame = CGRect(x: 52, y: 0, width: lang.frame.minX - 52 - 6, height: h)
-        wave.frame = middle.frame.insetBy(dx: 12, dy: 9)
+        wave.frame = middle.frame.insetBy(dx: 12, dy: 5)
         label.frame = middle.frame.insetBy(dx: 4, dy: 0)
         if spinner.isAnimating {
             let text = min(label.intrinsicContentSize.width, middle.frame.width - 30)
