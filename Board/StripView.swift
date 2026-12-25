@@ -183,7 +183,8 @@ final class StripView: UIView {
         var c = UIButton.Configuration.plain()
         c.cornerStyle = .capsule
         c.background.backgroundInsets = .init(top: Metrics.band.lowerBound, leading: 0, bottom: Metrics.strip - Metrics.band.upperBound, trailing: 0)
-        c.contentInsets = .init(top: 2, leading: 14, bottom: 0, trailing: 14)
+        // Arabic words hang lower than they stand high; three points more bring them to the middle of the icons beside them.
+        c.contentInsets = .init(top: 5, leading: 14, bottom: 0, trailing: 14)
         c.titleLineBreakMode = .byTruncatingTail
         c.titleTextAttributesTransformer = .init { a in
             var a = a
@@ -211,6 +212,7 @@ final class StripView: UIView {
     /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
         scriptButton.configuration?.title = s == .arabic ? "ABC" : Layout.lettersLabel(.arabic)
+        scriptButton.configuration?.contentInsets.top = s == .arabic ? 2 : 5
         scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
     }
 
