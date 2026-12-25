@@ -354,9 +354,10 @@ final class LookTest: XCTestCase {
     /// iOS asks before a keyboard reads what another app copied.
     private func allowPaste(_ yes: Bool = true) {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for host in [home, app] {
+        // On a slow machine the question takes its time.
+        for host in [home, app, home, home, home] {
             let all = host.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Paste' OR label CONTAINS 'اللصق' OR label CONTAINS 'باللصق'")).allElementsBoundByIndex
-            guard all.count > 1 else { continue }
+            guard all.count > 1 else { usleep(800_000); continue }
             let no = all.first { $0.label.contains("Don") || $0.label.contains("عدم") || $0.label.contains("لا ") }
             let b = yes ? all.first { $0.label != no?.label } : no
             shot("n-question")

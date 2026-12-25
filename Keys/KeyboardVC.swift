@@ -262,13 +262,22 @@ final class KeyboardVC: UIInputViewController {
         editor.reported()
         followHost()
         takePending()
+        // The same keyboard may be handed from one field to the next: what was said belongs to the last one.
+        let here = "\((textDocumentProxy.textContentType ?? nil)?.rawValue ?? "") \(textDocumentProxy.keyboardType?.rawValue ?? 0)"
+        if here != field {
+            field = here
+            if job == nil, isUp {
+                cameUp = Date()
+                forget()
+                idle()
+            }
+        }
         if hasGone {
             // The app reports late, and a line that is being replaced is empty for a moment.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.hasGone else { return }
-                    (self.draft, self.change, self.failure) = (nil, nil, nil)
-                    self.fixes = []
+                    self.forget()
                     self.idle()
                 }
             }
@@ -276,7 +285,23 @@ final class KeyboardVC: UIInputViewController {
     }
 
     /// The message has been sent, and what was said about it goes too.
-    private var hasGone: Bool { job == nil && isUp && (draft != nil || change != nil) && change?.to != "" && seen.isEmpty }
+    private var hasGone: Bool {
+        guard job == nil, isUp, change?.to != "", seen.isEmpty else { return false }
+        if draft != nil || change != nil { return true }
+        switch board.strip.show {
+        case .live, .quiet, .words, .fix: return true
+        default: return false
+        }
+    }
+
+    /// What kind of field this is.
+    private var field = ""
+
+    private func forget() {
+        (draft, change, failure, swiped, mended) = (nil, nil, nil, nil, nil)
+        (fixes, options) = ([], [])
+        guess += 1
+    }
 
     private func followHost() {
         board.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
