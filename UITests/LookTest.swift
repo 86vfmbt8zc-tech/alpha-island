@@ -248,6 +248,11 @@ final class LookTest: XCTestCase {
         note("\(value("code") == "482913" ? "ok  " : "FAIL") only the number is typed: «\(value("code"))»")
         XCTAssertEqual(value("code"), "482913")
         old.textFields["name"].tap(); sleep(3); shot("s-name")
+        // The same field again and again: a keyboard that has gone must leave nothing behind. The log tells the memory.
+        for _ in 0..<12 {
+            old.buttons["hide"].tap(); usleep(800_000)
+            old.textViews["old"].tap(); usleep(1_500_000)
+        }
     }
 
     func testReal() {

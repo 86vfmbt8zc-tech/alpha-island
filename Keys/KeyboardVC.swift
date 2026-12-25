@@ -219,8 +219,17 @@ final class KeyboardVC: UIInputViewController {
 
     #if DEBUG
     private let counted: Void = NSLog("lawha memory: a keyboard comes")
-    deinit { NSLog("lawha memory: a keyboard goes") }
     #endif
+
+    /// iOS lets go of a keyboard but keeps the view it stood in, and with it everything that hangs there. Each opening would
+    /// then cost another keyboard's worth of memory, until iOS closes the lot and shows an empty one.
+    deinit {
+        #if DEBUG
+        NSLog("lawha memory: a keyboard goes")
+        #endif
+        let b = board
+        MainActor.assumeIsolated { b.removeFromSuperview() }
+    }
 
     #if DEBUG
     override func viewDidLayoutSubviews() {

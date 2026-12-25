@@ -24,6 +24,10 @@ final class OldHost: UIResponder, UIApplicationDelegate {
             x.textContentType = f.1
             c.view.addSubview(x)
         }
+        let hide = UIButton(type: .system, primaryAction: UIAction(title: "hide") { _ in c.view.endEditing(true) })
+        hide.frame = CGRect(x: 16, y: 70, width: 100, height: 40)
+        hide.accessibilityIdentifier = "hide"
+        c.view.addSubview(hide)
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = c
         window?.makeKeyAndVisible()

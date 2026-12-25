@@ -2,6 +2,10 @@ import UIKit
 
 /// The whole keyboard: the strip, and under it Apple's keys or the emoji page.
 final class KeyboardView: UIView {
+    #if DEBUG
+    deinit { NSLog("lawha memory: its view goes") }
+    #endif
+
     let strip = StripView()
     let keys = KeysView()
     /// What covers the keys: the emoji page, or the wallet the owner hands over.
