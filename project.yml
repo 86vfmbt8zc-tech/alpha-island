@@ -74,7 +74,7 @@ targets:
     sources: [UITests]
     dependencies: [{ target: Lawha }, { target: OldHost }]
     settings:
-      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha.uitests, GENERATE_INFOPLIST_FILE: YES }
+      base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.lawha.uitests, GENERATE_INFOPLIST_FILE: YES, SWIFT_OBJC_BRIDGING_HEADER: UITests/Fast.h }
 schemes:
   Lawha:
     build: { targets: { Lawha: all, LawhaUITests: [test] } }

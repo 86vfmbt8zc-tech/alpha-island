@@ -255,6 +255,24 @@ final class LookTest: XCTestCase {
         }
     }
 
+    /// Whole sentences at the pace of quick thumbs, and quicker. Every letter has to arrive, in order.
+    func testFast() {
+        open()
+        reachOurs()
+        let text = "نحب نكتب بسرعة كبيرة وما يضيع حتى حرف من الكلام هذا"
+        // The last is quicker than anyone types; the fingers overlap in all but the first.
+        for (gap, hold) in [(0.14, 0.07), (0.1, 0.11), (0.08, 0.1), (0.06, 0.09)] {
+            clearField()
+            let points = text.map { NSValue(cgPoint: key(String($0)).screenPoint) }
+            let sent = TapFast(points, gap, hold)
+            sleep(3)
+            let got = field.value as? String ?? ""
+            shot("v-\(Int(gap * 1000))")
+            note("\(got.trimmingCharacters(in: .whitespaces) == text ? "ok  " : "FAIL") every \(Int(gap * 1000)) ms, sent \(sent): «\(got)»")
+        }
+        sleep(2)
+    }
+
     func testReal() {
         open()
         reachOurs()

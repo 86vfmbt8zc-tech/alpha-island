@@ -151,9 +151,14 @@ final class KeyboardVC: UIInputViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        openGate()
+    }
+
+    /// iOS holds touches back until its own gestures have made up their minds. It may add new ones at any time.
+    private func openGate() {
         var v: UIView? = view
         while let x = v {
-            for g in x.gestureRecognizers ?? [] {
+            for g in x.gestureRecognizers ?? [] where g.delaysTouchesBegan || g.delaysTouchesEnded {
                 g.delaysTouchesBegan = false
                 g.delaysTouchesEnded = false
             }
@@ -187,9 +192,13 @@ final class KeyboardVC: UIInputViewController {
         watch = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                let tight = Pulse.tick()
+                // Not between two quick keys.
+                guard Date().timeIntervalSince(self.lastTyped) > 0.4 else { return }
+                self.openGate()
                 self.board.keys.heal()
                 self.lookAtPasteboard()
-                if Pulse.tick() { self.travelLight() }
+                if tight { self.travelLight() }
             }
         }
     }
@@ -260,6 +269,16 @@ final class KeyboardVC: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         editor.reported()
+        // It reports every key. Looking after it once, when the reports pause, is enough.
+        reported?.invalidate()
+        reported = .scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lookAfterHost() }
+        }
+    }
+    private var reported: Timer?
+
+    private func lookAfterHost() {
+        guard isUp else { return }
         followHost()
         takePending()
         // The same keyboard may be handed from one field to the next: what was said belongs to the last one.
@@ -304,7 +323,8 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func followHost() {
-        board.overrideUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
+        let style: UIUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
+        if board.overrideUserInterfaceStyle != style { board.overrideUserInterfaceStyle = style }
         learn()
         capitals()
     }
@@ -678,30 +698,55 @@ final class KeyboardVC: UIInputViewController {
 
     // MARK: Keys
 
+    /// What the last key changed, so that it can be taken back when the finger turns out to do something else.
+    private struct Tail {
+        var gone = "", come: String
+        var swiped: (typed: String, words: [String])?
+        var spaced = false
+        var change: Change?
+    }
+    private var tail: Tail?
+
     private func press(_ a: Act) {
         switch a {
         case .insert(let s):
-            let finished = wordSoFar
+            let letter = s.first?.isLetter == true
+            let finished = letter ? nil : wordSoFar
+            var last = Tail(come: s, swiped: swiped, spaced: spaced, change: change)
+            defer { tail = last }
             // After a swiped word a letter or a digit starts the next one; a sign belongs to the last.
-            if swiped != nil, let c = s.first, c.isLetter || c.isNumber { textDocumentProxy.insertText(" ") }
-            if s.first?.isLetter != true { rememberWord() }
+            if swiped != nil, let c = s.first, c.isLetter || c.isNumber {
+                textDocumentProxy.insertText(" ")
+                last.come = " " + s
+            }
+            if !letter { rememberWord() }
             // The space a chosen word brought gives way to a full stop or a comma.
             if spaced, let c = s.first, ".,!?:;،؟؛)".contains(c), textDocumentProxy.documentContextBeforeInput?.hasSuffix(" ") == true {
                 textDocumentProxy.deleteBackward()
                 textDocumentProxy.insertText(s + " ")
+                (last.gone, last.come) = (" ", s + " ")
             } else {
                 textDocumentProxy.insertText(s)
             }
             spaced = false
             typed()
             if ".,!?:;،؟؛".contains(s) { mend(finished, before: s) }
+        case .takeBack:
+            guard let t = tail else { return textDocumentProxy.deleteBackward() }
+            tail = nil
+            for _ in 0..<t.come.count { textDocumentProxy.deleteBackward() }
+            if !t.gone.isEmpty { textDocumentProxy.insertText(t.gone) }
+            (swiped, spaced, change) = (t.swiped, t.spaced, t.change)
         case .words(let list):
             swipedWord(list)
         case .space:
             let finished = wordSoFar
+            var last = Tail(come: " ", swiped: swiped, spaced: spaced, change: change)
+            defer { tail = last }
             rememberWord()
-            if expand() {
+            if let s = expand() {
                 textDocumentProxy.insertText(" ")
+                (last.gone, last.come) = (s.short, s.long + " ")
                 return typed()
             }
             // Every press gives a space, also after a word that has brought its own: a key that sometimes does nothing cannot be trusted.
@@ -711,6 +756,7 @@ final class KeyboardVC: UIInputViewController {
                b.hasSuffix(" "), let c = b.dropLast().last, c.isLetter || c.isNumber {
                 textDocumentProxy.deleteBackward()
                 textDocumentProxy.insertText(". ")
+                (last.gone, last.come) = (" ", ". ")
                 lastSpace = .distantPast
             } else {
                 textDocumentProxy.insertText(" ")
@@ -744,37 +790,51 @@ final class KeyboardVC: UIInputViewController {
         }
     }
 
+    /// Something has been typed. At the key itself only what the next key needs; everything else waits until the fingers
+    /// leave a gap, because whatever runs on the main thread now would hold up the next touch.
     private func typed() {
+        tail = nil
         change = nil
         failure = nil
-        quick = []
         swiped = nil
         options = []
+        quick = []
+        guess += 1
+        lastTyped = Date()
+        mended?.fresh = false
+        // The next letter may need a capital, and it may come at once.
+        if script == .english, textDocumentProxy.documentContextBeforeInput?.last?.isLetter != true { capitals() }
+        // Not later than a quarter of a second, or the strip would stand still under a quick typist.
+        if caughtUp == nil { caughtUp = Date() }
+        following?.invalidate()
+        let wait = max(0.01, min(0.07, 0.25 - Date().timeIntervalSince(caughtUp!)))
+        following = .scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.catchUp() }
+        }
+    }
+    private var following: Timer?
+    private var caughtUp: Date?
+    private var lastTyped = Date.distantPast
+
+    /// What follows from the keys typed since the last time.
+    private func catchUp() {
+        #if DEBUG
+        let start = CACurrentMediaTime()
+        defer { Speed.count("strip", CACurrentMediaTime() - start) }
+        #endif
+        (following, caughtUp) = (nil, nil)
+        guard isUp else { return }
         // A mistake stays on offer while it is still there, but not for ever.
         if !fixes.isEmpty {
             let b = editor.before
             fixes = Date().timeIntervalSince(fixedAt) > 12 ? [] : fixes.filter { Editor.find($0.wrong, in: b) != nil }
         }
         if let m = mended, Editor.find(m.now, in: editor.before) == nil { mended = nil }
-        lastTyped = Date()
-        mended?.fresh = false
         board.strip.closeTools()
-        capitals()
         checkSoon()
-        // The strip follows a moment later, once for several quick keys: the next touch must never wait for it.
-        guard !following else { return }
-        following = true
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.following = false
-                if self.seen.isEmpty { self.draft = nil }
-                self.suggest()
-            }
-        }
+        if seen.isEmpty { draft = nil }
+        suggest()
     }
-    private var following = false
-    private var lastTyped = Date.distantPast
 
     // MARK: Putting a slip right
 
@@ -800,14 +860,19 @@ final class KeyboardVC: UIInputViewController {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.script == mine, self.job == nil, right != word,
-                          let before = self.textDocumentProxy.documentContextBeforeInput, before.hasSuffix(word + sign) else { return }
+                          let before = self.textDocumentProxy.documentContextBeforeInput else { return }
+                    // A quick typist is a letter or two into the next word already.
+                    let after = String(before.reversed().prefix { $0.isLetter }.reversed())
+                    guard after.count < 4, before.dropLast(after.count).hasSuffix(word + sign) else { return }
                     guard found.sure else {
+                        guard after.isEmpty else { return }
                         self.guess += 1
                         self.options = [Option(title: right, gone: word.count + sign.count, add: right + sign)]
                         return self.idle()
                     }
-                    for _ in 0..<(word + sign).count { self.textDocumentProxy.deleteBackward() }
-                    self.textDocumentProxy.insertText(right + sign)
+                    for _ in 0..<(word + sign + after).count { self.textDocumentProxy.deleteBackward() }
+                    self.textDocumentProxy.insertText(right + sign + after)
+                    if after.isEmpty { self.tail = nil }
                     Store.count(latin ? word.lowercased() : word, mine, by: -1)
                     Store.count(latin ? right.lowercased() : right, mine)
                     self.mended = (word, right, sign, true)
@@ -884,11 +949,11 @@ final class KeyboardVC: UIInputViewController {
     }
 
     /// Writes a shortcut out in full, as iOS does after a space.
-    private func expand() -> Bool {
-        guard !isPrivate, let s = shortcut(at: textDocumentProxy.documentContextBeforeInput ?? "") else { return false }
+    private func expand() -> Teaching.Shortcut? {
+        guard !isPrivate, !teaching.shortcuts.isEmpty, let s = shortcut(at: textDocumentProxy.documentContextBeforeInput ?? "") else { return nil }
         for _ in 0..<s.short.count { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(s.long)
-        return true
+        return s
     }
 
     // MARK: Alphabets

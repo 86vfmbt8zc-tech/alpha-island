@@ -84,6 +84,7 @@ struct PreviewScreen: View {
             v.act = { a in
                 switch a {
                 case .insert(let s): text += s
+                case .takeBack: text = String(text.dropLast())
                 case .space: text += " "
                 case .delete, .deleteWord: if !text.isEmpty { text.removeLast() }
                 default: break

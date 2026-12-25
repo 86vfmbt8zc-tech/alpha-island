@@ -8,6 +8,8 @@ enum Act: Equatable {
     case move(Int)
     /// A swipe over the letters, as the words it may be, likeliest first.
     case words([String])
+    /// The key just typed was the beginning of something else: a swipe, a held key, a finger on its way to the next one.
+    case takeBack
 }
 
 /// One key as Apple draws it: a flat rounded rectangle with a letter or a symbol.
@@ -155,6 +157,8 @@ final class KeysView: UIView {
         var origin = CGPoint.zero
         var steps = 0
         var slid = false
+        /// Its key is in the text already.
+        var typed = false
         var line: [CGPoint] = []
         /// The key the finger came down on, and when.
         let first: KeyCell
@@ -399,6 +403,10 @@ final class KeysView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        #if DEBUG
+        let watch = Speed.start(touches)
+        defer { Speed.stop("down", watch) }
+        #endif
         // A finger whose leaving was never told must not hold anything up.
         for (old, p) in presses where old.phase == .ended || old.phase == .cancelled { drop(old, p) }
         for t in touches {
@@ -428,8 +436,23 @@ final class KeysView: UIView {
         }
     }
 
+    /// The key is typed the moment the finger comes down, not when it lifts: that is a tenth of a second earlier, and no later
+    /// trouble with the touch can lose it. If the finger turns out to do something else, the key is taken back.
     private func begin(_ p: Press) {
         guard let c = p.cell else { return }
+        // The text comes first. What is seen, heard and felt can wait for it.
+        switch c.cap {
+        case .letter(let s):
+            type(s)
+            p.typed = true
+        case .space:
+            act?(.space)
+            p.typed = true
+        case .delete:
+            follow(.delete, p.origin)
+            act?(.delete)
+        default: break
+        }
         UIDevice.current.playInputClick()
         tapper?.impactOccurred(intensity: 0.7)
         tapper?.prepare()
@@ -441,13 +464,12 @@ final class KeysView: UIView {
             after(0.35, p) { [weak self] in self?.open($0, Layout.marks) }
         case .delete:
             c.isDown = true
-            follow(.delete, p.origin)
-            act?(.delete)
             p.mode = .repeating
             after(0.5, p) { [weak self] in self?.keepDeleting($0, count: 0) }
         case .space:
             c.isDown = true
             after(0.45, p) { [weak self] in
+                self?.takeBack($0)
                 $0.mode = .cursor
                 self?.blank(true)
             }
@@ -463,6 +485,12 @@ final class KeysView: UIView {
         case .emoji, .globe, .enter:
             c.isDown = true
         }
+    }
+
+    private func takeBack(_ p: Press) {
+        guard p.typed else { return }
+        p.typed = false
+        act?(.takeBack)
     }
 
     private func rise(_ p: Press) {
@@ -491,52 +519,71 @@ final class KeysView: UIView {
     private func blank(_ on: Bool) { for c in rows.joined() { c.isBlank = on } }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches {
-            guard let p = presses[t] else { continue }
-            let at = t.location(in: self)
-            switch p.mode {
-            case .more:
-                if let b = p.bubble { b.select(at: convert(at, to: b)) }
-            case .cursor:
-                let steps = Int((at.x - p.origin.x) / 9)
-                if steps != p.steps {
-                    act?(.move(steps - p.steps))
-                    p.steps = steps
-                }
-            case .repeating:
-                break
-            case .swipe:
-                for u in event?.coalescedTouches(for: t) ?? [t] { p.line.append(u.location(in: self)) }
-                trail.follow(p.line)
-            case .tap:
-                p.line.append(at)
-                if swipe != nil, plane == .letters, let c = p.cell, case .letter(let s) = c.cap, s.first?.isLetter == true, let step = letterStep,
-                   hypot(at.x - p.origin.x, at.y - p.origin.y) > step * 0.9 {
-                    p.mode = .swipe
-                    p.timer?.invalidate()
-                    p.bubble?.removeFromSuperview()
-                    trail.follow(p.line)
-                    continue
-                }
-                // A finger that slides to a neighbour types the neighbour, as on Apple's. One that only rolls a little does not.
-                guard let step = letterStep ?? p.cell?.frame.width, hypot(at.x - p.origin.x, at.y - p.origin.y) > step * 0.3 else { continue }
-                guard let c = p.cell, case .letter = c.cap, let next = nearest(at), next !== c, case .letter = next.cap else { continue }
-                p.cell = next
-                p.slid = true
-                rise(p)
+        for t in touches { if let p = presses[t] { track(t, p, event) } }
+    }
+
+    private func track(_ t: UITouch, _ p: Press, _ event: UIEvent?) {
+        let at = t.location(in: self)
+        switch p.mode {
+        case .more:
+            if let b = p.bubble { b.select(at: convert(at, to: b)) }
+        case .cursor:
+            let steps = Int((at.x - p.origin.x) / 9)
+            if steps != p.steps {
+                act?(.move(steps - p.steps))
+                p.steps = steps
             }
+        case .repeating:
+            break
+        case .swipe:
+            for u in event?.coalescedTouches(for: t) ?? [t] { p.line.append(u.location(in: self)) }
+            trail.follow(p.line)
+        case .tap:
+            p.line.append(at)
+            let far = hypot(at.x - p.origin.x, at.y - p.origin.y)
+            // In its first moment a finger that moves is a quick tap that slipped, and the key it came down on stays,
+            // unless it has gone so far that it can only be a swipe.
+            guard let step = letterStep ?? p.cell?.frame.width, t.timestamp - p.start > 0.12 || far > step * 1.6 else { return }
+            if swipe != nil, plane == .letters, let c = p.cell, case .letter(let s) = c.cap, s.first?.isLetter == true, far > step * 0.9 {
+                takeBack(p)
+                p.mode = .swipe
+                p.timer?.invalidate()
+                p.bubble?.removeFromSuperview()
+                trail.follow(p.line)
+                return
+            }
+            // A finger that slides to a neighbour types the neighbour, as on Apple's. One that only rolls a little does not.
+            guard far > step * 0.3 else { return }
+            guard let c = p.cell, case .letter = c.cap, let next = nearest(at), next !== c, case .letter = next.cap else { return }
+            p.cell = next
+            p.slid = true
+            rise(p)
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { if let p = presses[t] { finish(t, p, at: t.location(in: self)) } }
+        #if DEBUG
+        let watch = Speed.start(touches)
+        defer { Speed.stop("up", watch) }
+        #endif
+        for t in touches {
+            guard let p = presses[t] else { continue }
+            // A very quick swipe may end before its movement has been told.
+            if p.mode == .tap { track(t, p, event) }
+            finish(t, p, at: t.location(in: self))
+        }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             guard let p = presses[t] else { continue }
             // iOS takes a touch away now and then when it suspects a gesture. A short one was a letter all the same.
-            if p.mode == .tap, t.timestamp - p.start < 0.25, window != nil { finish(t, p, at: p.origin) } else { drop(t, p) }
+            if p.mode == .tap, t.timestamp - p.start < 0.25, window != nil {
+                finish(t, p, at: p.origin)
+            } else {
+                takeBack(p)
+                drop(t, p)
+            }
         }
     }
 
@@ -556,26 +603,33 @@ final class KeysView: UIView {
         switch (p.mode, c.cap) {
         case (.swipe, _):
             guard let swipe, let step = letterStep else { return }
-            // A quick tap that slipped a little is still a tap.
-            if let q = point, t.timestamp - p.start < 0.15, hypot(q.x - p.origin.x, q.y - p.origin.y) < step * 1.6, case .letter(let s) = p.first.cap {
-                follow(p.first.cap, p.origin)
-                return type(s)
-            }
             let found = swipe.read(p.line.map { (Float($0.x / step), Float($0.y / step)) })
             if !found.isEmpty {
                 act?(.words(found.map(cased)))
                 if shift == .once { shift = .off }
             }
         case (.more, _):
-            if let chosen { type(chosen) }
+            guard let chosen else { return }
+            if p.typed, case .letter(let s) = p.first.cap {
+                if s != chosen {
+                    takeBack(p)
+                    type(chosen)
+                }
+                if shift == .once { shift = .off }
+            } else {
+                type(chosen)
+            }
         case (.tap, .letter(let s)):
             follow(c.cap, p.origin, slid: p.slid)
-            type(s)
+            if c.cap != p.first.cap {
+                takeBack(p)
+                type(s)
+            }
+            if shift == .once { shift = .off }
         case (.tap, .marks):
             type("\u{064B}")
         case (.tap, .space):
             follow(.space, p.origin)
-            act?(.space)
             if plane != .letters, typedInPlane { show(.letters) }
         case (.cursor, .space):
             // Held a little long but not moved: it was meant as a space all the same.
@@ -592,7 +646,6 @@ final class KeysView: UIView {
     private func type(_ s: String) {
         typedInPlane = true
         act?(.insert(s))
-        if shift == .once { shift = .off }
     }
 
     private func cased(_ w: String) -> String {
@@ -636,3 +689,28 @@ final class Trail: UIView {
         line.opacity = 0
     }
 }
+
+#if DEBUG
+/// For the test runs: how long a touch waited before it was heard, and how long the answer took.
+@MainActor
+enum Speed {
+    private static var notes: [String: (n: Int, late: Double, worst: Double, work: Double, most: Double)] = [:]
+    static func start(_ t: Set<UITouch>) -> (late: Double, at: Double) {
+        let now = CACurrentMediaTime()
+        return ((now - (t.map(\.timestamp).min() ?? now)) * 1000, now)
+    }
+    static func count(_ name: String, _ seconds: Double) {
+        if seconds > 0.004 { NSLog("lawha speed %@ %.1f ms", name, seconds * 1000) }
+    }
+    static func stop(_ name: String, _ w: (late: Double, at: Double)) {
+        let work = (CACurrentMediaTime() - w.at) * 1000
+        var x = notes[name] ?? (0, 0, 0, 0, 0)
+        x = (x.n + 1, x.late + w.late, max(x.worst, w.late), x.work + work, max(x.most, work))
+        notes[name] = x
+        if x.n == 40 {
+            NSLog("lawha speed %@: waited %.1f ms, at most %.1f; took %.1f ms, at most %.1f", name, x.late / 40, x.worst, x.work / 40, x.most)
+            notes[name] = nil
+        }
+    }
+}
+#endif
