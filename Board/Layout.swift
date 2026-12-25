@@ -53,7 +53,9 @@ enum Metrics {
     /// Space over the strip. Apps in the design of iOS 26 give a keyboard 16 points of their own there; the older ones
     /// give none, and nothing tells a keyboard which it is in.
     static let air: CGFloat = 6
-    static let strip: CGFloat = 44
+    static let strip: CGFloat = 42
+    /// What is drawn of the strip. It ends as far above the digits as one row of keys is from the next.
+    static let band: ClosedRange<CGFloat> = 5...39
     static let top: CGFloat = 8
     /// The system adds its own space under a keyboard that is not Apple's; with 5 more the keys land where Apple's do.
     static let bottom: CGFloat = 5

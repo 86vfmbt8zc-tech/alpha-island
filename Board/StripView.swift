@@ -2,8 +2,9 @@ import CoreText
 import UIKit
 
 /// The one thing this keyboard adds to Apple's: a bar above the keys, in the place of the suggestions.
-/// With nothing to say it is a row of tools across the whole width. When there is something, that takes the width,
-/// between two buttons that stay: on the right the translation, on or off; on the left the way back to the tools.
+/// With nothing to say it shows two trays that keep to the columns of the digits under them: on the left the tools,
+/// on the right the translation, its language and whether it is on. When there is something to say, that takes the width,
+/// between two buttons that stay where they were: the translation, and the way back to the tools.
 final class StripView: UIView {
     enum Show: Equatable {
         /// The tools.
@@ -48,6 +49,8 @@ final class StripView: UIView {
     private let mic = UIButton(type: .system)
     private let wallet = UIButton(type: .system)
     private let scriptButton = UIButton(type: .system)
+    private let toolTray = UIView()
+    private let langTray = UIView()
     /// Leads to the tools; while the microphone is open, it ends the recording.
     private let more = UIButton(type: .system)
     private let middle = UIButton(type: .custom)
@@ -92,18 +95,19 @@ final class StripView: UIView {
                 self.onMic?()
             } else {
                 self.open.toggle()
+                self.fade()
                 self.refresh()
             }
         }
 
         live.configuration = Self.capsule(15, .medium)
         live.configuration?.image = UIImage(systemName: "translate") ?? UIImage(systemName: "character.bubble")
-        live.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 18, weight: .medium)
+        live.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 14.5, weight: .medium)
         live.configuration?.contentInsets = .zero
 
-        lang.configuration = Self.capsule(16, .medium)
+        lang.configuration = Self.capsule(15, .medium)
         lang.configuration?.image = UIImage(systemName: "chevron.down")
-        lang.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 11, weight: .semibold)
+        lang.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
         lang.configuration?.imagePlacement = .trailing
         lang.configuration?.imagePadding = 6
         lang.semanticContentAttribute = .forceRightToLeft
@@ -113,15 +117,29 @@ final class StripView: UIView {
         paste.configuration?.title = "لصق"
         paste.accessibilityLabel = "ألصق ما نسخته"
 
-        mic.setImage(Self.icon("mic"), for: .normal)
+        // One height for all of them, that of a letter on a key; each symbol needs its own size for that.
+        for b in [mic, wallet, scriptButton, more] {
+            b.configuration = Self.capsule(15, .medium)
+            b.configuration?.contentInsets = .init(top: 2, leading: 0, bottom: 0, trailing: 0)
+        }
+        for b in [mic, wallet, scriptButton] {
+            b.configuration?.background.backgroundInsets = .init(top: Metrics.band.lowerBound + 3, leading: 3, bottom: Metrics.strip - Metrics.band.upperBound + 3, trailing: 3)
+            // Under the finger at once, not when it leaves.
+            b.configurationUpdateHandler = { b in b.configuration?.background.backgroundColor = b.isHighlighted ? Palette.keyDown : .clear }
+        }
+        mic.configuration?.image = Self.icon("mic", 14.5)
         mic.accessibilityLabel = "تكلّم"
         mic.accessibilityHint = "ضغطة مطوّلة: تكلّم ويُكتب باللغة الأخرى"
         let long = UILongPressGestureRecognizer(target: self, action: #selector(longMic))
         long.minimumPressDuration = 0.4
         mic.addGestureRecognizer(long)
-        wallet.setImage(Self.icon("clipboard"), for: .normal)
+        wallet.configuration?.image = Self.icon("clipboard", 13)
         wallet.accessibilityLabel = "المحفظة"
-        scriptButton.titleLabel?.font = .systemFont(ofSize: 18, weight: .medium)
+        for t in [toolTray, langTray] {
+            t.isUserInteractionEnabled = false
+            t.layer.cornerRadius = (Metrics.band.upperBound - Metrics.band.lowerBound) / 2
+            t.layer.cornerCurve = .continuous
+        }
 
         for i in 0..<3 {
             let b = UIButton(type: .system)
@@ -151,7 +169,7 @@ final class StripView: UIView {
         label.lineBreakMode = .byTruncatingTail
         spinner.hidesWhenStopped = true
         for v in [label, spinner, wave, picture, caption] { v.isUserInteractionEnabled = false }
-        for v in [middle, label, caption, picture, spinner, wave] + wordButtons + dividers + [side, paste, mic, wallet, scriptButton, lang, live, more] { addSubview(v) }
+        for v in [toolTray, langTray, middle, label, caption, picture, spinner, wave] + wordButtons + dividers + [side, paste, mic, wallet, scriptButton, lang, live, more] { addSubview(v) }
         setScript(.arabic)
         refresh()
     }
@@ -164,8 +182,8 @@ final class StripView: UIView {
     private static func capsule(_ size: CGFloat, _ weight: UIFont.Weight) -> UIButton.Configuration {
         var c = UIButton.Configuration.plain()
         c.cornerStyle = .capsule
-        c.background.backgroundInsets = .init(top: 2, leading: 0, bottom: 6, trailing: 0)
-        c.contentInsets = .init(top: 0, leading: 14, bottom: 4, trailing: 14)
+        c.background.backgroundInsets = .init(top: Metrics.band.lowerBound, leading: 0, bottom: Metrics.strip - Metrics.band.upperBound, trailing: 0)
+        c.contentInsets = .init(top: 2, leading: 14, bottom: 0, trailing: 14)
         c.titleLineBreakMode = .byTruncatingTail
         c.titleTextAttributesTransformer = .init { a in
             var a = a
@@ -175,8 +193,8 @@ final class StripView: UIView {
         return c
     }
 
-    private static func icon(_ name: String, _ size: CGFloat = 20) -> UIImage? {
-        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))
+    private static func icon(_ name: String, _ size: CGFloat) -> UIImage? {
+        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium))
     }
 
     /// Takes the colours of the theme.
@@ -192,17 +210,28 @@ final class StripView: UIView {
 
     /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
-        scriptButton.setTitle(s == .arabic ? "ABC" : Layout.lettersLabel(.arabic), for: .normal)
+        scriptButton.configuration?.title = s == .arabic ? "ABC" : Layout.lettersLabel(.arabic)
         scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
     }
 
     func set(_ s: Show) {
+        let tools = showsTools
         if s != show {
             since = Date()
             open = false
         }
         show = s
+        // Between the tools and the words the strip fades; from word to word it must not.
+        if tools != showsTools { fade() }
         refresh()
+    }
+
+    private func fade() {
+        guard window != nil else { return }
+        let t = CATransition()
+        t.type = .fade
+        t.duration = 0.14
+        layer.add(t, forKey: "fade")
     }
 
     private func dress(_ b: UIButton, strong: Bool, faint: Bool = false) {
@@ -213,22 +242,33 @@ final class StripView: UIView {
     }
 
     private func refresh() {
+        let tools = showsTools, themed = Palette.theme.key != nil
         dress(live, strong: translates, faint: !translates)
         dress(lang, strong: false, faint: !translates)
+        // On a tray a button needs no ground of its own.
+        lang.configuration?.background.backgroundColor = .clear
+        if tools, !translates { live.configuration?.background.backgroundColor = .clear }
+        for t in [toolTray, langTray] {
+            t.backgroundColor = themed ? Palette.key : Palette.keyEmpty
+            t.isHidden = !tools
+        }
         dress(side, strong: true)
         dress(paste, strong: false)
-        for b in [mic, wallet, scriptButton, more] { b.tintColor = .label }
+        for b in [mic, wallet, scriptButton] { b.configuration?.baseForegroundColor = Palette.ink }
+        dress(more, strong: false)
 
-        let tools = showsTools
         for b in [mic, wallet, scriptButton, lang] { b.isHidden = !tools }
         for v in wordButtons + dividers + [picture, caption, side, paste, wave, label] { v.isHidden = true }
         more.isHidden = show == .idle
         middle.isHidden = tools
         spinner.stopAnimating()
         let on = show == .listening
-        more.setImage(on ? Self.icon("stop.circle.fill", 26) : Self.icon(open ? "xmark" : "square.grid.2x2", 17), for: .normal)
+        more.configuration?.image = on ? Self.icon("stop.fill", 13) : open ? Self.icon("xmark", 13) : Self.icon("square.grid.2x2", 14)
         more.accessibilityLabel = on ? "أوقف التسجيل" : open ? "إخفاء الأدوات" : "الأدوات"
-        if on { more.tintColor = .systemRed }
+        if on {
+            more.configuration?.background.backgroundColor = .systemRed
+            more.configuration?.baseForegroundColor = .white
+        }
         if !tools { content() }
         setNeedsLayout()
     }
@@ -321,27 +361,31 @@ final class StripView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Drawn a little above the middle, because the system leaves space over the strip.
-        let w = bounds.width, full = bounds.height, h = full - 4, m = Metrics.margin
-        live.frame = CGRect(x: w - m - 50, y: 0, width: 50, height: full)
-        more.frame = CGRect(x: 0, y: 0, width: 46, height: h)
+        let w = bounds.width, full = bounds.height, m = Metrics.margin, gap = Metrics.gap
+        let top = Metrics.band.lowerBound, h = Metrics.band.upperBound - top
+        // The columns of the digits.
+        let step = (w - 2 * m + gap) / 10
+        live.frame = CGRect(x: w - m - 44, y: 0, width: 44, height: full)
+        more.frame = CGRect(x: m, y: 0, width: step - gap, height: full)
         if showsTools {
-            let name = max(84, min(130, lang.sizeThatFits(CGSize(width: 200, height: full)).width))
-            lang.frame = CGRect(x: live.frame.minX - 7 - name, y: 0, width: name, height: full)
-            let left = more.isHidden ? m : more.frame.maxX, part = (lang.frame.minX - 4 - left) / 3
-            for (i, b) in [mic, wallet, scriptButton].enumerated() { b.frame = CGRect(x: left + CGFloat(i) * part, y: 0, width: part, height: h) }
+            let first: CGFloat = more.isHidden ? 0 : 1
+            toolTray.frame = CGRect(x: m + first * step, y: top, width: (6 - first) * step - gap, height: h)
+            langTray.frame = CGRect(x: m + 6 * step, y: top, width: 4 * step - gap, height: h)
+            lang.frame = CGRect(x: langTray.frame.minX, y: 0, width: live.frame.minX - langTray.frame.minX, height: full)
+            let part = toolTray.frame.width / 3
+            for (i, b) in [mic, wallet, scriptButton].enumerated() { b.frame = CGRect(x: toolTray.frame.minX + CGFloat(i) * part, y: 0, width: part, height: full) }
             return
         }
-        middle.frame = CGRect(x: more.frame.maxX, y: 0, width: live.frame.minX - 6 - more.frame.maxX, height: h)
-        wave.frame = middle.frame.insetBy(dx: 10, dy: 6)
+        middle.frame = CGRect(x: more.frame.maxX + 2, y: top, width: live.frame.minX - 4 - more.frame.maxX, height: h)
+        wave.frame = middle.frame.insetBy(dx: 10, dy: 5)
         if let list = choices, !list.isEmpty {
             // The likeliest on the right, where Arabic starts reading.
             let part = middle.frame.width / CGFloat(list.count)
             for (i, b) in wordButtons.enumerated() where i < list.count {
-                b.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: 0, width: part, height: h)
+                b.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: top, width: part, height: h)
             }
             for (i, d) in dividers.enumerated() {
-                d.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: 9, width: 1 / 3, height: h - 18)
+                d.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: top + 8, width: 1 / 3, height: h - 16)
             }
         }
         var room = middle.frame.insetBy(dx: 4, dy: 0)
@@ -354,15 +398,15 @@ final class StripView: UIView {
         label.frame = room
         if case .paste(_, _, let image, _) = show {
             if image != nil {
-                picture.frame = CGRect(x: room.maxX - h + 6, y: 3, width: h - 6, height: h - 6)
-                room.size.width -= h
+                picture.frame = CGRect(x: room.maxX - h, y: top, width: h, height: h)
+                room.size.width -= h + 4
             }
-            label.frame = CGRect(x: room.minX, y: 2, width: room.width, height: 21)
-            caption.frame = CGRect(x: room.minX, y: 22, width: room.width, height: 15)
+            label.frame = CGRect(x: room.minX, y: top, width: room.width, height: 19)
+            caption.frame = CGRect(x: room.minX, y: top + 19, width: room.width, height: 14)
         }
         if spinner.isAnimating {
             let text = min(label.intrinsicContentSize.width, room.width - 30)
-            spinner.center = CGPoint(x: room.midX + text / 2 + 8, y: h / 2)
+            spinner.center = CGPoint(x: room.midX + text / 2 + 8, y: room.midY)
             label.frame = label.frame.offsetBy(dx: -10, dy: 0)
         }
     }
