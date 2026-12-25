@@ -5,6 +5,28 @@ class NearControl: UIControl {
     override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -14, dy: -14).contains(p) }
 }
 
+/// The sign of the keyboard itself: an alpha in one stroke. It leads to the tools.
+enum Mark {
+    static let name = "alpha"
+    @MainActor static let alpha: UIImage = {
+        let k: CGFloat = 19.5 / 24
+        return UIGraphicsImageRenderer(size: CGSize(width: 24 * k, height: 24 * k)).image { c in
+            c.cgContext.scaleBy(x: k, y: k)
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 19.6, y: 5.6))
+            p.addCurve(to: CGPoint(x: 9.6, y: 18.4), controlPoint1: CGPoint(x: 17.7, y: 12.2), controlPoint2: CGPoint(x: 14.6, y: 18.4))
+            p.addCurve(to: CGPoint(x: 4, y: 12), controlPoint1: CGPoint(x: 6.1, y: 18.4), controlPoint2: CGPoint(x: 4, y: 15.6))
+            p.addCurve(to: CGPoint(x: 9.6, y: 5.6), controlPoint1: CGPoint(x: 4, y: 8.4), controlPoint2: CGPoint(x: 6.1, y: 5.6))
+            p.addCurve(to: CGPoint(x: 20, y: 18.4), controlPoint1: CGPoint(x: 14.6, y: 5.6), controlPoint2: CGPoint(x: 15.9, y: 18.4))
+            p.lineWidth = 3.3
+            p.lineCapStyle = .round
+            p.lineJoinStyle = .round
+            UIColor.black.setStroke()
+            p.stroke()
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+}
+
 /// One button of the strip. It is shaped like the keys under it, answers over the whole height of the strip,
 /// and changes only what is new: the strip follows every letter, so nothing here may be dear.
 final class StripKey: NearControl {
@@ -41,7 +63,7 @@ final class StripKey: NearControl {
         let symbol = name.map { "\($0) \(size)" }
         if symbol != iconKey {
             iconKey = symbol
-            icon.image = name.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
+            icon.image = name == Mark.name ? Mark.alpha : name.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
             setNeedsLayout()
         }
         self.look = look
@@ -415,7 +437,7 @@ final class StripView: UIView {
         runner.runs = false
         var shut = open
         if case .tongues = show { shut = true }
-        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : "square.grid.2x2", size: isListening ? 15 : 14, look: isListening ? .stop : .soft,
+        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : Mark.name, size: isListening ? 15 : 14, look: isListening ? .stop : .soft,
                  spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع" : "الأدوات")
         if !tools { content() }
         setNeedsLayout()

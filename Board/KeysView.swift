@@ -256,7 +256,7 @@ final class KeysView: UIView {
         case .globe: return key(cap, symbol("globe", 20))
         case .space: return key(cap, .none, hint: arabic ? "ع" : "A")
         case .marks: return key(cap, .text(Layout.shown("\u{064B}"), size: 26.7, baseline: 30))
-        case .enter: return key(cap, symbol(arabic ? "return.right" : "return.left", 19))
+        case .enter: return key(cap, .text("إرسال", size: 18.5, baseline: 28))
         }
     }
 
