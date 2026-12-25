@@ -250,7 +250,7 @@ final class LookTest: XCTestCase {
             old.buttons["hide"].tap(); usleep(800_000)
             old.textViews["old"].tap(); sleep(2)
         }
-        sleep(25)
+        sleep(70)
     }
 
     /// The fields of a sign-in: his own details, and the number out of a message.

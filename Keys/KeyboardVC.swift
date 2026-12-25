@@ -219,7 +219,11 @@ final class KeyboardVC: UIInputViewController {
 
     #if DEBUG
     private let counted: Void = NSLog("lawha memory: a keyboard comes")
-    deinit { NSLog("lawha memory: a keyboard goes") }
+    deinit {
+        NSLog("lawha memory: a keyboard goes")
+        let b = board
+        MainActor.assumeIsolated { b.removeFromSuperview() }
+    }
     #endif
 
     #if DEBUG
