@@ -697,6 +697,9 @@ enum Speed {
     private static var notes: [String: (n: Int, late: Double, worst: Double, work: Double, most: Double)] = [:]
     static func start(_ t: Set<UITouch>) -> (late: Double, at: Double) {
         let now = CACurrentMediaTime()
+        for x in t {
+            NSLog("lawha finger %@ %d at %.0f,%.0f since %.3f", x.phase == .began ? "down" : "up", ObjectIdentifier(x).hashValue % 9973, x.location(in: nil).x, x.location(in: nil).y, x.timestamp)
+        }
         return ((now - (t.map(\.timestamp).min() ?? now)) * 1000, now)
     }
     static func count(_ name: String, _ seconds: Double) {

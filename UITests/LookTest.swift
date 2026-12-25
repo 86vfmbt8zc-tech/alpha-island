@@ -260,8 +260,8 @@ final class LookTest: XCTestCase {
         open()
         reachOurs()
         let text = "نحب نكتب بسرعة كبيرة وما يضيع حتى حرف من الكلام هذا"
-        // The last is quicker than anyone types; the fingers overlap in all but the first.
-        for (gap, hold) in [(0.14, 0.07), (0.1, 0.11), (0.08, 0.1), (0.06, 0.09)] {
+        // The last is quicker than anyone types.
+        for (gap, hold) in [(0.14, 0.07), (0.1, 0.06), (0.08, 0.05), (0.06, 0.04)] {
             clearField()
             let points = text.map { NSValue(cgPoint: key(String($0)).screenPoint) }
             let sent = TapFast(points, gap, hold)
@@ -270,6 +270,11 @@ final class LookTest: XCTestCase {
             shot("v-\(Int(gap * 1000))")
             note("\(got.trimmingCharacters(in: .whitespaces) == text ? "ok  " : "FAIL") every \(Int(gap * 1000)) ms, sent \(sent): «\(got)»")
         }
+        // Two thumbs, the next one down before the last is up. XCTest renumbers the fingers when one lifts, so this is only looked at.
+        clearField()
+        note("two thumbs: \(TapFast("نحب نكتب".map { NSValue(cgPoint: key(String($0)).screenPoint) }, 0.1, 0.11))")
+        sleep(3)
+        note("     «\(field.value as? String ?? "")»")
         sleep(2)
     }
 
