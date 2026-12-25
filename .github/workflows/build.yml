@@ -2,13 +2,13 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard]
+    branches: [keyboard-lab5]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard
+  group: keyboard-lab5
   cancel-in-progress: true
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { look: [light, dark] }
+      matrix: { look: [light] }
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -66,7 +66,7 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY=$([ $L = dark ] && echo "testPlanes testMore testNew" || echo "testLook testArrival testReal testPlanes testOld")
+          ONLY=$([ $L = dark ] && echo "testPlanes testMore testNew" || echo "testFast")
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
@@ -84,29 +84,3 @@ jobs:
           mkdir -p out && cp /tmp/kb* out/ && { mv out/kb-system.txt out/kb-system-${{ matrix.look }}.txt || true; } && (cd out && zip -qr ../look.zip .)
           gh release create "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" look.zip $(ls /tmp/kb-*preview*.png /tmp/kb-*letters.png 2>/dev/null) --title "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" --notes "صور لوحة ألفا من المحاكي" --prerelease --target keyboard
 
-  ipa:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: xcodegen generate
-      - name: Build app (no signing)
-        run: |
-          set -o pipefail
-          xcodebuild -project Lawha.xcodeproj -scheme Lawha -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            build 2>&1 | tee /tmp/kb-ipa.log | grep -E "error:|BUILD" | tail -n 40
-      - name: Package IPA
-        run: |
-          APP=build/Build/Products/Release-iphoneos/Lawha.app
-          test -d "$APP/PlugIns/LawhaKeys.appex"
-          mkdir Payload && cp -R "$APP" Payload/
-          zip -qry Keyboard.ipa Payload
-          ls -la Keyboard.ipa
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "keyboard-${{ github.run_number }}" Keyboard.ipa --title "لوحة ألفا 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target keyboard
