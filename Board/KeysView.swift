@@ -399,6 +399,10 @@ final class KeysView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        #if DEBUG
+        let watch = Speed.start(touches)
+        defer { Speed.stop("down", watch) }
+        #endif
         // A finger whose leaving was never told must not hold anything up.
         for (old, p) in presses where old.phase == .ended || old.phase == .cancelled { drop(old, p) }
         for t in touches {
@@ -529,6 +533,10 @@ final class KeysView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        #if DEBUG
+        let watch = Speed.start(touches)
+        defer { Speed.stop("up", watch) }
+        #endif
         for t in touches { if let p = presses[t] { finish(t, p, at: t.location(in: self)) } }
     }
 
@@ -636,3 +644,25 @@ final class Trail: UIView {
         line.opacity = 0
     }
 }
+
+#if DEBUG
+/// For the test runs: how long a touch waited before it was heard, and how long the answer took.
+@MainActor
+enum Speed {
+    private static var notes: [String: (n: Int, late: Double, worst: Double, work: Double, most: Double)] = [:]
+    static func start(_ t: Set<UITouch>) -> (late: Double, at: Double) {
+        let now = CACurrentMediaTime()
+        return ((now - (t.map(\.timestamp).min() ?? now)) * 1000, now)
+    }
+    static func stop(_ name: String, _ w: (late: Double, at: Double)) {
+        let work = (CACurrentMediaTime() - w.at) * 1000
+        var x = notes[name] ?? (0, 0, 0, 0, 0)
+        x = (x.n + 1, x.late + w.late, max(x.worst, w.late), x.work + work, max(x.most, work))
+        notes[name] = x
+        if x.n == 40 {
+            NSLog("lawha speed %@: waited %.1f ms, at most %.1f; took %.1f ms, at most %.1f", name, x.late / 40, x.worst, x.work / 40, x.most)
+            notes[name] = nil
+        }
+    }
+}
+#endif
