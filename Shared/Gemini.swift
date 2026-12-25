@@ -52,6 +52,14 @@ struct Gemini {
         throw last
     }
 
+    /// Keeps nothing of what went through it.
+    private static let net: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpCookieStorage = nil
+        return URLSession(configuration: c)
+    }()
+
     private func send(_ body: Data, model: String, timeout: TimeInterval) async throws -> String {
         guard let url = URL(string: base + model + ":generateContent") else { throw AIError.server(0) }
         var r = URLRequest(url: url, timeoutInterval: timeout)
@@ -60,7 +68,7 @@ struct Gemini {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         let data: Data, response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: r) }
+        do { (data, response) = try await Self.net.data(for: r) }
         catch is CancellationError { throw CancellationError() }
         catch let e as URLError where e.code == .cancelled { throw CancellationError() }
         catch { throw AIError.offline }

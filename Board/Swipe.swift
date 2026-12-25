@@ -33,7 +33,8 @@ final class Swipe: @unchecked Sendable {
     ]
 
     private struct Word {
-        let text: String
+        let at: Int32             // where its letters begin in `file`, or in `mine` when below zero
+        let size: Int32
         let score: Float          // log10 of how common it is
         let start: Int32          // where its keys begin in `path`
         let count: Int32
@@ -41,6 +42,11 @@ final class Swipe: @unchecked Sendable {
     }
 
     private let keys: Keys
+    /// The list as it lies on the disk. iOS counts what a keyboard keeps in memory and closes it when that is too much;
+    /// a file that is only looked into does not count, so the words stay there.
+    private let file: Data
+    /// The owner's own words, one after the other.
+    private var mine: [UInt8] = []
     private var words: [Word] = []
     /// The keys of every word, one after the other.
     private var path: [UInt8] = []
@@ -49,17 +55,40 @@ final class Swipe: @unchecked Sendable {
     private static let points = 32
 
     /// `list` holds one word per line: the word, a tab, ten times the log10 of its frequency per billion.
-    init(keys: Keys, list: String, own: [String: Int] = [:]) {
+    init(keys: Keys, list: Data, own: [String: Int] = [:]) {
         self.keys = keys
-        words.reserveCapacity(45_000)
-        path.reserveCapacity(260_000)
-        for line in list.utf8.split(separator: 10) {
-            guard let tab = line.lastIndex(of: 9), let z = Float(String(Substring(line[line.index(after: tab)...]))) else { continue }
-            add(String(Substring(line[..<tab])), z / 10)
+        file = list
+        words.reserveCapacity(45_000 + own.count)
+        path.reserveCapacity(240_000)
+        list.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+            var from = 0
+            while from < b.count {
+                var tab = from
+                while tab < b.count, b[tab] != 9, b[tab] != 10 { tab += 1 }
+                var end = tab, tenths: Float = 0
+                while end < b.count, b[end] != 10 {
+                    if (48...57).contains(b[end]) { tenths = tenths * 10 + Float(b[end] - 48) }
+                    end += 1
+                }
+                if tab > from, end > tab { add(String(decoding: b[from..<tab], as: UTF8.self), at: Int32(from), tenths / 10) }
+                from = end + 1
+            }
         }
         // Words the owner uses count as common ones.
-        for (w, n) in own { add(w, min(6, 4.6 + log10(Float(max(1, n))))) }
+        for (w, n) in own {
+            let at = mine.count
+            mine += Array(w.utf8)
+            add(w, at: Int32(-1 - at), min(6, 4.6 + log10(Float(max(1, n)))))
+        }
         spell()
+    }
+
+    convenience init(keys: Keys, list: String, own: [String: Int] = [:]) { self.init(keys: keys, list: Data(list.utf8), own: own) }
+
+    private func text(_ w: Int) -> String {
+        let at = Int(words[w].at), size = Int(words[w].size)
+        if at < 0 { return String(decoding: mine[(-1 - at)..<(-1 - at + size)], as: UTF8.self) }
+        return file.withUnsafeBytes { String(decoding: $0[at..<at + size], as: UTF8.self) }
     }
 
     // MARK: Letter by letter
@@ -85,8 +114,8 @@ final class Swipe: @unchecked Sendable {
     private func spell() {
         letters.reserveCapacity(path.count * 5 / 4)
         starts.reserveCapacity(words.count + 1)
-        for w in words {
-            letters += keysOf(w.text) ?? []
+        for w in words.indices {
+            letters += keysOf(text(w)) ?? []
             starts.append(Int32(letters.count))
         }
         order = Array(0..<Int32(words.count))
@@ -153,7 +182,7 @@ final class Swipe: @unchecked Sendable {
         var best: [(Float, Int)] = []
         func offer(_ w: Int, _ score: Float) {
             // Most words fall out here, before anything is compared letter by letter.
-            guard best.count < n || score > best[n - 1].0, words[w].text != typed, !best.contains(where: { words[$0.1].text == words[w].text }) else { return }
+            guard best.count < n || score > best[n - 1].0, text(w) != typed, !best.contains(where: { text($0.1) == text(w) }) else { return }
             best.append((score, w))
             best.sort { $0.0 > $1.0 }
             if best.count > n { best.removeLast() }
@@ -163,7 +192,7 @@ final class Swipe: @unchecked Sendable {
             let w = Int(order[o]), more = Int(starts[w + 1]) - Int(starts[w]) - p.count
             offer(w, words[w].score - (more > 4 ? 0.3 : 0))
         }
-        guard best.isEmpty, p.count > 2 else { return best.map { words[$0.1].text } }
+        guard best.isEmpty, p.count > 2 else { return best.map { text($0.1) } }
         for w in words.indices where Int(starts[w + 1]) - Int(starts[w]) == p.count {
             var wrong = 0, far: Float = 0
             let a = Int(starts[w])
@@ -176,7 +205,7 @@ final class Swipe: @unchecked Sendable {
             }
             if wrong < 3 { offer(w, words[w].score - far * 0.9) }
         }
-        return best.map { words[$0.1].text }
+        return best.map { text($0.1) }
     }
 
     func knows(_ word: String) -> Bool {
@@ -254,7 +283,7 @@ final class Swipe: @unchecked Sendable {
         guard typed.count > 2, let p = keysOf(typed) else { return nil }
         if let w = exact(p) {
             // «dont», «im»: the same letters, with the apostrophe left out.
-            let t = words[w].text
+            let t = text(w)
             return latin && t.contains("'") && !typed.contains("'") && t != typed.lowercased() ? (t, true) : nil
         }
         if !latin, let right = Self.common[typed] { return (right, true) }
@@ -278,7 +307,7 @@ final class Swipe: @unchecked Sendable {
         }
         func search(_ s: [UInt8], _ less: Float, _ write: (String) -> String) {
             func test(_ q: [UInt8], _ cost: Float) {
-                if let w = exact(q) { offer(write(words[w].text), words[w].score - cost * 1.3 - less) }
+                if let w = exact(q) { offer(write(self.text(w)), words[w].score - cost * 1.3 - less) }
             }
             for i in s.indices {
                 let edge: Float = i == 0 ? 0.35 : 0
@@ -328,7 +357,7 @@ final class Swipe: @unchecked Sendable {
         if p.count > 4 {
             for i in 2...(p.count - 2) {
                 guard let a = exact(p[..<i]), let b = exact(p[i...]), words[a].score > 5.4, words[b].score > 4.8 else { continue }
-                offer(words[a].text + " " + words[b].text, min(words[a].score, words[b].score) - 1.8)
+                offer(text(a) + " " + text(b), min(words[a].score, words[b].score) - 1.8)
             }
         }
         // Tried on 1,500 made-up slips of each kind: at these limits about one correction in thirty is wrong.
@@ -338,12 +367,12 @@ final class Swipe: @unchecked Sendable {
         return best.score > 2.8 + short && ahead > 0.3 ? (best.text, false) : nil
     }
 
-    private func add(_ text: String, _ score: Float) {
+    private func add(_ text: String, at: Int32, _ score: Float) {
         guard let route = keys.path(of: text) else { return }
         var length: Float = 0
         for (a, b) in zip(route, route.dropFirst()) { length += distance(keys.middles[a], keys.middles[b]) }
         ends[route[0] << 8 | route[route.count - 1], default: []].append(Int32(words.count))
-        words.append(Word(text: text, score: score, start: Int32(path.count), count: Int32(route.count), length: length))
+        words.append(Word(at: at, size: Int32(text.utf8.count), score: score, start: Int32(path.count), count: Int32(route.count), length: length))
         for k in route { path.append(UInt8(k)) }
     }
 
@@ -389,7 +418,7 @@ final class Swipe: @unchecked Sendable {
         for f in found.prefix(60) {
             let word = words[Int(f.word)]
             fill(&template, word)
-            best.append((word.text, elastic(line, template) * 16 - word.score * 0.95))
+            best.append((text(Int(f.word)), elastic(line, template) * 16 - word.score * 0.95))
         }
         best.sort { $0.cost < $1.cost }
         var out: [String] = []

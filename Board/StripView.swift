@@ -216,7 +216,8 @@ final class StripView: UIView {
         middle.isAccessibilityElement = true
 
         lang.iconLeads = true
-        voice.set(nil, icon: Self.voiceSymbol, size: 17, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
+        voice.set(nil, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
+        voice.icon.image = Self.bubble
         mic.set(nil, icon: "mic", size: 17, spoken: "تكلّم ويُكتب ما تقوله")
         wallet.set(nil, icon: "clipboard", size: 16, spoken: "المحفظة")
 
@@ -270,8 +271,18 @@ final class StripView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// A bubble with a voice in it. Older systems have only the person who speaks.
-    private static let voiceSymbol = ["waveform.bubble", "bubble.and.waveform", "person.wave.2"].first { UIImage(systemName: $0) != nil } ?? "waveform"
+    /// A bubble with a voice in it. Apple has no such symbol, so it is put together from two.
+    private static let bubble: UIImage? = {
+        func symbol(_ n: String, _ size: CGFloat, _ w: UIImage.SymbolWeight) -> UIImage? {
+            UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: w))?.withTintColor(.black, renderingMode: .alwaysOriginal)
+        }
+        guard let out = symbol("bubble.left", 18, .medium), let voice = symbol("waveform", 9.5, .bold) else { return nil }
+        return UIGraphicsImageRenderer(size: out.size).image { _ in
+            out.draw(at: .zero)
+            // The tail hangs below, so the middle of the bubble lies a little above that of the picture.
+            voice.draw(at: CGPoint(x: (out.size.width - voice.size.width) / 2, y: out.size.height * 0.46 - voice.size.height / 2))
+        }.withRenderingMode(.alwaysTemplate)
+    }()
 
     // MARK: Gestures
 

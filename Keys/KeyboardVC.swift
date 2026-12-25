@@ -39,6 +39,8 @@ final class KeyboardVC: UIInputViewController {
     /// What a tap on the strip may write in place of the last `gone` letters.
     private struct Option { let title: String, gone: Int, add: String }
     private var options: [Option] = []
+    /// What stands before the cursor is a word already: a single letter more is then no help.
+    private var ended = false
     /// A chosen word has brought its own space.
     private var spaced = false
     private var swipedAt = Date.distantPast
@@ -95,6 +97,9 @@ final class KeyboardVC: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         full = hasFullAccess
+        #if DEBUG
+        NSLog("lawha memory at first %.1f MB", Health.used)
+        #endif
         dress()
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.keys.onKeys = { [weak self] in self?.loadWords($0) }
@@ -177,15 +182,14 @@ final class KeyboardVC: UIInputViewController {
         takeSettings()
         lookAtPasteboard()
         // The pasteboard tells a keyboard nothing about copies made in other apps, so its counter is read now and then.
+        Pulse.up()
         watch?.invalidate()
         watch = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.board.keys.heal()
                 self.lookAtPasteboard()
-                #if DEBUG
-                logMemory()
-                #endif
+                if Pulse.tick() { self.travelLight() }
             }
         }
     }
@@ -199,6 +203,7 @@ final class KeyboardVC: UIInputViewController {
         super.viewWillDisappear(animated)
         isUp = false
         watch?.invalidate()
+        Pulse.down()
         recorder.cool()
         speaker.stop()
         waiting?.cancel()
@@ -228,9 +233,14 @@ final class KeyboardVC: UIInputViewController {
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
+        if board.page != nil { board.cover(with: nil) }
+        travelLight()
+    }
+
+    /// Lets go of what can be fetched again. iOS closes a keyboard that holds too much, in the middle of a word.
+    private func travelLight() {
         EmojiInk.forget()
-        board.cover(with: nil)
-        recorder.cool()
+        if !recorder.isOn { recorder.cool() }
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
@@ -275,9 +285,19 @@ final class KeyboardVC: UIInputViewController {
             defer { job = nil }
             show(.busy("تصل الإعدادات"))
             // Usually the keychain has brought the settings already, and the line only has to go.
-            if Vault.read()?.key.isEmpty ?? true, let line = await editor.wholeLine(), let t = Handshake.read(line) {
-                take(t)
-                Self.aside.async { Vault.write(t) }
+            if Vault.read()?.key.isEmpty ?? true {
+                for _ in 0..<3 {
+                    if let line = await editor.wholeLine(), let t = Handshake.read(line) {
+                        take(t)
+                        Self.aside.async { Vault.write(t) }
+                        break
+                    }
+                    // An app that was too slow to follow has left the cursor on the way.
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    guard !Task.isCancelled else { return }
+                    textDocumentProxy.adjustTextPosition(byCharacterOffset: 20_000)
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
             guard !teaching.key.isEmpty else { return idle() }
             welcomed = true
@@ -483,7 +503,7 @@ final class KeyboardVC: UIInputViewController {
         }
         if let f = fixes.first {
             l.side = .fix(fixes.count == 1 ? f.right : "\(NumberFormatter.localizedString(from: fixes.count as NSNumber, number: .none)) كلمات")
-        } else if let o = options.first {
+        } else if let o = options.first, !ended || o.gone == 0 || o.title.count > 1 + o.gone {
             l.side = .word(o.title)
         } else if let m = mended {
             l.side = .back(m.was)
@@ -790,6 +810,7 @@ final class KeyboardVC: UIInputViewController {
     private func suggest() {
         guess += 1
         options = []
+        ended = false
         func showNow() { if job == nil { idle() } }
         guard let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else { return showNow() }
         if let s = shortcut(at: before) {
@@ -804,12 +825,14 @@ final class KeyboardVC: UIInputViewController {
         let mine = guess
         Self.library.async {
             let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
+            let whole = reader.knows(word)
             let found = reader.complete(word).map { loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.guess == mine, self.swiped == nil, self.change == nil else { return }
                     guard !found.isEmpty || self.options.isEmpty else { return }
                     self.options = found.map { Option(title: $0, gone: word.count, add: $0 + " ") }
+                    self.ended = whole
                     if self.job == nil { self.idle() }
                 }
             }
@@ -878,8 +901,14 @@ final class KeyboardVC: UIInputViewController {
         for w in teaching.words { own[w] = 30 }
         let now = script
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let list = try? String(contentsOf: url, encoding: .utf8) else { return }
+            guard let list = try? Data(contentsOf: url, options: .alwaysMapped) else { return }
+            #if DEBUG
+            NSLog("lawha memory without words %.1f MB", Health.used)
+            #endif
             let reader = Swipe(keys: keys, list: list, own: own)
+            #if DEBUG
+            NSLog("lawha memory with words %.1f MB", Health.used)
+            #endif
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard self?.script == now else { return }
@@ -1391,6 +1420,10 @@ final class KeyboardVC: UIInputViewController {
 
     private func finishDictation() {
         let pcm = recorder.stop()
+        // The page behind the microphone is heavy, and most people speak once.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            MainActor.assumeIsolated { if let self, !self.recorder.isOn { self.recorder.cool() } }
+        }
         // Less than a third of a second is a slip of the finger.
         guard pcm.count > 10_000 else { return flash("لم أسمع شيئًا") }
         if interprets { return interpret(pcm) }
@@ -1460,15 +1493,5 @@ private enum Stalls {
         link = CADisplayLink(target: eye, selector: #selector(Eye.tick))
         link?.add(to: .main, forMode: .common)
     }
-}
-
-/// For the test runs: iOS closes a keyboard that grows too big, so its size is written to the log.
-private func logMemory() {
-    var info = task_vm_info_data_t()
-    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-    let ok = withUnsafeMutablePointer(to: &info) {
-        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
-    }
-    if ok == KERN_SUCCESS { NSLog("lawha memory %.1f MB", Double(info.phys_footprint) / 1_048_576) }
 }
 #endif

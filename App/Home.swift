@@ -145,6 +145,12 @@ struct Home: View {
                 } footer: {
                     Text("تحفظ اللوحة ما تنسخه من نصوص وصور في هاتفك فقط. لكي لا يسألك الهاتف كل مرة، ولكي تمتلئ المحفظة وحدها: اللصق من التطبيقات الأخرى، ثم السماح. يظهر هذا الخيار بعد أول لصق.")
                 }
+
+                Section {
+                    NavigationLink("تقرير اللوحة") { Report() }
+                } footer: {
+                    Text("أرقام عن عمل اللوحة في هاتفك، بلا شيء مما تكتبه. إذا تعطّلت، أرسل صورة لهذه الصفحة.")
+                }
             }
             .navigationTitle("لوحة ألفا")
             .onAppear {
@@ -170,5 +176,33 @@ struct Home: View {
         }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))
+    }
+}
+
+/// What the keyboard has noted about itself.
+private struct Report: View {
+    @State private var h: Health?
+
+    private func number(_ n: Double, _ digits: Int = 0) -> String { n.formatted(.number.precision(.fractionLength(digits))) }
+
+    var body: some View {
+        Form {
+            if let h {
+                Section {
+                    LabeledContent("الإصدار", value: h.version)
+                    LabeledContent("أُغلقت وهي أمامك", value: h.closed == 0 ? "أبدًا" : number(Double(h.closed)))
+                    if let d = h.lastClosed { LabeledContent("آخر مرة", value: d.formatted(date: .abbreviated, time: .shortened)) }
+                    LabeledContent("أكثر ذاكرة استعملتها", value: number(h.most) + " م.ب")
+                    LabeledContent("أقل ذاكرة بقيت لها", value: h.least.map { number($0) + " م.ب" } ?? "غير معروف")
+                    LabeledContent("توقفت عن الرد", value: h.stalls == 0 ? "أبدًا" : number(Double(h.stalls)))
+                    if h.stalls > 0 { LabeledContent("أطول توقف", value: number(h.worst, 1) + " ثانية") }
+                }
+            } else {
+                Text("لا توجد أرقام بعد. استعمل اللوحة قليلًا ثم ارجع إلى هنا.").foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("تقرير اللوحة")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { h = Vault.readHealth() }
     }
 }

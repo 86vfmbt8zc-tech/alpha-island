@@ -65,7 +65,7 @@ final class LookTest: XCTestCase {
         app.buttons["جرّب المفتاح"].firstMatch.tap()
         XCTAssertTrue(app.buttons["المفتاح يعمل"].firstMatch.waitForExistence(timeout: 20), "the app tries the key")
         shot("home")
-        app.swipeUp(); sleep(1); shot("home-more"); app.swipeDown(); sleep(1)
+        app.swipeUp(); sleep(1); shot("home-more")
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'الألوان والمعاينة'")).firstMatch.tap()
         _ = app.otherElements["preview"].waitForExistence(timeout: 20)
         sleep(1); shot("preview-light")
@@ -302,7 +302,7 @@ final class LookTest: XCTestCase {
         middle.tap()
         expect("undo after a failure", "عطل كبير")
 
-        lang.tap(); sleep(1); shot("5-tongues")
+        more.tap(); sleep(1); lang.tap(); sleep(1); shot("5-tongues")
         tongue(1).tap(); sleep(4); shot("5-italian")
         enter.tap()
         expect("second language", "Domani vado al mare")
