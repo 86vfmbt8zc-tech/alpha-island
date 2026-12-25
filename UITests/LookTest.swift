@@ -94,20 +94,26 @@ final class LookTest: XCTestCase {
     }
     private func type(_ s: String) { for c in s { key(String(c)).tap() } }
     private func digitKey(_ d: Int) -> XCUICoordinate { at(20 / 3 + CGFloat((d + 9) % 10) * 43.267 + 18.6, 635) }
-    private var middle: XCUICoordinate { at(240, 585) }
+    /// The words on the right of the strip.
+    private var middle: XCUICoordinate { at(306, 585) }
     /// On the left while the strip has something to say: brings the tools.
     private var more: XCUICoordinate { at(23, 585) }
     /// On the right, always there: translation on or off.
-    private var live: XCUICoordinate { at(408, 585) }
-    /// The small button beside the middle.
-    private var side: XCUICoordinate { at(85, 585) }
+    private var live: XCUICoordinate { at(414, 585) }
+    /// The first key beside the tools, and the second.
+    private var side: XCUICoordinate { at(90, 585) }
+    private var second: XCUICoordinate { at(176, 585) }
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
     private func tab(_ i: Int) -> XCUICoordinate { at(300 - CGFloat(i) * 80, row(3)) }
-    private var mic: XCUICoordinate { at(80, 585) }
-    private var walletButton: XCUICoordinate { at(155, 585) }
-    private var scriptButton: XCUICoordinate { at(240, 585) }
-    private var lang: XCUICoordinate { at(328, 585) }
+    private var mic: XCUICoordinate { at(176, 585) }
+    private var voice: XCUICoordinate { at(263, 585) }
+    /// Where it is both at rest and beside the way back.
+    private var walletButton: XCUICoordinate { at(112, 585) }
+    private var scriptButton: XCUICoordinate { at(25, 585) }
+    /// The same once the tools have been asked for.
+    private var scriptOpen: XCUICoordinate { at(68, 585) }
+    private var lang: XCUICoordinate { at(349, 585) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
 
@@ -144,7 +150,7 @@ final class LookTest: XCTestCase {
 
     private func open() {
         // A long list of words makes a settings line of several thousand letters, the hardest case for the hand-over.
-        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")]
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.mail", "amine@example.com", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")]
         app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
         _ = field.waitForExistence(timeout: 20)
@@ -214,15 +220,34 @@ final class LookTest: XCTestCase {
         t.tap(); sleep(3)
         for i in 0..<5 {
             shot("s-old\(i)")
-            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptButton.tap(); sleep(1); latinKey("q").tap(); sleep(1)
+            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptOpen.tap(); sleep(1); latinKey("q").tap(); sleep(1)
             let v = t.value as? String ?? ""
             note("old design, round \(i): «\(v)»")
             // Only on ours does the button on the strip change the alphabet.
-            if v == "سq" { more.tap(); sleep(1); scriptButton.tap(); sleep(1); shot("s-old-ours"); return }
+            if v == "سq" {
+                more.tap(); sleep(1); scriptOpen.tap(); sleep(1); shot("s-old-ours")
+                return signIn(old)
+            }
             t.tap(); while (t.value as? String ?? "").isEmpty == false { delete.tap(); usleep(200_000) }
             at(42, 916).tap(); sleep(4)
         }
         XCTFail("our keyboard was not found in the old design")
+    }
+
+    /// The fields of a sign-in: his own details, and the number out of a message.
+    private func signIn(_ old: XCUIApplication) {
+        func value(_ n: String) -> String { old.textFields[n].value as? String ?? "" }
+        old.textFields["mail"].tap(); sleep(4); shot("s-mail")
+        middle.tap(); sleep(2)
+        note("\(value("mail") == "amine@example.com" ? "ok  " : "FAIL") his address goes into its field: «\(value("mail"))»")
+        XCTAssertEqual(value("mail"), "amine@example.com")
+        old.textFields["code"].tap(); sleep(4); shot("s-code-empty")
+        UIPasteboard.general.string = "Your verification code is 482913. Do not share it."
+        sleep(4); shot("s-code")
+        middle.tap(); sleep(3); allowPaste(); sleep(3); shot("s-code-in")
+        note("\(value("code") == "482913" ? "ok  " : "FAIL") only the number is typed: «\(value("code"))»")
+        XCTAssertEqual(value("code"), "482913")
+        old.textFields["name"].tap(); sleep(3); shot("s-name")
     }
 
     func testReal() {
@@ -241,9 +266,11 @@ final class LookTest: XCTestCase {
 
         type("نمشي للبحرر ")
         expect("a plain slip is put right by the space", "نمشي للبحر ")
-        usleep(300_000); shot("2-mended")
+        usleep(300_000); shot("2-mended"); sleep(1)
+        side.tap()
+        expect("the strip takes the correction back", "نمشي للبحرر ")
         delete.tap()
-        expect("delete brings back what was typed", "نمشي للبحرر")
+        expect("delete deletes", "نمشي للبحرر")
         for _ in 0..<5 { delete.tap() }
         type("كتيبة ")
         expect("a word that exists is left alone", "نمشي لكتيبة ", seconds: 2)
@@ -254,7 +281,9 @@ final class LookTest: XCTestCase {
         expect("correction beside the live translation", "شوف الكتابة")
         sleep(1); shot("3-fixed")
         clearField()
-        type("نمشي للبحر غدوة"); sleep(4)
+        // While an answer is on its way the strip says so, and the last translation stays.
+        type("نمشي للبحر"); usleep(700_000); shot("2-asking"); sleep(3)
+        type(" غدوة"); usleep(300_000); shot("2-growing"); sleep(4)
         middle.tap()
         expect("a tap takes the live translation", "Ich gehe morgen ans Meer")
         sleep(1); shot("4-german")
@@ -264,6 +293,14 @@ final class LookTest: XCTestCase {
         expect("Enter translates", "Ich gehe morgen ans Meer")
         middle.tap()
         expect("undo again", "نمشي للبحر غدوة")
+
+        clearField()
+        type("عطل كبير"); sleep(5); shot("4-failed")
+        middle.tap(); sleep(4); shot("4-again")
+        middle.tap()
+        expect("a tap asks again after a failure", "Ich gehe morgen ans Meer")
+        middle.tap()
+        expect("undo after a failure", "عطل كبير")
 
         lang.tap(); sleep(1); shot("5-tongues")
         tongue(1).tap(); sleep(4); shot("5-italian")
@@ -483,8 +520,8 @@ final class LookTest: XCTestCase {
         hold(key("س"), "t-royal-hold")
         clearField()
 
-        type("نم"); usleep(400_000); shot("t-words")
-        at(320, 585).tap(); sleep(1)
+        type("نم"); usleep(600_000); shot("t-words")
+        side.tap(); sleep(1)
         let word = text
         note("\(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3 ? "ok  " : "FAIL") a word is finished: «\(word)»")
         XCTAssertTrue(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3, "a word is finished")
@@ -522,16 +559,35 @@ final class LookTest: XCTestCase {
         expect("and back", "سلام")
         clearField()
 
-        mic.press(forDuration: 1); sleep(5); shot("t-interpreting"); mic.tap()
+        voice.tap(); sleep(5); shot("t-interpreting"); more.tap()
         expect("speech comes out in the other language", "Ich komme in einer Stunde", seconds: 20)
         sleep(1); shot("t-interpreted")
-        middle.tap()
+        second.tap(); sleep(3)
+        side.tap()
         expect("undo gives what was said", "نجي بعد ساعة")
         clearField()
 
         lang.tap(); sleep(1); shot("t-tongues")
         at(30, row(3)).tap(); sleep(1)
+        // Held, the language offers the last ones: a slide and a lift choose, without a second tap.
+        lang.press(forDuration: 0.8, thenDragTo: at(263, 585), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1); shot("t-quick-slid")
+        type("سلام"); sleep(1); enter.tap()
+        expect("a slide on the language chooses Italian", "Domani vado al mare")
+        clearField()
+        lang.press(forDuration: 0.8); sleep(1); shot("t-quick")
+        at(349, 585).tap(); sleep(1)
+        type("سلام"); sleep(1); enter.tap()
+        expect("held and let go, they stay for a tap", "Ich gehe morgen ans Meer")
+        clearField()
+        // A swipe along the strip brings the tools and takes them away.
+        type("سلام"); sleep(3)
+        at(330, 585).press(forDuration: 0.02, thenDragTo: at(170, 585), withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(1); shot("t-swiped")
+        clearField()
         live.tap(); sleep(1); shot("t-off")
+        type("نم"); usleep(600_000); shot("t-off-words")
+        clearField()
         type("سلام"); sleep(3); shot("t-off-typed"); enter.tap()
         expect("with the translation off Enter is Enter", "سلام\n")
         clearField()

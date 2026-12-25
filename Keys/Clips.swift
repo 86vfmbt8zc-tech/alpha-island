@@ -21,18 +21,22 @@ final class Clips: @unchecked Sendable {
     private static let pictures = ["public.png", "public.jpeg", "public.heic", "com.compuserve.gif", "org.webmproject.webp", "public.tiff"]
 
     private let folder: URL
-    private let queue = DispatchQueue(label: "lawha.clips", qos: .userInitiated)
     private var index: URL { folder.appendingPathComponent("index.json") }
     /// Newest first, pinned before all.
     private(set) var all: [Clip] = []
     private let seenKey = "lawha.pasteboard"
 
-    private init() {
-        folder = URL.applicationSupportDirectory.appendingPathComponent("clips", isDirectory: true)
+    private init() { folder = URL.applicationSupportDirectory.appendingPathComponent("clips", isDirectory: true) }
+
+    /// Reads what was kept, the first time it is needed: a keyboard that is only typed on need not wait for it.
+    func load() {
+        guard !loaded else { return }
+        loaded = true
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let d = try? Data(contentsOf: index), let list = try? JSONDecoder().decode([Clip].self, from: d) { all = list }
         prune()
     }
+    private var loaded = false
 
     // MARK: Taking in what was copied
 
@@ -46,49 +50,74 @@ final class Clips: @unchecked Sendable {
     private struct Copy {
         var count = -1
         var at = Date.distantPast
-        /// What kind of thing it is, asked once: every question goes to another process.
-        var kind: Offer??
+        /// What kind of thing it is, asked once.
+        var kind: Offer?
     }
+
+    /// The only place that talks to the pasteboard. Every question goes to another process, and with a copy on its way
+    /// from another device the answer may take ten seconds and more: on the main thread that would be a dead keyboard.
+    private static let line = DispatchQueue(label: "lawha.pasteboard", qos: .userInitiated)
 
     /// Shared by all the keyboards of this process: iOS often puts a new one on screen after it has asked its question.
     private var newest = Copy()
     private var latest: (count: Int, clip: Clip)?
     private var reading: Date?
+    private var looking = false
     private static let freelyKey = "lawha.readsFreely"
     private static let offered: TimeInterval = 180
 
     /// Whether iOS lets this keyboard read without asking. Learned from how long a reading takes: a question takes time.
     var readsFreely: Bool { UserDefaults.standard.bool(forKey: Self.freelyKey) }
 
-    /// A copy is offered for three minutes, or until it is used.
-    func offer() -> Offer? {
-        let board = UIPasteboard.general, count = board.changeCount
-        if count != newest.count { newest = Copy(count: count, at: Date()) }
-        guard count != UserDefaults.standard.integer(forKey: seenKey), Date().timeIntervalSince(newest.at) < Self.offered else { return nil }
-        if let l = latest, l.count == count { return .clip(l.clip) }
-        if let known = newest.kind { return known }
-        let picture = board.hasImages
-        let kind: Offer? = picture || board.hasStrings || board.hasURLs ? .unread(picture: picture) : nil
-        newest.kind = .some(kind)
-        return kind
+    /// What is known of the pasteboard, without asking it. A copy is offered for three minutes, or until it is used.
+    var offer: Offer? {
+        guard newest.count >= 0, newest.count != UserDefaults.standard.integer(forKey: seenKey), Date().timeIntervalSince(newest.at) < Self.offered else { return nil }
+        if let l = latest, l.count == newest.count { return .clip(l.clip) }
+        return newest.kind
+    }
+
+    /// Asks the pasteboard whether there is something new, beside the main thread; one question at a time.
+    @MainActor func look(_ done: @escaping @MainActor () -> Void) {
+        guard !looking else { return }
+        looking = true
+        let known = newest.count
+        Self.line.async {
+            #if DEBUG && targetEnvironment(simulator)
+            // As slow as a phone can be at its worst: typing must not notice.
+            Thread.sleep(forTimeInterval: 0.8)
+            #endif
+            let board = UIPasteboard.general, count = board.changeCount
+            var kind: Offer?
+            if count != known {
+                let picture = board.hasImages
+                kind = picture || board.hasStrings || board.hasURLs ? .unread(picture: picture) : nil
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.looking = false
+                    if count != known, count != self.newest.count { self.newest = Copy(count: count, at: Date(), kind: kind) }
+                    done()
+                }
+            }
+        }
     }
 
     /// The copy on the pasteboard has been used.
-    func settle() { UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: seenKey) }
+    func settle() { UserDefaults.standard.set(newest.count, forKey: seenKey) }
 
     /// The last reading came to nothing at once, so nobody was asked.
     private(set) var wasQuick = false
 
-    var hasUnread: Bool { UIPasteboard.general.changeCount != latest?.count }
+    var hasUnread: Bool { newest.count >= 0 && newest.count != latest?.count && newest.kind != nil }
 
     /// Reads the pasteboard and keeps what it finds; nil when there is nothing or iOS was told not to allow it.
     /// `secret` gets a copied key or settings line, which is never kept here.
-    func read(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip?) -> Void) {
+    @MainActor func read(secret: @escaping @MainActor (String) -> Void, _ done: @escaping @MainActor (Clip?) -> Void) {
         // A question that is still open is answered by the tap that asked it, unless it has been forgotten.
         if let r = reading, Date().timeIntervalSince(r) < 6 { return }
         reading = Date()
-        let board = UIPasteboard.general, count = board.changeCount
-        queue.async {
+        Self.line.async {
+            let board = UIPasteboard.general, count = board.changeCount
             let start = Date()
             let found = Self.read(board)
             let quick = Date().timeIntervalSince(start) < 0.35
@@ -99,6 +128,7 @@ final class Clips: @unchecked Sendable {
                     // A picture may be slow for its size alone, so it proves nothing when it is.
                     if quick || found?.data == nil { UserDefaults.standard.set(quick && found != nil, forKey: Self.freelyKey) }
                     guard let found else { return done(nil) }
+                    if count != self.newest.count { self.newest = Copy(count: count, at: Date(), kind: .unread(picture: found.data != nil)) }
                     if let text = found.clip.text, Handshake.isSecret(text) {
                         UserDefaults.standard.set(count, forKey: self.seenKey)
                         return secret(text)
@@ -108,6 +138,14 @@ final class Clips: @unchecked Sendable {
                     done(clip)
                 }
             }
+        }
+    }
+
+    /// The plain text on the pasteboard, for a tap that asks for the key.
+    @MainActor func plain(_ done: @escaping @MainActor (String) -> Void) {
+        Self.line.async {
+            let text = UIPasteboard.general.string ?? ""
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(text) } }
         }
     }
 
@@ -128,6 +166,7 @@ final class Clips: @unchecked Sendable {
     }
 
     private func keep(_ clip: Clip, _ data: Data?) -> Clip {
+        load()
         var clip = clip
         if let t = clip.text, let i = all.firstIndex(where: { $0.text == t }) {
             clip = all.remove(at: i)
@@ -182,11 +221,22 @@ final class Clips: @unchecked Sendable {
     func picture(_ c: Clip) -> UIImage? { c.type == nil ? nil : UIImage(contentsOfFile: thumb(c).path) }
 
     /// Puts a picture back on the pasteboard: a keyboard may type text, but only the app can paste a picture.
-    func copyBack(_ c: Clip) {
-        guard let type = c.type, let data = try? Data(contentsOf: file(c)) else { return }
-        UIPasteboard.general.setData(data, forPasteboardType: type)
-        settle()
-        latest = (UIPasteboard.general.changeCount, c)
+    @MainActor func copyBack(_ c: Clip, _ done: @escaping @MainActor () -> Void = {}) {
+        guard let type = c.type else { return }
+        let url = file(c)
+        Self.line.async {
+            guard let data = try? Data(contentsOf: url) else { return }
+            UIPasteboard.general.setData(data, forPasteboardType: type)
+            let count = UIPasteboard.general.changeCount
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.newest = Copy(count: count, at: Date(), kind: .unread(picture: true))
+                    self.latest = (count, c)
+                    self.settle()
+                    done()
+                }
+            }
+        }
     }
 
     /// A small copy for the card. Read straight from the bytes, so the full picture is never held in memory if it can be helped.

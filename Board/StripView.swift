@@ -1,11 +1,124 @@
-import CoreText
 import UIKit
 
+/// A control that still counts as pressed when the finger lets go a little beside it.
+class NearControl: UIControl {
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -14, dy: -14).contains(p) }
+}
+
+/// One button of the strip. It is shaped like the keys under it, answers over the whole height of the strip,
+/// and changes only what is new: the strip follows every letter, so nothing here may be dear.
+final class StripKey: NearControl {
+    enum Look { case soft, strong, stop }
+
+    private let ground = UIView()
+    let label = UILabel()
+    let icon = UIImageView()
+    /// The symbol stands left of the words, as an arrow that opens something does.
+    var iconLeads = false
+    private(set) var look = Look.soft
+
+    init(_ id: String) {
+        super.init(frame: .zero)
+        accessibilityIdentifier = id
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        ground.isUserInteractionEnabled = false
+        ground.layer.cornerRadius = Metrics.corner
+        ground.layer.cornerCurve = .continuous
+        label.textAlignment = .center
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.62
+        label.lineBreakMode = .byTruncatingTail
+        icon.contentMode = .center
+        for v in [ground, label, icon] { addSubview(v) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, weight: UIFont.Weight = .medium, spoken: String? = nil) {
+        if label.text != title { label.text = title; setNeedsLayout() }
+        if fontKey != weight { fontKey = weight; label.font = .systemFont(ofSize: 15.5, weight: weight) }
+        let symbol = name.map { "\($0) \(size)" }
+        if symbol != iconKey {
+            iconKey = symbol
+            icon.image = name.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
+            setNeedsLayout()
+        }
+        self.look = look
+        accessibilityLabel = spoken ?? title
+        dress()
+    }
+    private var iconKey: String?
+    private var fontKey: UIFont.Weight?
+
+    /// Takes its colours from the theme and from whether a finger is on it.
+    func dress() {
+        let themed = Palette.theme.key != nil
+        let paper: UIColor, ink: UIColor
+        switch look {
+        case .soft: (paper, ink) = (isHighlighted ? Palette.keyDown : Palette.keyEmpty, Palette.ink)
+        case .strong: (paper, ink) = (themed ? Palette.ink : .systemBlue, themed ? Palette.solid : .white)
+        case .stop: (paper, ink) = (.systemRed, .white)
+        }
+        ground.backgroundColor = paper
+        ground.alpha = isHighlighted && look != .soft ? 0.75 : 1
+        label.textColor = ink
+        icon.tintColor = ink
+    }
+
+    override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { dress() } } }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let band = CGRect(x: 0, y: Metrics.band.lowerBound, width: bounds.width, height: Metrics.band.upperBound - Metrics.band.lowerBound)
+        ground.frame = band
+        let has = label.text?.isEmpty == false, picture = icon.image?.size ?? .zero
+        guard has else {
+            label.frame = .zero
+            icon.frame = band
+            return
+        }
+        let gap: CGFloat = picture == .zero ? 0 : 6
+        let room = band.width - 10 - picture.width - gap
+        let own = min(room, ceil(label.intrinsicContentSize.width))
+        let first = band.midX - (own + gap + picture.width) / 2
+        // Arabic letters hang lower than they stand high: a point down brings them level with the symbols.
+        label.frame = CGRect(x: iconLeads ? first + picture.width + gap : first, y: band.minY + 1, width: own, height: band.height)
+        icon.frame = CGRect(x: iconLeads ? first : first + own + gap, y: band.minY + (iconLeads ? 1 : 0), width: picture.width, height: band.height)
+    }
+}
+
 /// The one thing this keyboard adds to Apple's: a bar above the keys, in the place of the suggestions.
-/// With nothing to say it shows two trays that keep to the columns of the digits under them: on the left the tools,
-/// on the right the translation, its language and whether it is on. When there is something to say, that takes the width,
-/// between two buttons that stay where they were: the translation, and the way back to the tools.
+///
+/// It is a row of keys like the others and keeps to the columns of the digits: the ends stand over one digit, the rest over two.
+/// That gives each of the four in the middle about twelve millimetres, where a thumb needs nine (Parhi, Karlson and Bederson, 2006).
+/// What stands at the ends stays there whatever happens in between, so that the hand can learn it:
+/// on the right the translation, on the left the way to the tools. Between them, the keys on the left do something
+/// and the words on the right say something.
 final class StripView: UIView {
+    /// The text as it reads in the other language while it is being typed.
+    struct Live: Equatable {
+        /// The translation, or what is said in its place before there is one.
+        var text: String
+        /// It belongs to an earlier state of the text, or is not one yet.
+        var faint = false
+        /// A new one is on its way.
+        var busy = false
+        /// A tap takes it, or asks again.
+        var taps = true
+        var side = Side.none
+    }
+    /// The key beside the translation.
+    enum Side: Equatable {
+        case none
+        /// Puts right what seems misspelled.
+        case fix(String)
+        /// Finishes the word, or writes a sum or a shortcut out.
+        case word(String)
+        /// Takes back a word that was put right without being asked.
+        case back(String)
+    }
+
     enum Show: Equatable {
         /// The tools.
         case idle
@@ -16,17 +129,19 @@ final class StripView: UIView {
         case ask(String)
         case busy(String)
         case fix(wrong: String, right: String)
-        case undo(String)
-        case listening
+        /// Something has been written. It can be taken back and, in another language, listened to.
+        case undo(String, caption: String?, speaks: Bool)
+        /// The microphone is open; with the language when that is what comes out.
+        case listening(String?)
         /// What a swipe may have meant; the first is already typed.
         case words([String])
-        /// Something just copied, with two buttons: put it here, or say what it means.
-        case paste(String, caption: String, image: UIImage?, explain: Bool)
-        /// Words that may finish the one being typed, or stand in its place.
+        /// Something just copied: put it here, or say what it means. A picture can only be pasted by Apple's keyboard, where there is one.
+        case paste(String, caption: String, image: UIImage?, explain: Bool, text: Bool, apple: Bool)
+        /// Words that may finish the one being typed, or stand in its place; or what goes into a field like this one.
         case complete([String])
-        /// The text as it would read in the other language: a tap puts it in the place of the text.
-        /// `fix` is what seems misspelled, corrected; it has a button of its own.
-        case live(String, fix: String?)
+        case live(Live)
+        /// The languages used lately, while a finger is held on the language.
+        case tongues([String], Int?)
     }
 
     /// Translation on or off.
@@ -35,119 +150,89 @@ final class StripView: UIView {
     var onLang: (() -> Void)?
     var onMic: (() -> Void)?
     /// Speech that comes out in the other language at once.
-    var onLongMic: (() -> Void)?
+    var onVoice: (() -> Void)?
     var onWallet: (() -> Void)?
     var onScript: (() -> Void)?
     var onMiddle: (() -> Void)?
     var onWord: ((Int) -> Void)?
-    var onPaste: (() -> Void)?
-    /// The button beside the middle: explain what was copied, or correct a word.
-    var onSide: (() -> Void)?
+    /// The first key beside the tools, and the second.
+    var onFirst: (() -> Void)?
+    var onSecond: (() -> Void)?
+    /// A finger is held on the language: show the last ones. Then where it goes, and what it chose.
+    var onTongues: (() -> Void)?
+    var onTongue: ((Int?) -> Void)?
 
-    private let live = UIButton(type: .system)
-    private let lang = UIButton(type: .system)
-    private let mic = UIButton(type: .system)
-    private let wallet = UIButton(type: .system)
-    private let scriptButton = UIButton(type: .system)
-    private let toolTray = UIView()
-    private let langTray = UIView()
-    /// Leads to the tools; while the microphone is open, it ends the recording.
-    private let more = UIButton(type: .system)
-    private let middle = UIButton(type: .custom)
+    private let live = StripKey("live")
+    private let lang = StripKey("lang")
+    private let voice = StripKey("voice")
+    private let mic = StripKey("mic")
+    private let wallet = StripKey("wallet")
+    private let scriptKey = StripKey("script")
+    /// Leads to the tools and back; while the microphone is open, it ends the recording.
+    private let more = StripKey("more")
+    private let first = StripKey("side")
+    private let second = StripKey("second")
+    private var tongueKeys: [StripKey] = []
+
+    private let middle = NearControl()
     private let label = UILabel()
-    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let caption = UILabel()
+    private let picture = UIImageView()
     private let wave = WaveView()
+    private let runner = Runner()
     private var wordButtons: [UIButton] = []
     private var dividers: [UIView] = []
-    private let picture = UIImageView()
-    private let caption = UILabel()
-    private let side = UIButton(type: .system)
-    private let paste = UIButton(type: .system)
 
     private(set) var show: Show = .idle
     /// When it came up: a finger already on its way was meant for what stood here before.
     private(set) var since = Date()
     /// The tools were asked for although there is something to say.
-    private var open = false
+    private var open = false { didSet { closing?.invalidate(); closing = nil } }
+    private var closing: Timer?
     private var translates = true
-    private var showsTools: Bool { show == .idle || open && show != .listening }
+    private var isListening: Bool { if case .listening = show { true } else { false } }
+    private var showsTools: Bool { show == .idle || open && !isListening }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         // As on the keys: without a trace of colour the empty parts would not feel a touch.
         backgroundColor = UIColor(white: 0.5, alpha: 0.012)
 
-        func set(_ b: UIButton, _ id: String, _ act: @escaping () -> Void) {
-            b.accessibilityIdentifier = id
-            b.addAction(UIAction { _ in act() }, for: .touchUpInside)
-        }
-        set(live, "live") { [weak self] in self?.onLive?() }
-        set(lang, "lang") { [weak self] in self?.onLang?() }
-        set(mic, "mic") { [weak self] in self?.onMic?() }
-        set(wallet, "wallet") { [weak self] in self?.onWallet?() }
-        set(scriptButton, "script") { [weak self] in self?.onScript?() }
-        set(middle, "status") { [weak self] in self?.onMiddle?() }
-        set(side, "side") { [weak self] in self?.onSide?() }
-        set(paste, "paste") { [weak self] in self?.onPaste?() }
-        set(more, "more") { [weak self] in
+        func on(_ k: UIControl, _ act: @escaping () -> Void) { k.addAction(UIAction { _ in act() }, for: .touchUpInside) }
+        on(live) { [weak self] in self?.onLive?() }
+        on(lang) { [weak self] in self?.onLang?() }
+        on(voice) { [weak self] in self?.onVoice?() }
+        on(mic) { [weak self] in self?.onMic?() }
+        on(wallet) { [weak self] in self?.onWallet?() }
+        on(scriptKey) { [weak self] in self?.onScript?() }
+        on(middle) { [weak self] in self?.onMiddle?() }
+        on(first) { [weak self] in self?.onFirst?() }
+        on(second) { [weak self] in self?.onSecond?() }
+        on(more) { [weak self] in
             guard let self else { return }
-            if self.show == .listening {
-                self.onMic?()
-            } else {
-                self.open.toggle()
-                self.fade()
-                self.refresh()
-            }
+            if self.isListening { self.onMic?() } else if case .tongues = self.show { self.onTongue?(nil) } else { self.turn() }
         }
+        middle.accessibilityIdentifier = "status"
+        middle.isAccessibilityElement = true
 
-        live.configuration = Self.capsule(15, .medium)
-        live.configuration?.image = UIImage(systemName: "translate") ?? UIImage(systemName: "character.bubble")
-        live.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 14.5, weight: .medium)
-        live.configuration?.contentInsets = .zero
+        lang.iconLeads = true
+        voice.set(nil, icon: Self.voiceSymbol, size: 17, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
+        mic.set(nil, icon: "mic", size: 17, spoken: "تكلّم ويُكتب ما تقوله")
+        wallet.set(nil, icon: "clipboard", size: 16, spoken: "المحفظة")
 
-        lang.configuration = Self.capsule(15, .medium)
-        lang.configuration?.image = UIImage(systemName: "chevron.down")
-        lang.configuration?.preferredSymbolConfigurationForImage = .init(pointSize: 10, weight: .semibold)
-        lang.configuration?.imagePlacement = .trailing
-        lang.configuration?.imagePadding = 6
-        lang.semanticContentAttribute = .forceRightToLeft
-
-        side.configuration = Self.capsule(15, .semibold)
-        paste.configuration = Self.capsule(15, .semibold)
-        paste.configuration?.title = "لصق"
-        paste.accessibilityLabel = "ألصق ما نسخته"
-
-        // One height for all of them, that of a letter on a key; each symbol needs its own size for that.
-        for b in [mic, wallet, scriptButton, more] {
-            b.configuration = Self.capsule(15, .medium)
-            b.configuration?.contentInsets = .init(top: 2, leading: 0, bottom: 0, trailing: 0)
+        for i in 0..<4 {
+            let k = StripKey("tongue\(i)")
+            on(k) { [weak self] in self?.onTongue?(i) }
+            tongueKeys.append(k)
         }
-        for b in [mic, wallet, scriptButton] {
-            b.configuration?.background.backgroundInsets = .init(top: Metrics.band.lowerBound + 3, leading: 3, bottom: Metrics.strip - Metrics.band.upperBound + 3, trailing: 3)
-            // Under the finger at once, not when it leaves.
-            b.configurationUpdateHandler = { b in b.configuration?.background.backgroundColor = b.isHighlighted ? Palette.keyDown : .clear }
-        }
-        mic.configuration?.image = Self.icon("mic", 14.5)
-        mic.accessibilityLabel = "تكلّم"
-        mic.accessibilityHint = "ضغطة مطوّلة: تكلّم ويُكتب باللغة الأخرى"
-        let long = UILongPressGestureRecognizer(target: self, action: #selector(longMic))
-        long.minimumPressDuration = 0.4
-        mic.addGestureRecognizer(long)
-        wallet.configuration?.image = Self.icon("clipboard", 13)
-        wallet.accessibilityLabel = "المحفظة"
-        for t in [toolTray, langTray] {
-            t.isUserInteractionEnabled = false
-            t.layer.cornerRadius = (Metrics.band.upperBound - Metrics.band.lowerBound) / 2
-            t.layer.cornerCurve = .continuous
-        }
-
         for i in 0..<3 {
             let b = UIButton(type: .system)
             b.tintColor = .label
             b.titleLabel?.font = .systemFont(ofSize: 18)
             b.titleLabel?.adjustsFontSizeToFitWidth = true
-            b.titleLabel?.minimumScaleFactor = 0.7
-            set(b, "word\(i)") { [weak self] in self?.onWord?(i) }
+            b.titleLabel?.minimumScaleFactor = 0.6
+            b.accessibilityIdentifier = "word\(i)"
+            on(b) { [weak self] in self?.onWord?(i) }
             wordButtons.append(b)
             if i < 2 {
                 let d = UIView()
@@ -162,69 +247,142 @@ final class StripView: UIView {
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .secondaryLabel
         caption.textAlignment = .center
-
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.75
         label.lineBreakMode = .byTruncatingTail
-        spinner.hidesWhenStopped = true
-        for v in [label, spinner, wave, picture, caption] { v.isUserInteractionEnabled = false }
-        for v in [toolTray, langTray, middle, label, caption, picture, spinner, wave] + wordButtons + dividers + [side, paste, mic, wallet, scriptButton, lang, live, more] { addSubview(v) }
+        for v in [label, wave, picture, caption, runner] { v.isUserInteractionEnabled = false }
+        for v in [middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, wallet, scriptKey, voice, lang, live, more] { addSubview(v) }
+
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        hold.minimumPressDuration = 0.32
+        hold.delegate = self
+        addGestureRecognizer(hold)
+        for d in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let s = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+            s.direction = d
+            s.delaysTouchesEnded = false
+            addGestureRecognizer(s)
+        }
         setScript(.arabic)
         refresh()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    @objc private func longMic(_ g: UILongPressGestureRecognizer) { if g.state == .began { onLongMic?() } }
+    /// A bubble with a voice in it. Older systems have only the person who speaks.
+    private static let voiceSymbol = ["waveform.bubble", "bubble.and.waveform", "person.wave.2"].first { UIImage(systemName: $0) != nil } ?? "waveform"
 
-    /// The whole height answers the finger; only a part of it is drawn.
-    private static func capsule(_ size: CGFloat, _ weight: UIFont.Weight) -> UIButton.Configuration {
-        var c = UIButton.Configuration.plain()
-        c.cornerStyle = .capsule
-        c.background.backgroundInsets = .init(top: Metrics.band.lowerBound, leading: 0, bottom: Metrics.strip - Metrics.band.upperBound, trailing: 0)
-        // Arabic words hang lower than they stand high; three points more bring them to the middle of the icons beside them.
-        c.contentInsets = .init(top: 5, leading: 14, bottom: 0, trailing: 14)
-        c.titleLineBreakMode = .byTruncatingTail
-        c.titleTextAttributesTransformer = .init { a in
-            var a = a
-            a.font = .systemFont(ofSize: size, weight: weight)
-            return a
+    // MARK: Gestures
+
+    /// A swipe along the strip brings the tools, and another one what stood there.
+    @objc private func swiped() {
+        if show != .idle, !isListening { turn() }
+    }
+
+    private func turn() {
+        if case .tongues = show { return }
+        open.toggle()
+        fade()
+        refresh()
+        // Whoever only looked gets the words back without asking.
+        if open {
+            closing = .scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.open else { return }
+                    self.turn()
+                }
+            }
         }
-        return c
     }
 
-    private static func icon(_ name: String, _ size: CGFloat) -> UIImage? {
-        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium))
+    /// Held on the language, or on the switch beside it: the last languages come up under the finger, which slides to one and lets go.
+    /// Let go without sliding, they stay for a tap. Held, the microphone writes in the other language.
+    @objc private func held(_ g: UILongPressGestureRecognizer) {
+        let at = g.location(in: self)
+        switch g.state {
+        case .began:
+            if showsTools, mic.frame.contains(at) {
+                onVoice?()
+                return
+            }
+            heldAt = at.x
+            onTongues?()
+        case .changed:
+            guard case .tongues(let names, let old) = show, let from = heldAt, abs(at.x - from) > 14 || old != nil && slid else { return }
+            slid = true
+            let now = tongueKeys.prefix(names.count).firstIndex { $0.frame.minX - 3 <= at.x && at.x <= $0.frame.maxX + 3 }
+            if now != old { set(.tongues(names, now)) }
+        case .ended:
+            if slid, case .tongues(_, let i) = show { onTongue?(i) }
+            (heldAt, slid) = (nil, false)
+        case .cancelled, .failed:
+            if case .tongues = show { onTongue?(nil) }
+            (heldAt, slid) = (nil, false)
+        default: break
+        }
     }
+    private var heldAt: CGFloat?
+    private var slid = false
+
+    // MARK: What is shown
 
     /// Takes the colours of the theme.
-    func recolour() { refresh() }
+    func recolour() {
+        for k in [live, lang, voice, mic, wallet, scriptKey, more, first, second] + tongueKeys { k.dress() }
+        refresh()
+    }
 
     func setLang(_ name: String, on: Bool) {
         translates = on
-        lang.configuration?.title = name
-        lang.accessibilityLabel = "لغة الترجمة: \(name)"
-        live.accessibilityLabel = on ? "الترجمة تعمل" : "الترجمة متوقفة"
+        lang.set(name, icon: "chevron.down", size: 10.5, spoken: "لغة الترجمة: \(name)")
         refresh()
     }
 
     /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
-        scriptButton.configuration?.title = s == .arabic ? "ABC" : Layout.lettersLabel(.arabic)
-        scriptButton.configuration?.contentInsets.top = s == .arabic ? 2 : 5
-        scriptButton.accessibilityLabel = s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية"
+        scriptKey.set(s == .arabic ? "ABC" : Layout.lettersLabel(.arabic), spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
     }
 
     func set(_ s: Show) {
-        let tools = showsTools
-        if s != show {
+        let tools = showsTools, kind = Self.kind(s)
+        if kind != Self.kind(show) {
             since = Date()
-            open = false
+            // What comes up while someone reaches for a tool waits; only what was asked for takes the tools away.
+            if !Self.waits.contains(kind) { open = false }
         }
         show = s
         // Between the tools and the words the strip fades; from word to word it must not.
         if tools != showsTools { fade() }
+        refresh()
+    }
+
+    /// Two translations one after the other are the same kind of thing: what a finger is on its way to is still there.
+    private static func kind(_ s: Show) -> Int {
+        switch s {
+        case .idle: 0
+        case .quiet: 1
+        case .note: 2
+        case .ask: 3
+        case .busy: 4
+        case .fix: 5
+        case .undo: 6
+        case .listening: 7
+        case .words: 8
+        case .paste: 9
+        case .complete: 10
+        case .live(let l): switch l.side { case .fix: 11; default: 12 }
+        case .tongues: 13
+        }
+    }
+
+    private static let waits: Set<Int> = [1, 8, 9, 10, 11, 12]
+
+    /// Typing goes on: the words come back.
+    func closeTools() {
+        guard open else { return }
+        open = false
+        fade()
         refresh()
     }
 
@@ -236,71 +394,52 @@ final class StripView: UIView {
         layer.add(t, forKey: "fade")
     }
 
-    private func dress(_ b: UIButton, strong: Bool, faint: Bool = false) {
-        let themed = Palette.theme.key != nil
-        b.configuration?.background.backgroundColor = strong ? (themed ? Palette.ink : .systemBlue) : Palette.key
-        let ink = strong ? (themed ? Palette.solid : .white) : Palette.ink
-        b.configuration?.baseForegroundColor = faint ? ink.withAlphaComponent(0.45) : ink
-    }
-
     private func refresh() {
-        let tools = showsTools, themed = Palette.theme.key != nil
-        dress(live, strong: translates, faint: !translates)
-        dress(lang, strong: false, faint: !translates)
-        // On a tray a button needs no ground of its own.
-        lang.configuration?.background.backgroundColor = .clear
-        if tools, !translates { live.configuration?.background.backgroundColor = .clear }
-        for t in [toolTray, langTray] {
-            t.backgroundColor = themed ? Palette.key : Palette.keyEmpty
-            t.isHidden = !tools
-        }
-        dress(side, strong: true)
-        dress(paste, strong: false)
-        for b in [mic, wallet, scriptButton] { b.configuration?.baseForegroundColor = Palette.ink }
-        dress(more, strong: false)
-
-        for b in [mic, wallet, scriptButton, lang] { b.isHidden = !tools }
-        for v in wordButtons + dividers + [picture, caption, side, paste, wave, label] { v.isHidden = true }
+        let tools = showsTools
+        live.set(nil, icon: Self.translateSymbol, size: 15.5, look: translates ? .strong : .soft, spoken: translates ? "الترجمة تعمل" : "الترجمة متوقفة")
+        for k in [mic, wallet, scriptKey, lang, voice] { k.isHidden = !tools }
+        for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, wave, label] { v.isHidden = true }
         more.isHidden = show == .idle
         middle.isHidden = tools
-        spinner.stopAnimating()
-        let on = show == .listening
-        more.configuration?.image = on ? Self.icon("stop.fill", 13) : open ? Self.icon("xmark", 13) : Self.icon("square.grid.2x2", 14)
-        more.accessibilityLabel = on ? "أوقف التسجيل" : open ? "إخفاء الأدوات" : "الأدوات"
-        if on {
-            more.configuration?.background.backgroundColor = .systemRed
-            more.configuration?.baseForegroundColor = .white
-        }
+        runner.runs = false
+        var shut = open
+        if case .tongues = show { shut = true }
+        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : "square.grid.2x2", size: isListening ? 15 : 14, look: isListening ? .stop : .soft,
+                 spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع" : "الأدوات")
         if !tools { content() }
         setNeedsLayout()
     }
+    private static let translateSymbol = UIImage(systemName: "translate") == nil ? "character.bubble" : "translate"
 
     private func content() {
         label.isHidden = false
         label.numberOfLines = 1
-        label.textColor = .secondaryLabel
+        label.textColor = .label
+        label.alpha = 1
         label.font = .systemFont(ofSize: 15)
         middle.isEnabled = false
+        middle.accessibilityLabel = nil
         switch show {
         case .idle, .quiet:
             label.isHidden = true
         case .note(let t):
             label.text = t
-            label.textColor = .label
         case .ask(let t):
             label.text = t
-            label.textColor = .label
             label.font = .systemFont(ofSize: 16, weight: .medium)
             middle.isEnabled = true
         case .busy(let t):
             label.text = t
-            spinner.startAnimating()
-        case .undo(let t):
-            let line = NSMutableAttributedString(string: t + "   ", attributes: [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.secondaryLabel])
-            line.append(.init(string: "تراجع", attributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor.label]))
-            label.attributedText = line
+            label.textColor = .secondaryLabel
+            runner.runs = true
+        case .undo(let t, let under, let speaks):
+            lend(first, "تراجع")
+            if speaks { lend(second, "اسمعها", icon: "speaker.wave.2", look: .strong) }
+            label.text = t
+            say(under)
             middle.isEnabled = true
         case .fix(let wrong, let right):
+            lend(first, "صحّح", icon: "checkmark", look: .strong)
             // \u{2068}…\u{2069} keep a Latin word from pulling the arrow to the wrong side.
             let line = NSMutableAttributedString(string: "\u{2068}\(wrong)\u{2069}", attributes: [
                 .font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.secondaryLabel,
@@ -314,103 +453,198 @@ final class StripView: UIView {
             line.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: line.length))
             label.attributedText = line
             middle.isEnabled = true
-        case .listening:
-            label.isHidden = true
+        case .listening(let into):
             wave.isHidden = false
+            label.text = into
+            label.isHidden = into == nil
+            label.textColor = .secondaryLabel
             middle.isEnabled = true
-        case .live(let t, let fix):
-            if let fix { lend("✓ \u{2068}\(fix)\u{2069}", "صحّح إلى \(fix)") }
+        case .live(let l):
             // The end is what is being written; the beginning is known.
-            label.text = t.count > 96 ? "…" + t.suffix(94).drop { !$0.isWhitespace } : t
-            label.textColor = .label
+            label.text = l.text.count > 66 ? "…" + l.text.suffix(64).drop { !$0.isWhitespace } : l.text
             label.numberOfLines = 2
-            middle.isEnabled = true
+            label.alpha = l.faint ? 0.5 : 1
+            runner.runs = l.busy
+            middle.isEnabled = l.taps
+            switch l.side {
+            case .none: break
+            case .fix(let t): lend(first, t, icon: "checkmark", look: .strong, spoken: "صحّح إلى \(t)")
+            case .word(let t): lend(first, t)
+            case .back(let t): lend(first, t, icon: "arrow.uturn.backward", spoken: "أعد \(t)")
+            }
         case .words(let list), .complete(let list):
             label.isHidden = true
             for (i, b) in wordButtons.enumerated() where i < list.count {
-                b.setTitle(list[i], for: .normal)
+                if b.title(for: .normal) != list[i] { UIView.performWithoutAnimation { b.setTitle(list[i], for: .normal); b.layoutIfNeeded() } }
                 b.isHidden = false
             }
             for (i, d) in dividers.enumerated() { d.isHidden = i + 1 >= list.count }
-        case .paste(let text, let under, let image, let can):
-            if can { lend("ترجم", "ترجم ما نسخته إلى العربية") }
-            paste.isHidden = false
+        case .paste(let text, let under, let image, let explain, let isText, let apple):
+            if explain { lend(first, "ترجم", look: .strong, spoken: "ترجم ما نسخته إلى العربية") }
+            if isText { lend(explain ? second : first, "لصق", look: explain ? .soft : .strong, spoken: "ألصق ما نسخته") }
+            if apple { lend(first, "لوحة آبل", look: .strong, spoken: "ألصقها بلوحة آبل") }
             label.text = text
-            label.textColor = .label
-            caption.text = under
-            caption.isHidden = false
+            say(under)
             picture.image = image
             picture.isHidden = image == nil
             middle.isEnabled = true
+        case .tongues(let names, let chosen):
+            label.isHidden = true
+            for (i, k) in tongueKeys.enumerated() where i < names.count {
+                k.set(names[i], look: i == chosen ? .strong : .soft)
+                k.isHidden = false
+            }
         }
-        middle.accessibilityLabel = show == .listening ? "يسمعك" : label.text
+        middle.accessibilityLabel = isListening ? "يسمعك" : label.text
     }
 
-    private func lend(_ title: String, _ spoken: String) {
-        side.configuration?.title = title
-        side.accessibilityLabel = spoken
-        side.isHidden = false
+    private func lend(_ k: StripKey, _ title: String, icon: String? = nil, look: StripKey.Look = .soft, spoken: String? = nil) {
+        k.set(title, icon: icon, size: 12, look: look, spoken: spoken)
+        k.isHidden = false
     }
 
-    private var choices: [String]? {
-        switch show {
-        case .words(let l), .complete(let l): l
-        default: nil
-        }
+    private func say(_ under: String?) {
+        caption.text = under
+        caption.isHidden = under == nil
     }
 
     func level(_ rms: Float) { wave.push(CGFloat(rms)) }
 
+    // MARK: Places
+
+    /// From one edge of the digits' columns to another, over the whole height.
+    private func columns(_ a: CGFloat, _ b: CGFloat) -> CGRect {
+        let step = (bounds.width - 2 * Metrics.margin + Metrics.gap) / 10
+        return CGRect(x: Metrics.margin + a * step, y: 0, width: (b - a) * step - Metrics.gap, height: bounds.height)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, full = bounds.height, m = Metrics.margin, gap = Metrics.gap
         let top = Metrics.band.lowerBound, h = Metrics.band.upperBound - top
-        // The columns of the digits.
-        let step = (w - 2 * m + gap) / 10
-        live.frame = CGRect(x: w - m - 44, y: 0, width: 44, height: full)
-        more.frame = CGRect(x: m, y: 0, width: step - gap, height: full)
+        // The outermost keys answer up to the edge of the screen.
+        live.frame = columns(9, 10)
+        more.frame = columns(0, 1)
         if showsTools {
-            let first: CGFloat = more.isHidden ? 0 : 1
-            toolTray.frame = CGRect(x: m + first * step, y: top, width: (6 - first) * step - gap, height: h)
-            langTray.frame = CGRect(x: m + 6 * step, y: top, width: 4 * step - gap, height: h)
-            lang.frame = CGRect(x: langTray.frame.minX, y: 0, width: live.frame.minX - langTray.frame.minX, height: full)
-            let part = toolTray.frame.width / 3
-            for (i, b) in [mic, wallet, scriptButton].enumerated() { b.frame = CGRect(x: toolTray.frame.minX + CGFloat(i) * part, y: 0, width: part, height: full) }
+            lang.frame = columns(7, 9)
+            voice.frame = columns(5, 7)
+            mic.frame = columns(3, 5)
+            // With the way back in the corner, the last two share the room of one.
+            wallet.frame = more.isHidden ? columns(1, 3) : columns(2, 3)
+            scriptKey.frame = more.isHidden ? columns(0, 1) : columns(1, 2)
             return
         }
-        middle.frame = CGRect(x: more.frame.maxX + 2, y: top, width: live.frame.minX - 4 - more.frame.maxX, height: h)
-        wave.frame = middle.frame.insetBy(dx: 10, dy: 5)
-        if let list = choices, !list.isEmpty {
+        first.frame = columns(1, 3)
+        second.frame = columns(3, 5)
+        for (i, k) in tongueKeys.enumerated() { k.frame = columns(CGFloat(7 - 2 * i), CGFloat(9 - 2 * i)) }
+
+        // The room for words does not depend on whether there is a key beside a translation: it must not jump.
+        var from: CGFloat = second.isHidden ? first.isHidden ? 1 : 3 : 5
+        if case .live = show { from = 3 }
+        let room = columns(from, 9)
+        middle.frame = room
+        label.frame = CGRect(x: room.minX + 4, y: top, width: room.width - 8, height: h)
+        runner.frame = CGRect(x: room.minX, y: top + h - 1.5, width: room.width, height: 2.5)
+        if case .listening(let into) = show {
+            wave.frame = columns(1, into == nil ? 9 : 6).insetBy(dx: 4, dy: 0)
+            wave.frame.origin.y = top + 5
+            wave.frame.size.height = h - 10
+            label.frame = CGRect(x: columns(6, 9).minX, y: top, width: columns(6, 9).width, height: h)
+        }
+        let list: [String]? = switch show {
+        case .words(let l), .complete(let l): l
+        default: nil
+        }
+        if let list, !list.isEmpty {
             // The likeliest on the right, where Arabic starts reading.
-            let part = middle.frame.width / CGFloat(list.count)
+            let part = room.width / CGFloat(list.count)
             for (i, b) in wordButtons.enumerated() where i < list.count {
-                b.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: top, width: part, height: h)
+                b.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: 0, width: part, height: bounds.height)
             }
             for (i, d) in dividers.enumerated() {
-                d.frame = CGRect(x: middle.frame.maxX - CGFloat(i + 1) * part, y: top + 8, width: 1 / 3, height: h - 16)
+                d.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: top + 8, width: 1 / 3, height: h - 16)
             }
         }
-        var room = middle.frame.insetBy(dx: 4, dy: 0)
-        for b in [side, paste] where !b.isHidden {
-            let own = min(130, b.sizeThatFits(CGSize(width: 160, height: full)).width)
-            b.frame = CGRect(x: room.minX, y: 0, width: own, height: full)
-            room.origin.x += own + 6
-            room.size.width -= own + 6
-        }
-        label.frame = room
-        if case .paste(_, _, let image, _) = show {
-            if image != nil {
-                picture.frame = CGRect(x: room.maxX - h, y: top, width: h, height: h)
-                room.size.width -= h + 4
+        if !caption.isHidden {
+            var words = label.frame
+            if !picture.isHidden {
+                picture.frame = CGRect(x: words.maxX - h, y: top, width: h, height: h)
+                words.size.width -= h + 4
             }
-            label.frame = CGRect(x: room.minX, y: top, width: room.width, height: 19)
-            caption.frame = CGRect(x: room.minX, y: top + 19, width: room.width, height: 14)
+            label.frame = CGRect(x: words.minX, y: top, width: words.width, height: 20)
+            caption.frame = CGRect(x: words.minX, y: top + 19, width: words.width, height: 14)
         }
-        if spinner.isAnimating {
-            let text = min(label.intrinsicContentSize.width, room.width - 30)
-            spinner.center = CGPoint(x: room.midX + text / 2 + 8, y: room.midY)
-            label.frame = label.frame.offsetBy(dx: -10, dy: 0)
+    }
+
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: 0, dy: -Metrics.air).contains(p) && p.y < bounds.maxY }
+
+    /// The ends reach to the sides of the screen, and everything reaches up to the edge of the keyboard: a target at an edge is hard to miss.
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+        guard self.point(inside: p, with: event) else { return nil }
+        let half = Metrics.gap / 2
+        let q = CGPoint(x: min(max(p.x, Metrics.margin + 1), bounds.width - Metrics.margin - 1), y: min(max(p.y, 1), bounds.height - 1))
+        for v in subviews.reversed() where !v.isHidden && v.isUserInteractionEnabled && v is UIControl {
+            guard (v as? UIControl)?.isEnabled == true, v.frame.insetBy(dx: -half, dy: 0).contains(q) else { continue }
+            return v
         }
+        return self
+    }
+}
+
+extension StripView: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        let at = touch.location(in: self)
+        if isListening { return false }
+        if at.x > columns(9, 10).minX - 3 { return true }
+        return showsTools && (lang.frame.contains(at) || mic.frame.contains(at))
+    }
+}
+
+/// A short light that runs to and fro under the words while an answer is on its way.
+final class Runner: UIView {
+    private let bar = CALayer()
+    var runs = false {
+        didSet {
+            guard runs != oldValue else { return }
+            isHidden = !runs
+            setNeedsLayout()
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isHidden = true
+        bar.cornerRadius = 1.25
+        layer.addSublayer(bar)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        bar.removeAllAnimations()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard runs, bounds.width > 0 else { return bar.removeAllAnimations() }
+        let w = bounds.width * 0.28
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bar.backgroundColor = (Palette.theme.key == nil ? UIColor.systemBlue : Palette.ink).resolvedColor(with: traitCollection).cgColor
+        bar.frame = CGRect(x: (bounds.width - w) / 2, y: 0, width: w, height: bounds.height)
+        CATransaction.commit()
+        guard bar.animation(forKey: "run") == nil else { return }
+        let still = UIAccessibility.isReduceMotionEnabled
+        let a = CABasicAnimation(keyPath: still ? "opacity" : "position.x")
+        // From the right, the way the text runs.
+        a.fromValue = still ? 1 : bounds.width - w / 2
+        a.toValue = still ? 0.25 : w / 2
+        a.duration = 0.75
+        a.autoreverses = true
+        a.repeatCount = .infinity
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        bar.add(a, forKey: "run")
     }
 }
 

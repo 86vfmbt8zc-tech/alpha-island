@@ -15,6 +15,15 @@ final class OldHost: UIResponder, UIApplicationDelegate {
         t.backgroundColor = .secondarySystemBackground
         t.accessibilityIdentifier = "old"
         c.view.addSubview(t)
+        // A sign-in, where the keyboard offers what the owner has given and what was copied.
+        for (i, f) in [("mail", UITextContentType.emailAddress), ("code", .oneTimeCode), ("name", .name)].enumerated() {
+            let x = UITextField(frame: CGRect(x: 16, y: 340 + i * 56, width: 400, height: 44))
+            x.borderStyle = .roundedRect
+            x.placeholder = f.0
+            x.accessibilityIdentifier = f.0
+            x.textContentType = f.1
+            c.view.addSubview(x)
+        }
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = c
         window?.makeKeyAndVisible()

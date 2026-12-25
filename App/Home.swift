@@ -10,6 +10,9 @@ struct Home: View {
     @AppStorage("lawha.haptic") private var haptic = true
     @AppStorage("lawha.corrects") private var corrects = true
     @AppStorage("lawha.shortcuts") private var saved = Data()
+    @AppStorage("lawha.mail") private var mail = ""
+    @AppStorage("lawha.phone") private var phone = ""
+    @AppStorage("lawha.address") private var address = ""
     @State private var shortcuts: [Teaching.Shortcut] = []
     @State private var verdict: String?
     @State private var asking = false
@@ -21,8 +24,10 @@ struct Home: View {
                  words: words.split(whereSeparator: { "،,\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
                  shortcuts: shortcuts.map { .init(id: $0.id, short: $0.short.trimmingCharacters(in: .whitespaces), long: $0.long.trimmingCharacters(in: .whitespacesAndNewlines)) }
                      .filter { !$0.short.isEmpty && !$0.long.isEmpty },
-                 theme: theme, haptic: haptic, corrects: corrects)
+                 theme: theme, haptic: haptic, corrects: corrects,
+                 mine: .init(mail: Self.trim(mail), phone: Self.trim(phone), address: Self.trim(address)))
     }
+    private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Leaves the settings where the keyboard looks for them each time it opens.
     private func handOver() {
@@ -83,13 +88,23 @@ struct Home: View {
                 }
 
                 Section {
+                    TextField("بريدك الإلكتروني", text: $mail).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("رقم هاتفك", text: $phone).keyboardType(.phonePad)
+                    TextField("عنوانك", text: $address, axis: .vertical).lineLimit(1...3)
+                } header: {
+                    Text("بياناتك")
+                } footer: {
+                    Text("تظهر فوق الحروف في خانات الاسم والبريد والهاتف والعنوان، وتكتبها بلمسة. تبقى في هاتفك. لا تكتب هنا كلمة سر: كلمات السر يعبّئها الآيفون بنفسه.")
+                }
+
+                Section {
                     NavigationLink { PreviewScreen(theme: $theme) } label: { LabeledContent("الألوان والمعاينة", value: Theme.named(theme).name) }
                     Toggle("التصحيح التلقائي", isOn: $corrects)
                     Toggle("اهتزاز خفيف مع كل حرف", isOn: $haptic)
                 } header: {
                     Text("المظهر والكتابة")
                 } footer: {
-                    Text("تصلح اللوحة الكلمة الواضحة الخطأ عند ضغط المسافة. زر الحذف بعدها مباشرة يعيد ما كتبته.")
+                    Text("تصلح اللوحة الكلمة الواضحة الخطأ عند ضغط المسافة. زر الرجوع فوق الحروف يعيد ما كتبته.")
                 }
 
                 Section {
@@ -140,6 +155,7 @@ struct Home: View {
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
                     if shortcuts.isEmpty { shortcuts = t.shortcuts }
                     (theme, haptic, corrects) = (t.theme, t.haptic, t.corrects)
+                    (mail, phone, address) = (t.mine.mail, t.mine.phone, t.mine.address)
                 }
                 handOver()
                 AppleFonts.fetch()          // so that they are on the phone when the keyboard asks

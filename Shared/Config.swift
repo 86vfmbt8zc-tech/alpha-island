@@ -33,6 +33,33 @@ enum Tongue: String, Codable, CaseIterable {
         }
     }
 
+    /// The voice that reads it aloud.
+    var voice: String {
+        switch self {
+        case .german: "de-DE"
+        case .italian: "it-IT"
+        case .english: "en-GB"
+        case .french: "fr-FR"
+        case .spanish: "es-ES"
+        case .portuguese: "pt-PT"
+        case .turkish: "tr-TR"
+        case .dutch: "nl-NL"
+        case .russian: "ru-RU"
+        case .ukrainian: "uk-UA"
+        case .polish: "pl-PL"
+        case .romanian: "ro-RO"
+        case .swedish: "sv-SE"
+        case .greek: "el-GR"
+        case .chinese: "zh-CN"
+        case .japanese: "ja-JP"
+        case .korean: "ko-KR"
+        case .hindi: "hi-IN"
+        case .urdu: "ur-PK"
+        case .persian: "fa-IR"
+        case .standard: "ar-SA"
+        }
+    }
+
     var name: String { words.name }
     var into: String { words.into }
     var prompt: String { words.prompt }
@@ -46,8 +73,16 @@ struct Teaching: Codable, Equatable {
         var long = ""
     }
 
+    /// What goes into fields that ask for it. Never a password: those belong to the phone's own store.
+    struct Mine: Codable, Equatable {
+        var mail = ""
+        var phone = ""
+        var address = ""
+    }
+
     var key = ""
     var name = ""
+    var mine = Mine()
     var words: [String] = []
     var shortcuts: [Shortcut] = []
     var theme = Theme.apple.id
@@ -55,7 +90,8 @@ struct Teaching: Codable, Equatable {
     /// Put right by itself, when a word is finished, what is plainly a slip.
     var corrects = true
 
-    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true) {
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine()) {
+        self.mine = mine
         (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.corrects) = (key, name, words, shortcuts, theme, haptic, corrects)
     }
 
@@ -69,6 +105,7 @@ struct Teaching: Codable, Equatable {
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? Theme.apple.id
         haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
         corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
+        mine = try c.decodeIfPresent(Mine.self, forKey: .mine) ?? Mine()
     }
 }
 

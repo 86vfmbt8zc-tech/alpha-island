@@ -5,9 +5,13 @@ that it asks, reads the answer and writes it in the right place. It says nothing
 """
 import base64
 import json
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = "/tmp/kb-mock.txt"
+#: A text with this word fails until it has been asked about this many times; each question tries two models.
+BROKEN, FAILS = "عطل كبير", 2
+asked = 0
 SEA = {"German": "Ich gehe morgen ans Meer", "Italian": "Domani vado al mare", "English": "I'm going to the beach tomorrow"}
 
 
@@ -37,6 +41,16 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         system = body["systemInstruction"]["parts"][0]["text"]
         parts = body["contents"][0]["parts"]
+        global asked
+        if BROKEN in (parts[-1].get("text") or "") and "Listen" not in system:
+            asked += 1
+            if asked <= FAILS:
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        if '"fixes"' in system:
+            time.sleep(0.9)  # as long as the real one takes, so that the waiting can be seen
         out = answer(system, parts)
         with open(LOG, "a") as f:
             f.write(f"{self.path} key={self.headers.get('x-goog-api-key')} asked={[p.get('text', 'audio') for p in parts]} answered={out}\n")

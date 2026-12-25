@@ -22,6 +22,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
     init(script: Script) {
         super.init(frame: .zero)
+        clips.load()
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
         flow.minimumInteritemSpacing = 6
         flow.minimumLineSpacing = 6

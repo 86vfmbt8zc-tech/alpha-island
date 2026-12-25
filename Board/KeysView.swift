@@ -158,7 +158,8 @@ final class KeysView: UIView {
         var line: [CGPoint] = []
         /// The key the finger came down on, and when.
         let first: KeyCell
-        let start = Date()
+        /// By the clock of the touches themselves: when the main thread was busy, they are read later than they happened.
+        var start: TimeInterval = 0
         init(_ c: KeyCell) { (cell, first) = (c, c) }
     }
 
@@ -207,6 +208,18 @@ final class KeysView: UIView {
 
     /// Forgets every finger, for when the keyboard leaves the screen.
     func letGo() { for (t, p) in presses { drop(t, p) } }
+
+    /// Puts right what a lost touch or a lost frame may have left behind.
+    func heal() {
+        for (t, p) in presses where t.phase == .ended || t.phase == .cancelled { drop(t, p) }
+        guard window != nil, !isHidden else { return }
+        if rows.isEmpty || bounds.width > 0 && (rows.first?.first?.frame.width ?? 0) < 1 { return rebuild() }
+        guard presses.isEmpty else { return }
+        for c in rows.joined() {
+            if c.isBlank { c.isBlank = false }
+            if c.isDown { c.isDown = false }
+        }
+    }
 
     // MARK: Building
 
@@ -386,6 +399,8 @@ final class KeysView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // A finger whose leaving was never told must not hold anything up.
+        for (old, p) in presses where old.phase == .ended || old.phase == .cancelled { drop(old, p) }
         for t in touches {
             // The next finger is down before the last one is up: finish the last one now, in order. A finger that rolled
             // off its key counts too: quick typing must not lose a letter or a space because of it.
@@ -394,6 +409,7 @@ final class KeysView: UIView {
             let p = Press(c)
             p.origin = t.location(in: self)
             p.line = [p.origin]
+            p.start = t.timestamp
             presses[t] = p
             begin(p)
         }
@@ -401,8 +417,14 @@ final class KeysView: UIView {
 
     private func after(_ seconds: TimeInterval, _ p: Press, _ work: @escaping @MainActor (Press) -> Void) {
         p.timer?.invalidate()
-        p.timer = .scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak p] _ in
-            MainActor.assumeIsolated { if let p { work(p) } }
+        let due = CACurrentMediaTime() + seconds
+        p.timer = .scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self, weak p] _ in
+            MainActor.assumeIsolated {
+                guard let p else { return }
+                // Late, so the main thread was busy and the finger may be gone already: a tap would turn into a hold.
+                // What the finger did in the meantime is heard first.
+                if CACurrentMediaTime() - due > 0.07 { self?.after(0.05, p, work) } else { work(p) }
+            }
         }
     }
 
@@ -514,7 +536,7 @@ final class KeysView: UIView {
         for t in touches {
             guard let p = presses[t] else { continue }
             // iOS takes a touch away now and then when it suspects a gesture. A short one was a letter all the same.
-            if p.mode == .tap, Date().timeIntervalSince(p.start) < 0.25, window != nil { finish(t, p, at: p.origin) } else { drop(t, p) }
+            if p.mode == .tap, t.timestamp - p.start < 0.25, window != nil { finish(t, p, at: p.origin) } else { drop(t, p) }
         }
     }
 
@@ -535,7 +557,7 @@ final class KeysView: UIView {
         case (.swipe, _):
             guard let swipe, let step = letterStep else { return }
             // A quick tap that slipped a little is still a tap.
-            if let q = point, Date().timeIntervalSince(p.start) < 0.15, hypot(q.x - p.origin.x, q.y - p.origin.y) < step * 1.6, case .letter(let s) = p.first.cap {
+            if let q = point, t.timestamp - p.start < 0.15, hypot(q.x - p.origin.x, q.y - p.origin.y) < step * 1.6, case .letter(let s) = p.first.cap {
                 follow(p.first.cap, p.origin)
                 return type(s)
             }
@@ -555,6 +577,9 @@ final class KeysView: UIView {
             follow(.space, p.origin)
             act?(.space)
             if plane != .letters, typedInPlane { show(.letters) }
+        case (.cursor, .space):
+            // Held a little long but not moved: it was meant as a space all the same.
+            if p.steps == 0, t.timestamp - p.start < 0.8 { act?(.space) }
         case (.tap, .emoji), (.tap, .globe), (.tap, .enter):
             // Sliding away before lifting cancels.
             guard let point, c.frame.insetBy(dx: -12, dy: -12).contains(point) else { return }
