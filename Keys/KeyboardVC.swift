@@ -1414,7 +1414,7 @@ final class KeyboardVC: UIInputViewController {
     private func enter() {
         guard job == nil, !recorder.isOn else { return }
         rememberWord()
-        if expand() { change = nil }
+        if expand() != nil { change = nil }
         spaced = false
         guard canAsk, translates, !isPrivate, !isSearchOrAddress else {
             textDocumentProxy.insertText("\n")
