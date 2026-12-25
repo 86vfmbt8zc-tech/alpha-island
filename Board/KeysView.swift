@@ -107,6 +107,9 @@ final class KeyCell: UIView {
 /// The row of digits and the four rows under it. Touches are read here rather than by each key, so the gaps between keys are never dead
 /// and two thumbs can overlap.
 final class KeysView: UIView {
+    #if DEBUG
+    deinit { NSLog("lawha memory: KeysView goes") }
+    #endif
     enum Plane { case letters, digits, symbols }
 
     var act: ((Act) -> Void)?

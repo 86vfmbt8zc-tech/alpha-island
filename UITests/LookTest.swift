@@ -234,6 +234,25 @@ final class LookTest: XCTestCase {
         XCTFail("our keyboard was not found in the old design")
     }
 
+    /// The same field again and again: a keyboard that has gone must leave nothing behind.
+    func testAgain() {
+        open()
+        reachOurs()
+        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
+        old.launch(); sleep(4)
+        front = old
+        for i in 0..<5 {
+            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptOpen.tap(); sleep(1); latinKey("q").tap(); sleep(1)
+            if (old.textViews["old"].value as? String ?? "").contains("سq") { note("ours in round \(i)"); break }
+            at(42, 916).tap(); sleep(4)
+        }
+        for _ in 0..<25 {
+            old.buttons["hide"].tap(); usleep(800_000)
+            old.textViews["old"].tap(); sleep(2)
+        }
+        sleep(25)
+    }
+
     /// The fields of a sign-in: his own details, and the number out of a message.
     private func signIn(_ old: XCUIApplication) {
         func value(_ n: String) -> String { old.textFields[n].value as? String ?? "" }

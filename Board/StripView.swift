@@ -96,6 +96,9 @@ final class StripKey: NearControl {
 /// on the right the translation, on the left the way to the tools. Between them, the keys on the left do something
 /// and the words on the right say something.
 final class StripView: UIView {
+    #if DEBUG
+    deinit { NSLog("lawha memory: StripView goes") }
+    #endif
     /// The text as it reads in the other language while it is being typed.
     struct Live: Equatable {
         /// The translation, or what is said in its place before there is one.
