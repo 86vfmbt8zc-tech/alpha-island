@@ -982,13 +982,13 @@ final class KeyboardVC: UIInputViewController {
             if isPrivate {
                 return Clips.shared.plain { [weak self] text in
                     guard let self else { return }
-                    guard !text.isEmpty else { return self.refused() }
+                    guard !text.isEmpty else { return self.notGiven() }
                     self.useCopied(Clip(text: text))
                 }
             }
             readCopied { [weak self] clip in
                 guard let self else { return }
-                guard let clip else { return self.refused() }
+                guard let clip else { return self.notGiven() }
                 // iOS takes the keyboard away while it asks, and may bring back another one. The copy is then
                 // typed by whichever is on screen next.
                 if self.isUp { self.useCopied(clip) } else { Self.pending = (clip, Date()) }
@@ -1004,7 +1004,7 @@ final class KeyboardVC: UIInputViewController {
         show(.busy("يقرأ الصورة"))
         readCopied { [weak self] clip in
             guard let self else { return }
-            if clip == nil { self.refused() } else { self.offer = Clips.shared.offer; self.flash(hint) }
+            if clip == nil { self.notGiven() } else { self.offer = Clips.shared.offer; self.flash(hint) }
         }
     }
 
@@ -1023,7 +1023,7 @@ final class KeyboardVC: UIInputViewController {
     }
 
     /// iOS gave nothing: either the person said no just now, or the settings say no each time without asking.
-    private func refused() {
+    private func notGiven() {
         flash(Clips.shared.wasQuick ? "اللصق مرفوض في إعدادات «لوحة ألفا»، اجعله «سماح»" : "لم يصل ما نسخته، اضغط مرة أخرى")
     }
 
@@ -1091,7 +1091,7 @@ final class KeyboardVC: UIInputViewController {
             show(.busy("يقرأ ما نسخته"))
             readCopied { [weak self] clip in
                 guard let self else { return }
-                guard let t = clip?.text else { return self.refused() }
+                guard let t = clip?.text else { return self.notGiven() }
                 Clips.shared.settle()
                 self.offer = nil
                 self.openLetter(t)
