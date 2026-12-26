@@ -1300,6 +1300,9 @@ final class KeyboardVC: UIInputViewController {
     private func draw() {
         drawn = Move.another(than: Store.lastMove).rawValue
         Store.lastMove = drawn
+        #if DEBUG
+        NSLog("lawha looks: the move is %@ now", drawn)
+        #endif
     }
     private var drawn = ""
 
