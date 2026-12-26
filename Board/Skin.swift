@@ -112,11 +112,11 @@ final class Skin {
         layer.frame = CGRect(x: r.midX - w / 2, y: r.midY - p.cy * f, width: w, height: p.h * f)
     }
 
-    /// Draws the same picture into an image, over a key that begins at the place given.
-    func draw(_ k: Kind, over r: CGRect, inset: CGSize = .zero, in ctx: CGContext) {
+    /// Draws the same picture into the image that is being made, over a key at the place given.
+    func draw(_ k: Kind, over r: CGRect, inset: CGSize = .zero, _ blend: CGBlendMode = .normal, _ alpha: CGFloat = 1) {
         guard let p = spec.parts[k.rawValue], let i = art[k.rawValue + "0"], r.width > 0 else { return }
         let f = r.height / p.cell, w = r.width + p.grow + 2 * p.pad, all = CGRect(x: r.midX - w / 2, y: r.midY - p.cy * f, width: w, height: p.h * f).insetBy(dx: inset.width, dy: inset.height)
-        func put(_ from: CGRect, _ to: CGRect) { if let c = i.cropping(to: from) { UIImage(cgImage: c).draw(in: to) } }
+        func put(_ from: CGRect, _ to: CGRect) { if let c = i.cropping(to: from) { UIImage(cgImage: c).draw(in: to, blendMode: blend, alpha: alpha) } }
         let high = CGFloat(i.height), wide = CGFloat(i.width)
         guard let cap = p.cap else { return put(CGRect(x: 0, y: 0, width: wide, height: high), all) }
         let c = (cap / p.w * wide).rounded(), e = cap * f

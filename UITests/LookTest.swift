@@ -512,13 +512,15 @@ final class LookTest: XCTestCase {
     func testMoves() {
         for (theme, moves) in [("tw-royal", ["colours", "galaxy", "thread", "star", "fly"]), ("night", ["keys", "light", "fire", "sparks", "neon"]), ("tw-black", ["aurora", "bolt", "arm", "ink", "wave"]),
                                ("glass", ["prism", "bubbles", "jelly"]), ("tw-green", ["jasmine", "foil", "smoke"]), ("apple", ["colours", "fly"])] {
-            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.sound", "", "-lawha.motion", "", "-lawha.still", "110"]
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.sound", "", "-lawha.still", "110"]
             app.launch(); app.swipeUp(); sleep(1)
             app.buttons.matching(NSPredicate(format: "label CONTAINS 'الشكل والحركة'")).firstMatch.tap()
             _ = app.otherElements["preview"].waitForExistence(timeout: 20)
             sleep(2)
             for m in moves {
-                app.buttons["move.\(m)"].tap(); usleep(2_200_000)
+                let chip = app.buttons["move.\(m)"]
+                for _ in 0..<3 where !chip.exists || !chip.isHittable { at(220, 500).press(forDuration: 0.03, thenDragTo: at(220, 330)); usleep(600_000) }
+                chip.tap(); usleep(2_200_000)
                 for t in [110, 330, 640, 1050] { shot("m-\(theme)-\(m)-\(t)"); app.buttons["moment"].tap(); usleep(150_000) }
             }
         }

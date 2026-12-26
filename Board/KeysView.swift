@@ -165,11 +165,9 @@ final class KeyCell: UIView {
                 p.lineWidth = 1.5
                 return p.stroke()
             }
-            skin.draw(kind, over: r, in: c.cgContext)
+            skin.draw(kind, over: r)
             // The middle goes, softly.
-            c.cgContext.setBlendMode(.destinationOut)
-            c.cgContext.setAlpha(0.4)
-            for i in 0..<7 { skin.draw(kind, over: r, inset: CGSize(width: 3.4 + CGFloat(i) * 0.8, height: 4 + CGFloat(i) * 0.8), in: c.cgContext) }
+            for i in 0..<7 { skin.draw(kind, over: r, inset: CGSize(width: 3.2 + CGFloat(i) * 0.8, height: 3.8 + CGFloat(i) * 0.8), .destinationOut, 0.42) }
         }
         rims[id] = rim
         let ink = UIGraphicsImageRenderer(size: size, format: f).image { c in
@@ -714,7 +712,15 @@ final class KeysView: UIView {
     private func light(_ c: KeyCell) {
         guard let onPress, c.window != nil else { return }
         let k = spot(c)
-        DispatchQueue.main.async { MainActor.assumeIsolated { onPress(k) } }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                #if DEBUG
+                let w = (late: 0.0, at: CACurrentMediaTime())
+                defer { Speed.stop("move", w) }
+                #endif
+                onPress(k)
+            }
+        }
     }
 
     private func spot(_ c: KeyCell) -> Motion.Key {
