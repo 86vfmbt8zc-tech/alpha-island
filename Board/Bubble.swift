@@ -40,6 +40,7 @@ enum Glyph {
 final class Bubble: UIView {
     private var path = UIBezierPath()
     private var single: (text: String, baseline: CGFloat, size: CGFloat)?
+    private var slip: (text: String, skin: Skin)?
     private var list: [String] = []
     private var cells: [CGRect] = []
     private var selected = 0
@@ -76,6 +77,14 @@ final class Bubble: UIView {
         // 69 points on Apple's; the top row has less room because a keyboard cannot draw above itself.
         let rise = min(69, k.minY - 0.5)
         let left = max(m, k.minX - 14), right = min(host.bounds.width - m, k.maxX + 14)
+        if let skin = Palette.skin {
+            // Keys with a body of their own have no neck to a letter above them: it floats over the key, on a slip of the look's paper.
+            let head = CGRect(x: max(m, k.minX - 9), y: k.minY - rise, width: min(host.bounds.width - m, k.maxX + 9) - max(m, k.minX - 9), height: rise - 5)
+            b.path = UIBezierPath(roundedRect: head, cornerRadius: 12)
+            b.slip = (Layout.shown(text), skin)
+            b.place(in: host)
+            return b
+        }
         b.path = joined(key: k, head: CGRect(x: left, y: k.minY - rise, width: right - left, height: rise))
         let grow = rise / 69
         b.single = (Layout.shown(text), k.minY - 22 * grow, (script == .english && Metrics.isLatin(text) ? Metrics.text(text, script).size : Metrics.letter) * (1 + 0.69 * grow))
@@ -141,9 +150,18 @@ final class Bubble: UIView {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         Palette.bubble.setFill()
         path.fill()
-        Palette.bubbleEdge.setStroke()
+        (Palette.skin == nil ? Palette.bubbleEdge : Palette.ink.withAlphaComponent(0.35)).setStroke()
         path.lineWidth = 1 / 3
         path.stroke()
+        if let (s, skin) = slip {
+            let r = path.bounds, plain = s.first?.isLetter == true || s.first?.isNumber == true
+            if plain {
+                skin.write(s, min(38, r.height * 0.66), at: CGPoint(x: r.midX, y: r.midY), room: r.width - 12, ink: Palette.ink, kind: .fun, down: true, in: ctx)
+            } else {
+                let t = Metrics.text(s, script), k = r.height / 38
+                Glyph.draw(s, size: t.size * k, script: script, center: r.midX, baseline: r.midY + (t.baseline - 22.5) * k, color: Palette.ink, in: ctx)
+            }
+        }
         if let s = single {
             Glyph.draw(s.text, size: s.size, script: script, center: path.bounds.midX, baseline: s.baseline, color: Palette.ink, in: ctx)
         }

@@ -53,6 +53,8 @@ final class StripKey: NearControl {
     enum Look { case soft, strong, stop }
 
     private let ground = UIView()
+    /// The picture of the button, in a look that has pictures.
+    private let art = CALayer()
     let label = UILabel()
     let icon = UIImageView()
     /// The symbol stands left of the words, as an arrow that opens something does.
@@ -81,13 +83,14 @@ final class StripKey: NearControl {
         label.lineBreakMode = .byTruncatingTail
         icon.contentMode = .center
         for v in [ground, label, icon] { addSubview(v) }
+        layer.insertSublayer(art, at: 0)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, points: CGFloat = 15.5, spoken: String? = nil) {
         if label.text != title { label.text = title; setNeedsLayout() }
-        if fontKey != points { fontKey = points; label.font = .systemFont(ofSize: points, weight: .medium) }
+        self.points = points
         let symbol = name.map { "\($0) \(size)" }
         if symbol != iconKey {
             iconKey = symbol
@@ -99,22 +102,43 @@ final class StripKey: NearControl {
         dress()
     }
     private var iconKey: String?
-    private var fontKey: CGFloat?
+    private var points: CGFloat = 15.5
+    private var fontKey: String?
 
     /// Takes its colours from the theme and from whether a finger is on it.
     func dress() {
+        let hand = "\(points) \(Palette.skin?.id ?? "")"
+        if hand != fontKey {
+            fontKey = hand
+            label.font = Palette.font(points)
+            setNeedsLayout()
+        }
+        let skin = look == .stop ? nil : Palette.skin
         let themed = Palette.theme.key != nil
         let paper: UIColor, ink: UIColor
         switch look {
+        case .soft where skin != nil: (paper, ink) = (.clear, skin!.ink(.tool, isHighlighted))
+        case .strong where skin != nil: (paper, ink) = (.clear, skin!.ink(.act, isHighlighted))
         case .soft: (paper, ink) = (isHighlighted ? Palette.keyDown : Palette.keyEmpty, Palette.ink)
         case .strong: (paper, ink) = (themed ? Palette.ink : .systemBlue, themed ? Palette.solid : .white)
         case .stop: (paper, ink) = (.systemRed, .white)
         }
         ground.backgroundColor = paper
         ground.alpha = isHighlighted && look != .soft ? 0.75 : 1
+        lay()
+        let sunk = skin.map { CGAffineTransform(translationX: 0, y: $0.drop(look == .strong ? .act : .tool, isHighlighted)) } ?? .identity
+        for v in written where v.transform != sunk { v.transform = sunk }
         label.textColor = ink
         icon.tintColor = ink
         if hasMore { arrow.tintColor = ink }
+    }
+
+    /// What stands on the button.
+    private var written: [UIView] { hasMore ? [label, icon, arrow] : [label, icon] }
+
+    private func lay() {
+        guard look != .stop, let skin = Palette.skin else { return art.contents = nil }
+        skin.lay(look == .strong ? .act : .tool, isHighlighted, art, over: ground.frame)
     }
 
     override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { dress() } } }
@@ -122,6 +146,9 @@ final class StripKey: NearControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         let band = CGRect(x: 0, y: Metrics.band.lowerBound, width: bounds.width, height: Metrics.band.upperBound - Metrics.band.lowerBound)
+        // Places are set without the sinking of a pressed key.
+        for v in written { v.transform = .identity }
+        defer { dress() }
         ground.frame = band
         let has = label.text?.isEmpty == false, picture = icon.image?.size ?? .zero
         guard has else {
@@ -284,8 +311,6 @@ final class StripView: UIView {
         }
         for i in 0..<3 {
             let b = UIButton(type: .system)
-            b.tintColor = .label
-            b.titleLabel?.font = .systemFont(ofSize: 18)
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.minimumScaleFactor = 0.6
             b.accessibilityIdentifier = "word\(i)"
@@ -293,7 +318,6 @@ final class StripView: UIView {
             wordButtons.append(b)
             if i < 2 {
                 let d = UIView()
-                d.backgroundColor = .separator
                 dividers.append(d)
             }
         }
@@ -302,7 +326,6 @@ final class StripView: UIView {
         picture.layer.cornerRadius = 6
         picture.layer.cornerCurve = .continuous
         caption.font = .systemFont(ofSize: 11)
-        caption.textColor = .secondaryLabel
         caption.textAlignment = .center
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
@@ -321,6 +344,7 @@ final class StripView: UIView {
             s.delaysTouchesEnded = false
             addGestureRecognizer(s)
         }
+        dressWords()
         setScript(.arabic)
         refresh()
     }
@@ -392,8 +416,19 @@ final class StripView: UIView {
 
     /// Takes the colours of the theme.
     func recolour() {
+        dressWords()
         for k in [live, lang, voice, mic, wallet, scriptKey, more, first, second] + tongueKeys { k.dress() }
         refresh()
+    }
+
+    /// The words that lie on the strip itself.
+    private func dressWords() {
+        for b in wordButtons {
+            b.tintColor = Palette.text
+            b.titleLabel?.font = Palette.font(18, .regular)
+        }
+        for d in dividers { d.backgroundColor = Palette.line }
+        caption.textColor = Palette.dim
     }
 
     func setLang(_ name: String, on: Bool) {
@@ -482,7 +517,7 @@ final class StripView: UIView {
     private func content() {
         label.isHidden = false
         label.numberOfLines = 1
-        label.textColor = .label
+        label.textColor = Palette.text
         label.alpha = 1
         label.font = .systemFont(ofSize: 15)
         middle.isEnabled = false
@@ -498,7 +533,7 @@ final class StripView: UIView {
             middle.isEnabled = true
         case .busy(let t):
             label.text = t
-            label.textColor = .secondaryLabel
+            label.textColor = Palette.dim
             runner.runs = true
         case .undo(let t, let under, let speaks):
             lend(first, "تراجع")
@@ -510,11 +545,11 @@ final class StripView: UIView {
             lend(first, "صحّح", icon: "checkmark", look: .strong)
             // \u{2068}…\u{2069} keep a Latin word from pulling the arrow to the wrong side.
             let line = NSMutableAttributedString(string: "\u{2068}\(wrong)\u{2069}", attributes: [
-                .font: UIFont.systemFont(ofSize: 18), .foregroundColor: UIColor.secondaryLabel,
+                .font: UIFont.systemFont(ofSize: 18), .foregroundColor: Palette.dim,
                 .strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: UIColor.systemRed,
             ])
-            line.append(.init(string: "  ←  ", attributes: [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: UIColor.tertiaryLabel]))
-            line.append(.init(string: "\u{2068}\(right)\u{2069}", attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .semibold), .foregroundColor: UIColor.label]))
+            line.append(.init(string: "  ←  ", attributes: [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: Palette.faint]))
+            line.append(.init(string: "\u{2068}\(right)\u{2069}", attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .semibold), .foregroundColor: Palette.text]))
             let p = NSMutableParagraphStyle()
             p.baseWritingDirection = .rightToLeft
             p.alignment = .center
@@ -525,7 +560,7 @@ final class StripView: UIView {
             wave.isHidden = false
             label.text = into
             label.isHidden = into == nil
-            label.textColor = .secondaryLabel
+            label.textColor = Palette.dim
             middle.isEnabled = true
         case .live(let l):
             // The end is what is being written; the beginning is known.
@@ -699,7 +734,7 @@ final class Runner: UIView {
         let w = bounds.width * 0.28
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        bar.backgroundColor = (Palette.theme.key == nil ? UIColor.systemBlue : Palette.ink).resolvedColor(with: traitCollection).cgColor
+        bar.backgroundColor = (Palette.theme.key == nil ? UIColor.systemBlue : Palette.skin?.text ?? Palette.ink).resolvedColor(with: traitCollection).cgColor
         bar.frame = CGRect(x: (bounds.width - w) / 2, y: 0, width: w, height: bounds.height)
         CATransaction.commit()
         guard bar.animation(forKey: "run") == nil else { return }
@@ -743,7 +778,7 @@ final class WaveView: UIView {
         for i in 0..<room {
             let v = i < levels.count ? levels[levels.count - 1 - i] : 0
             let h = max(3, v * bounds.height)
-            (v > 0 ? UIColor.label : UIColor.tertiaryLabel).setFill()
+            (v > 0 ? Palette.text : Palette.faint).setFill()
             UIBezierPath(roundedRect: CGRect(x: CGFloat(i) * step + 1, y: bounds.midY - h / 2, width: 3, height: h), cornerRadius: 1.5).fill()
         }
     }

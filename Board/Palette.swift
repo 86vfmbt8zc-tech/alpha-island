@@ -8,7 +8,11 @@ enum Palette {
     }
 
     /// The colours the owner has chosen.
-    static var theme = Theme.apple
+    static var theme = Theme.apple {
+        didSet { if theme != oldValue { skin = theme.pictured ? Skin(theme.id) : nil } }
+    }
+    /// Its pictures, when it has any.
+    private(set) static var skin: Skin?
 
     private static func themed(_ c: [Double]?, mix: Double = 0, alpha: Double = 1) -> UIColor? {
         guard let c else { return nil }
@@ -26,6 +30,13 @@ enum Palette {
     static var solid: UIColor { themed(theme.key) ?? .label }
     /// Letters and symbols on the keys.
     static var ink: UIColor { theme.key == nil ? .label : UIColor(red: theme.ink[0], green: theme.ink[1], blue: theme.ink[2], alpha: 1) }
+
+    /// Words that lie beside the keys rather than on them.
+    static var text: UIColor { skin?.text ?? .label }
+    static var dim: UIColor { skin?.text.withAlphaComponent(0.7) ?? .secondaryLabel }
+    static var faint: UIColor { skin?.text.withAlphaComponent(0.38) ?? .tertiaryLabel }
+    static var line: UIColor { skin?.text.withAlphaComponent(0.3) ?? .separator }
+    static func font(_ size: CGFloat, _ weight: UIFont.Weight = .medium) -> UIFont { skin?.font(size) ?? .systemFont(ofSize: size, weight: weight) }
 
     /// 255 on 232 · 61 on 23
     private static let appleKey = white(light: 1, dark: 0.164)

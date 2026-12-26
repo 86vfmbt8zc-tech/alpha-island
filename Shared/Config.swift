@@ -123,12 +123,15 @@ struct Teaching: Codable, Equatable {
     var words: [String] = []
     var shortcuts: [Shortcut] = []
     var theme = Theme.apple.id
+    /// Which keys are heard, see `Click`, and how loud from 0 to 2.
+    var sound = Click.apple.id
+    var loud = 1
     var haptic = true
     /// Put right by itself, when a word is finished, what is plainly a slip.
     var corrects = true
 
-    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine()) {
-        self.mine = mine
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine(), sound: String = Click.apple.id, loud: Int = 1) {
+        (self.mine, self.sound, self.loud) = (mine, sound, loud)
         (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.corrects) = (key, name, words, shortcuts, theme, haptic, corrects)
     }
 
@@ -140,15 +143,33 @@ struct Teaching: Codable, Equatable {
         words = try c.decodeIfPresent([String].self, forKey: .words) ?? []
         shortcuts = try c.decodeIfPresent([Shortcut].self, forKey: .shortcuts) ?? []
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? Theme.apple.id
+        sound = try c.decodeIfPresent(String.self, forKey: .sound) ?? Click.apple.id
+        loud = try c.decodeIfPresent(Int.self, forKey: .loud) ?? 1
         haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
         corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
         mine = try c.decodeIfPresent(Mine.self, forKey: .mine) ?? Mine()
     }
 }
 
-/// The colours of the keys. The backdrop is always the system's: a keyboard cannot paint all of it, and half would show.
+/// The sound of the keys. The clips of each lie in the keyboard, see `Clicker`.
+struct Click: Equatable, Identifiable {
+    let id: String, name: String
+
+    static let apple = Click(id: "", name: "آبل")
+    static let all = [
+        apple,
+        Click(id: "typer", name: "آلة كاتبة"), Click(id: "office", name: "مكتبي"), Click(id: "blue", name: "أزرق"), Click(id: "brown", name: "بنّي"),
+        Click(id: "red", name: "أحمر"), Click(id: "black", name: "أسود"), Click(id: "crystal", name: "بلّوري"), Click(id: "cream", name: "كريمي"),
+        Click(id: "velvet", name: "مخملي"), Click(id: "click", name: "طقطقة"), Click(id: "thock", name: "عميق"), Click(id: "soft", name: "ناعم"),
+    ]
+    static func named(_ id: String) -> Click { all.first { $0.id == id } ?? apple }
+    static let levels = ["خافت", "متوسط", "عالٍ"]
+}
+
+/// The look of the keys. Most only colour them; the pictured ones change everything and have a folder of pictures, see `Skin`.
 struct Theme: Equatable, Identifiable {
     let id: String, name: String
+    var pictured = false
     /// Red, green, blue. Nil keeps Apple's own.
     var key: [Double]?
     var ink: [Double] = [1, 1, 1]
@@ -164,7 +185,20 @@ struct Theme: Equatable, Identifiable {
         Theme(id: "sea", name: "بحري", key: [0.06, 0.39, 0.53], ink: [0.95, 0.98, 0.98]),
         Theme(id: "sand", name: "رملي", key: [0.90, 0.84, 0.73], ink: [0.27, 0.19, 0.12]),
     ]
-    static func named(_ id: String) -> Theme { all.first { $0.id == id } ?? apple }
+    /// The colours here are for what is not in the pictures: the letter that rises from a key, and the buttons of the pages.
+    static let looks = [
+        Theme(id: "tw-black", name: "آلة سوداء", pictured: true, key: [0.914, 0.875, 0.776], ink: [0.090, 0.078, 0.059]),
+        Theme(id: "tw-green", name: "آلة خضراء", pictured: true, key: [0.098, 0.110, 0.102], ink: [0.953, 0.918, 0.824]),
+        Theme(id: "tw-royal", name: "آلة ملكية", pictured: true, key: [0.953, 0.918, 0.839], ink: [0.067, 0.114, 0.412]),
+        Theme(id: "tw-marble", name: "آلة رخام", pictured: true, key: [0.984, 0.973, 0.945], ink: [0.478, 0.341, 0.090]),
+        Theme(id: "mech", name: "ميكانيكي", pictured: true, key: [0.933, 0.918, 0.878], ink: [0.137, 0.149, 0.169]),
+        Theme(id: "kairouan", name: "قيرواني", pictured: true, key: [0.925, 0.792, 0.494], ink: [0.063, 0.125, 0.361]),
+        Theme(id: "arches", name: "أقواس القيروان", pictured: true, key: [0.902, 0.761, 0.455], ink: [0.059, 0.102, 0.384]),
+        Theme(id: "door", name: "باب القيروان", pictured: true, key: [0.890, 0.753, 0.427], ink: [0.102, 0.122, 0.341]),
+        Theme(id: "leaf", name: "ورق الذهب", pictured: true, key: [0.059, 0.102, 0.384], ink: [0.941, 0.843, 0.592]),
+        Theme(id: "marble", name: "رخام وذهب", pictured: true, key: [0.984, 0.980, 0.973], ink: [0.490, 0.353, 0.110]),
+    ]
+    static func named(_ id: String) -> Theme { (looks + all).first { $0.id == id } ?? apple }
 }
 
 /// Sideloaded apps lose App Groups when they are re-signed, so the app hands its settings over

@@ -35,7 +35,13 @@ targets:
   LawhaKeys:
     type: app-extension
     platform: iOS
-    sources: [Keys, Board, Shared]
+    sources:
+      - { path: Keys, excludes: [Looks, "Looks/**", Sounds, "Sounds/**"] }
+      - Board
+      - Shared
+      # As folders: every look has files of the same names. The app reads them here too, see Skin.home.
+      - { path: Keys/Looks, type: folder, buildPhase: resources }
+      - { path: Keys/Sounds, type: folder, buildPhase: resources }
     info:
       path: Keys/Info.plist
       properties:

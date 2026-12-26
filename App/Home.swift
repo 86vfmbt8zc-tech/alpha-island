@@ -7,12 +7,15 @@ struct Home: View {
     @AppStorage("lawha.name") private var name = ""
     @AppStorage("lawha.words") private var words = ""
     @AppStorage("lawha.theme") private var theme = Theme.apple.id
+    @AppStorage("lawha.sound") private var sound = Click.apple.id
+    @AppStorage("lawha.loud") private var loud = 1
     @AppStorage("lawha.haptic") private var haptic = true
     @AppStorage("lawha.corrects") private var corrects = true
     @AppStorage("lawha.shortcuts") private var saved = Data()
     @AppStorage("lawha.mail") private var mail = ""
     @AppStorage("lawha.phone") private var phone = ""
     @AppStorage("lawha.address") private var address = ""
+    @Environment(\.scenePhase) private var phase
     @State private var shortcuts: [Teaching.Shortcut] = []
     @State private var verdict: String?
     @State private var asking = false
@@ -25,7 +28,7 @@ struct Home: View {
                  shortcuts: shortcuts.map { .init(id: $0.id, short: $0.short.trimmingCharacters(in: .whitespaces), long: $0.long.trimmingCharacters(in: .whitespacesAndNewlines)) }
                      .filter { !$0.short.isEmpty && !$0.long.isEmpty },
                  theme: theme, haptic: haptic, corrects: corrects,
-                 mine: .init(mail: Self.trim(mail), phone: Self.trim(phone), address: Self.trim(address)))
+                 mine: .init(mail: Self.trim(mail), phone: Self.trim(phone), address: Self.trim(address)), sound: sound, loud: loud)
     }
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -35,6 +38,14 @@ struct Home: View {
         if ProcessInfo.processInfo.environment["LAWHA_FORGET"] != nil { Vault.write(Teaching()); return }
         #endif
         if !teaching.key.isEmpty { Vault.write(teaching) }
+    }
+
+    /// Looks and sounds can be chosen on the keyboard as well; the last choice counts, wherever it was made.
+    private func catchUp() {
+        guard let t = Vault.read(), !t.key.isEmpty else { return }
+        if t.theme != theme { theme = t.theme }
+        if t.sound != sound { sound = t.sound }
+        if t.loud != loud { loud = t.loud }
     }
 
     private func tryKey() {
@@ -98,7 +109,7 @@ struct Home: View {
                 }
 
                 Section {
-                    NavigationLink { PreviewScreen(theme: $theme) } label: { LabeledContent("الألوان والمعاينة", value: Theme.named(theme).name) }
+                    NavigationLink { PreviewScreen(theme: $theme, sound: $sound, loud: $loud) } label: { LabeledContent("الشكل والصوت", value: Theme.named(theme).name) }
                     Toggle("التصحيح التلقائي", isOn: $corrects)
                     Toggle("اهتزاز خفيف مع كل حرف", isOn: $haptic)
                 } header: {
@@ -148,6 +159,7 @@ struct Home: View {
 
                 Section {
                     NavigationLink("تقرير اللوحة") { Report() }
+                    NavigationLink("مصادر الأصوات والخطوط") { Credits() }
                 } footer: {
                     Text("أرقام عن عمل اللوحة في هاتفك، بلا شيء مما تكتبه. إذا تعطّلت، أرسل صورة لهذه الصفحة.")
                 }
@@ -160,12 +172,14 @@ struct Home: View {
                     if name.isEmpty { name = t.name }
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
                     if shortcuts.isEmpty { shortcuts = t.shortcuts }
-                    (theme, haptic, corrects) = (t.theme, t.haptic, t.corrects)
+                    (theme, haptic, corrects, sound, loud) = (t.theme, t.haptic, t.corrects, t.sound, t.loud)
                     (mail, phone, address) = (t.mine.mail, t.mine.phone, t.mine.address)
                 }
+                catchUp()
                 handOver()
                 AppleFonts.fetch()          // so that they are on the phone when the keyboard asks
             }
+            .onChange(of: phase) { _, new in if new == .active { catchUp() } }
             .onChange(of: shortcuts) { _, new in saved = (try? JSONEncoder().encode(new)) ?? Data() }
             .onChange(of: teaching) { old, new in
                 if old.key != new.key { verdict = nil }
@@ -176,6 +190,25 @@ struct Home: View {
         }
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.locale, Locale(identifier: "ar"))
+    }
+}
+
+/// Whose work is in the app besides its own.
+private struct Credits: View {
+    var body: some View {
+        Form {
+            Section("الأصوات") {
+                Text("أزرق، بنّي، أحمر، أسود، بلّوري، كريمي، مخملي: تسجيلات من مشروع Mechvibes، برخصة CC BY 4.0، قُصّت وعُدّل علوّها.")
+                Link("موقع Mechvibes", destination: URL(string: "https://mechvibes.com")!)
+                Link("نص الرخصة", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                Text("آلة كاتبة، مكتبي: تسجيلات من مشروع Tickeys، حقوقها لشركة YingDev سنة ٢٠١٥، برخصة MIT.")
+            }
+            Section("الخطوط") {
+                Text("ريم كوفي، وآي بي إم بلكس سانس العربي، برخصة الخطوط المفتوحة.")
+            }
+        }
+        .navigationTitle("المصادر")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

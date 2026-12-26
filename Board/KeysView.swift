@@ -25,9 +25,19 @@ final class KeyCell: UIView {
     private let face: Face
     private let hint: String?
     private let script: Script
+    /// Which picture belongs to it, when the look has pictures. They lie under all keys, in a view of their own.
+    let kind: Skin.Kind
+    let art = CALayer()
+    private lazy var gem = CALayer()
 
-    init(_ cap: Cap, _ face: Face, script: Script, hint: String? = nil) {
+    init(_ cap: Cap, _ face: Face, script: Script, hint: String? = nil, number: Bool = false) {
         self.cap = cap
+        kind = switch cap {
+        case .letter: number ? .num : .let
+        case .space: .bar
+        case .enter: .ent
+        default: .fun
+        }
         self.face = face
         self.script = script
         self.hint = hint
@@ -43,13 +53,29 @@ final class KeyCell: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    var isDown = false { didSet { setNeedsDisplay() } }
+    var isDown = false {
+        didSet {
+            setNeedsDisplay()
+            if isDown != oldValue { lay() }
+        }
+    }
+
+    /// Its picture, up or down.
+    func lay() {
+        guard let skin = Palette.skin else { return }
+        skin.lay(kind, isDown, art, over: frame)
+        guard kind == .bar, skin.hasGem else { return }
+        // The ornament keeps its shape however long the bar is.
+        if gem.superlayer == nil { art.addSublayer(gem) }
+        skin.lay(.gem, isDown, gem, over: frame.offsetBy(dx: -art.frame.minX, dy: -art.frame.minY))
+    }
 
     /// While the space bar moves the cursor, Apple empties the keys.
     var isBlank = false { didSet { setNeedsDisplay() } }
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        if let skin = Palette.skin { return isBlank ? () : write(skin, in: ctx) }
         (isBlank ? Palette.keyEmpty : isDown ? Palette.keyDown : Palette.key).setFill()
         UIBezierPath(roundedRect: bounds, cornerRadius: Metrics.corner).fill()
         if isBlank { return }
@@ -74,12 +100,46 @@ final class KeyCell: UIView {
         }
     }
 
+    /// Only what is written on the key: the key itself is a picture.
+    private func write(_ skin: Skin, in ctx: CGContext) {
+        let w = bounds.width, k = bounds.height / (kind == .num ? Metrics.numberKey : 45), ink = skin.ink(kind, isDown)
+        var c = CGPoint(x: w / 2, y: bounds.midY + skin.drop(kind, isDown) * k)
+        func put(_ s: String, _ size: CGFloat, _ room: CGFloat) { skin.write(s, size * k, at: c, room: room, ink: ink, kind: kind, down: isDown, in: ctx) }
+        switch face {
+        case .text(let s, let size, let baseline):
+            let letter = cap.letter
+            if let letter, letter.count == 1, letter.first?.isLetter == true || letter.first?.isNumber == true {
+                if hint != nil {
+                    // The sound of the digit beside it: the digit makes room.
+                    skin.write(hint ?? "", 11 * k, at: CGPoint(x: c.x + 8.5, y: c.y + 4.5 * k), room: 12, ink: ink.withAlphaComponent(0.66), kind: .fun, down: true, in: ctx)
+                    c.x -= 5
+                }
+                put(s, skin.size(kind, letter: true), min(skin.fit, w - 4))
+            } else if letter != nil || cap == .marks {
+                // Signs keep Apple's own, each with the place measured for it.
+                let q: CGFloat = 0.92 * k
+                Glyph.draw(s, size: size * q, script: script, center: c.x, baseline: c.y + (baseline - 22.5) * q, color: ink, in: ctx)
+            } else {
+                put(s, skin.size(kind, letter: false) * (cap == .symbols ? 0.8 : 1), w - 12)
+            }
+        case .symbol(let image):
+            guard let i = image?.withTintColor(ink, renderingMode: .alwaysOriginal) else { break }
+            i.draw(in: CGRect(x: c.x - i.size.width * 0.46, y: c.y - i.size.height * 0.46, width: i.size.width * 0.92, height: i.size.height * 0.92))
+        case .smile:
+            drawSmile(CGPoint(x: c.x, y: c.y - 0.5), dark: false, in: ctx)
+        case .none:
+            guard let hint, !skin.hasGem else { break }
+            c.x = w - 17
+            skin.write(hint, 13 * k, at: c, room: 20, ink: ink.withAlphaComponent(0.6), kind: .fun, down: true, in: ctx)
+        }
+    }
+
     /// The face on the emoji key: an outline in light mode, solid in dark mode.
     private func drawSmile(_ c: CGPoint, dark: Bool, in ctx: CGContext) {
         ctx.saveGState()
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         ctx.translateBy(x: c.x, y: c.y)
-        Palette.ink.set()
+        (Palette.skin?.ink(kind, isDown) ?? Palette.ink).set()
         let ring = UIBezierPath(ovalIn: CGRect(x: -9.5, y: -9.5, width: 19, height: 19))
         if dark {
             ring.fill()
@@ -136,6 +196,10 @@ final class KeysView: UIView {
     var onKeys: ((Swipe.Keys) -> Void)?
     private var swipeKeys: Swipe.Keys?
     private let trail = Trail()
+    /// The pictures of the keys, under all of them.
+    private let stage = UIView()
+    /// Heard at a press, and with `false` when the finger lifts. Without it Apple's own click.
+    var onClick: ((Cap, Bool) -> Void)?
 
     /// Where this person's fingers land; the owner of the view keeps it between times. One for all keyboards of the process:
     /// iOS makes them ahead of time and holds on to old ones, and what one has learnt another must not write over.
@@ -181,6 +245,8 @@ final class KeysView: UIView {
         isMultipleTouchEnabled = true
         // A keyboard gets no touches where it draws nothing at all.
         backgroundColor = UIColor(white: 0.5, alpha: 0.012)
+        stage.isUserInteractionEnabled = false
+        addSubview(stage)
         rebuild()
         addSubview(trail)
     }
@@ -211,8 +277,7 @@ final class KeysView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.window == nil else { return }
-                for r in self.rows { for c in r { c.removeFromSuperview() } }
-                self.rows = []
+                self.clear()
                 self.swipe = nil
                 self.swipeKeys = nil
             }
@@ -273,11 +338,21 @@ final class KeysView: UIView {
     private func number(_ cap: Cap) -> KeyCell {
         guard case .letter(let raw) = cap else { return cell(cap) }
         let s = script == .arabic ? digit(raw) : raw
-        return KeyCell(.letter(s), .text(s, size: 20, baseline: 31), script: script, hint: script == .english ? Layout.sounds[raw] : nil)
+        return KeyCell(.letter(s), .text(s, size: 20, baseline: 31), script: script, hint: script == .english ? Layout.sounds[raw] : nil, number: true)
+    }
+
+    private func clear() {
+        for r in rows {
+            for c in r {
+                c.art.removeFromSuperlayer()
+                c.removeFromSuperview()
+            }
+        }
+        rows = []
     }
 
     private func rebuild() {
-        for r in rows { for c in r { c.removeFromSuperview() } }
+        clear()
         let caps: [[Cap]] = switch plane {
         case .letters: Layout.letters(script)
         case .digits: Layout.digits(script)
@@ -286,7 +361,12 @@ final class KeysView: UIView {
         let letters = plane == .letters
         let bottom: [Cap] = [letters ? .digits : .letters] + (showsGlobe ? [.globe] : []) + [.emoji, .space] + (letters && script == .arabic ? [.marks] : []) + [.enter]
         rows = [Layout.numbers(script).map(number)] + (caps + [bottom]).map { $0.map(cell) }
-        for r in rows { for c in r { insertSubview(c, at: 0) } }
+        for r in rows {
+            for c in r {
+                insertSubview(c, aboveSubview: stage)
+                if Palette.skin != nil { stage.layer.addSublayer(c.art) }
+            }
+        }
         // At once: the next touch may come before the next frame, and it looks for the keys by their place.
         setNeedsLayout()
         layoutIfNeeded()
@@ -337,6 +417,8 @@ final class KeysView: UIView {
             }
         }
         trail.frame = bounds
+        stage.frame = bounds
+        if Palette.skin != nil { for c in rows.joined() { c.lay() } }
         measureLetters()
     }
 
@@ -479,7 +561,7 @@ final class KeysView: UIView {
             act?(.delete)
         default: break
         }
-        UIDevice.current.playInputClick()
+        click(c.cap)
         tapper?.impactOccurred(intensity: 0.7)
         tapper?.prepare()
         switch c.cap {
@@ -513,6 +595,10 @@ final class KeysView: UIView {
         }
     }
 
+    private func click(_ cap: Cap) {
+        if let onClick { onClick(cap, true) } else { UIDevice.current.playInputClick() }
+    }
+
     private func takeBack(_ p: Press) {
         guard p.typed else { return }
         p.typed = false
@@ -523,6 +609,8 @@ final class KeysView: UIView {
     private func rise(_ p: Press) {
         guard let c = p.cell, case .letter(let s) = c.cap else { return }
         p.bubble?.removeFromSuperview()
+        // A flat key only sends its letter up; one with a body goes down too.
+        if Palette.skin != nil { c.isDown = true }
         p.bubble = Bubble.over(c, in: self, text: s, script: script)
         p.timer?.invalidate()
         if let more = Layout.more(for: s) { after(0.45, p) { [weak self] in self?.open($0, more) } }
@@ -540,7 +628,7 @@ final class KeysView: UIView {
         let words = count >= 20
         if words { touched = [] } else { _ = touched.popLast() }
         act?(words ? .deleteWord : .delete)
-        UIDevice.current.playInputClick()
+        click(.delete)
         after(words ? 0.3 : 0.1, p) { [weak self] in self?.keepDeleting($0, count: count + 1) }
     }
 
@@ -577,12 +665,14 @@ final class KeysView: UIView {
                 p.mode = .swipe
                 p.timer?.invalidate()
                 p.bubble?.removeFromSuperview()
+                c.isDown = false
                 trail.follow(p.line)
                 return
             }
             // A finger that slides to a neighbour types the neighbour, as on Apple's. One that only rolls a little does not.
             guard far > step * 0.3 else { return }
             guard let c = p.cell, case .letter = c.cap, let next = nearest(at), next !== c, case .letter = next.cap else { return }
+            c.isDown = false
             p.cell = next
             p.slid = true
             rise(p)
@@ -626,6 +716,7 @@ final class KeysView: UIView {
 
     private func finish(_ t: UITouch, _ p: Press, at point: CGPoint? = nil) {
         let chosen = p.bubble?.chosen
+        onClick?(p.first.cap, false)
         drop(t, p)
         guard let c = p.cell else { return }
         switch (p.mode, c.cap) {

@@ -37,7 +37,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
         back.setTitle(Layout.lettersLabel(script), for: .normal)
         back.titleLabel?.font = .systemFont(ofSize: 18)
-        back.tintColor = .label
+        back.tintColor = Palette.text
         back.accessibilityIdentifier = "letters"
         back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
         addSubview(back)
@@ -54,7 +54,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         }
 
         delete.setImage(UIImage(systemName: "delete.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19)), for: .normal)
-        delete.tintColor = .label
+        delete.tintColor = Palette.text
         delete.accessibilityLabel = "حذف"
         delete.addAction(UIAction { [weak self] _ in self?.startDeleting() }, for: .touchDown)
         delete.addAction(UIAction { [weak self] _ in self?.repeating?.invalidate() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
@@ -79,7 +79,7 @@ final class EmojiView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private func open(_ i: Int) {
         tab = i
         shown = i == 0 ? recents : EmojiGroup.all[i - 1].emoji
-        for (n, b) in tabs.enumerated() { b.tintColor = n == i ? .label : .tertiaryLabel }
+        for (n, b) in tabs.enumerated() { b.tintColor = n == i ? Palette.text : Palette.faint }
         grid.reloadData()
         grid.setContentOffset(.zero, animated: false)
     }
