@@ -163,7 +163,7 @@ struct Click: Equatable, Identifiable {
         Click(id: "velvet", name: "مخملي"), Click(id: "click", name: "طقطقة"), Click(id: "thock", name: "عميق"), Click(id: "soft", name: "ناعم"),
     ]
     static func named(_ id: String) -> Click { all.first { $0.id == id } ?? apple }
-    static let levels = ["خافت", "متوسط", "عالٍ"]
+    static let levels = ["خافت", "متوسط", "قوي"]
 }
 
 /// The look of the keys. Most only colour them; the pictured ones change everything and have a folder of pictures, see `Skin`.

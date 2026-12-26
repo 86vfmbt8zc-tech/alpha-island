@@ -111,7 +111,7 @@ final class KeyCell: UIView {
             if let letter, letter.count == 1, letter.first?.isLetter == true || letter.first?.isNumber == true {
                 if hint != nil {
                     // The sound of the digit beside it: the digit makes room.
-                    skin.write(hint ?? "", 11 * k, at: CGPoint(x: c.x + 8.5, y: c.y + 4.5 * k), room: 12, ink: ink.withAlphaComponent(0.66), kind: .fun, down: true, in: ctx)
+                    Glyph.draw(hint ?? "", size: 12 * k, font: .systemFont(ofSize: 12 * k, weight: .medium), center: c.x + 8.5, baseline: c.y + 7 * k, color: ink.withAlphaComponent(0.7), in: ctx)
                     c.x -= 5
                 }
                 put(s, skin.size(kind, letter: true), min(skin.fit, w - 4))
@@ -129,8 +129,7 @@ final class KeyCell: UIView {
             drawSmile(CGPoint(x: c.x, y: c.y - 0.5), dark: false, in: ctx)
         case .none:
             guard let hint, !skin.hasGem else { break }
-            c.x = w - 17
-            skin.write(hint, 13 * k, at: c, room: 20, ink: ink.withAlphaComponent(0.6), kind: .fun, down: true, in: ctx)
+            Glyph.draw(hint, size: 13.5 * k, font: .systemFont(ofSize: 13.5 * k), center: w - 17, baseline: c.y + 5 * k, color: ink.withAlphaComponent(0.6), in: ctx)
         }
     }
 

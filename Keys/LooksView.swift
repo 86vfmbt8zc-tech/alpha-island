@@ -81,7 +81,7 @@ final class LooksView: PageView {
         let chip = CGSize(width: 82, height: 36), g: CGFloat = 6
         let low = 2 * chip.height + g
         sounds.frame = CGRect(x: 0, y: room.maxY - low, width: w, height: low)
-        looks.frame = CGRect(x: 0, y: 4, width: w, height: max(0, sounds.frame.minY - 10))
+        looks.frame = CGRect(x: 0, y: 9, width: w, height: max(0, sounds.frame.minY - 14))
         // Everything begins at the right.
         let columns = CGFloat((chips.count + 1) / 2), wide = 2 * m + columns * chip.width + (columns - 1) * g
         for (i, c) in chips.enumerated() {

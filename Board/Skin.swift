@@ -47,12 +47,13 @@ final class Skin {
         let folder = Self.home.appendingPathComponent("Looks/\(id)")
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("look.json")), let s = try? JSONDecoder().decode(Spec.self, from: data) else { return nil }
         (self.id, spec) = (id, s)
-        func picture(_ n: String) -> CGImage? {
-            guard let i = UIImage(contentsOfFile: folder.appendingPathComponent("\(n).webp").path) else { return nil }
+        func picture(_ n: String, _ kind: String = "webp") -> CGImage? {
+            guard let i = UIImage(contentsOfFile: folder.appendingPathComponent("\(n).\(kind)").path) else { return nil }
             // Unpacked now: at the first press it would come too late.
             return (i.preparingForDisplay() ?? i).cgImage
         }
-        ground = picture("bg")
+        // The phone keeps a picture of this kind unpacked in less than half the memory.
+        ground = picture("bg", "jpg")
         for (name, p) in s.parts {
             if p.up != nil { art["\(name)0"] = picture("\(name)0") }
             if p.dn != nil { art["\(name)1"] = picture("\(name)1") }
@@ -137,14 +138,37 @@ final class Skin {
     /// The widest a letter may be before it is written smaller.
     var fit: CGFloat { spec.fit }
 
+    /// Every glyph of a line with its place, from the baseline upwards.
+    private static func glyphs(_ line: CTLine, _ each: (CTFont, CGGlyph, CGPoint) -> Void) {
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let n = CTRunGetGlyphCount(run)
+            guard n > 0, let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            var all = [CGGlyph](repeating: 0, count: n), places = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(), &all)
+            CTRunGetPositions(run, CFRange(), &places)
+            for i in 0..<n { each(font as! CTFont, all[i], places[i]) }
+        }
+    }
+
+    /// The room the ink of a line takes. CoreText's own answer is wrong where a font puts the dots of a letter on as marks.
+    private static func extent(_ line: CTLine) -> CGRect {
+        var all = CGRect.null
+        glyphs(line) { font, glyph, at in
+            var one = glyph
+            let r = CTFontGetBoundingRectsForGlyphs(font, .default, &one, nil, 1)
+            if r.width > 0, r.height > 0 { all = all.union(r.offsetBy(dx: at.x, dy: at.y)) }
+        }
+        return all.isNull ? .zero : all
+    }
+
     /// Writes a letter or a word with its middle at a place. Arabic letters hang and rise so differently that they are brought
     /// most of the way to the middle by their own ink; digits and Latin letters share one line.
     func write(_ s: String, _ given: CGFloat, at c: CGPoint, room: CGFloat, ink: UIColor, kind: Kind, down: Bool, in ctx: CGContext) {
-        func line(_ size: CGFloat, _ colour: UIColor?) -> (CTLine, CGRect) {
-            var a: [NSAttributedString.Key: Any] = [.font: font(size)]
-            if let colour { a[NSAttributedString.Key(kCTForegroundColorAttributeName as String)] = colour.cgColor }
-            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: a))
-            return (l, CTLineGetBoundsWithOptions(l, .useGlyphPathBounds))
+        func line(_ size: CGFloat, _ colour: UIColor) -> (CTLine, CGRect) {
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
+                .font: font(size), NSAttributedString.Key(kCTForegroundColorAttributeName as String): colour.cgColor,
+            ]))
+            return (l, Self.extent(l))
         }
         var size = given
         var (words, box) = line(size, ink)
@@ -167,8 +191,15 @@ final class Skin {
         if let gilt = spec.gilt, kind == .let, let g = CGGradient(colorsSpace: nil, colors: gilt.map { Self.colour($0).cgColor } as CFArray, locations: [0, 0.55, 1]) {
             // Metal laid into the stone: a dark upper edge, then the shine.
             put(line(size, Self.colour("#5d4312")).0, -0.6)
-            ctx.setTextDrawingMode(.clip)
-            put(line(size, .black).0, 0)
+            ctx.translateBy(x: x, y: y)
+            ctx.scaleBy(x: 1, y: -1)
+            Self.glyphs(words) { font, glyph, at in
+                var place = CGAffineTransform(translationX: at.x, y: at.y)
+                if let p = CTFontCreatePathForGlyph(font, glyph, &place) { ctx.addPath(p) }
+            }
+            ctx.clip()
+            ctx.scaleBy(x: 1, y: -1)
+            ctx.translateBy(x: -x, y: -y)
             ctx.drawLinearGradient(g, start: CGPoint(x: c.x - 1, y: c.y - 11), end: CGPoint(x: c.x + 2, y: c.y + 13), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         } else {
             put(words, 0)
@@ -215,7 +246,11 @@ final class Ground: UIView {
         CATransaction.setDisableActions(true)
         picture.frame = bounds
         sheet.isHidden = page == nil
-        sheet.frame = CGRect(x: 0, y: page ?? 0, width: bounds.width, height: bounds.height - (page ?? 0))
+        // A look with a frame keeps it round the page.
+        let framed = skin.corners.bottom > 20, side: CGFloat = framed ? 7.5 : 0
+        sheet.frame = CGRect(x: side, y: page ?? 0, width: bounds.width - 2 * side, height: bounds.height - (page ?? 0) - (framed ? 5 : 0))
+        sheet.cornerRadius = framed ? 17 : 0
+        sheet.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         outline.frame = bounds
         let r = bounds.insetBy(dx: 2.5, dy: 0), a = skin.corners.top, b = skin.corners.bottom
         let p = UIBezierPath()

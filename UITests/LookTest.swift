@@ -72,11 +72,11 @@ final class LookTest: XCTestCase {
         at(30, row(3)).tap(); sleep(1); shot("preview-digits")
         at(30, row(2)).tap(); sleep(1); shot("preview-symbols")
         at(30, row(3)).tap()
-        for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
-        for t in ["tw-black", "mech"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
+        for t in ["tw-black"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
         app.buttons["sound.typer"].tap(); sleep(1); shot("theme-sound")
+        app.buttons["sound.typer"].swipeUp(); sleep(1); app.buttons["sound.velvet"].swipeUp(); sleep(1)
+        for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
         app.buttons["theme.apple"].tap()
-        app.buttons["sound.apple"].tap()
         app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
     }
 
@@ -501,6 +501,20 @@ final class LookTest: XCTestCase {
         delete.press(forDuration: 3)
         // The app takes over what was chosen here.
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
+    }
+
+    /// A keyboard that starts with a look on, as it does every day: how soon it is there, and how much memory it takes.
+    func testWorn() {
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", "tw-royal", "-lawha.sound", "typer"]
+        app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3); shot("w-start")
+        type("نحب نكتب بالآلة الكاتبة هذي ".replacingOccurrences(of: "آ", with: "ا")); sleep(1); shot("w-typed")
+        expect("typed on the typewriter", "نحب نكتب بالالة الكاتبة هذي ")
+        sleep(5)
     }
 
     func testPlanes() {

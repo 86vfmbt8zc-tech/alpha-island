@@ -257,6 +257,8 @@ final class StripView: UIView {
     private var tongueKeys: [StripKey] = []
 
     private let middle = NearControl()
+    /// Under the words, where the ground of a look has a pattern that would run through them.
+    private let plate = UIView()
     private let label = UILabel()
     private let caption = UILabel()
     private let picture = UIImageView()
@@ -332,7 +334,10 @@ final class StripView: UIView {
         label.minimumScaleFactor = 0.75
         label.lineBreakMode = .byTruncatingTail
         for v in [label, wave, picture, caption, runner] { v.isUserInteractionEnabled = false }
-        for v in [middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, wallet, scriptKey, voice, lang, live, more] { addSubview(v) }
+        plate.isUserInteractionEnabled = false
+        plate.layer.cornerRadius = Metrics.corner
+        plate.layer.cornerCurve = .continuous
+        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, wallet, scriptKey, voice, lang, live, more] { addSubview(v) }
 
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
         hold.minimumPressDuration = 0.32
@@ -429,6 +434,7 @@ final class StripView: UIView {
         }
         for d in dividers { d.backgroundColor = Palette.line }
         caption.textColor = Palette.dim
+        plate.backgroundColor = Palette.skin.flatMap { $0.style == .light ? $0.sheet.withAlphaComponent(0.78) : nil }
     }
 
     func setLang(_ name: String, on: Bool) {
@@ -504,6 +510,8 @@ final class StripView: UIView {
         for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, wave, label] { v.isHidden = true }
         more.isHidden = show == .idle
         middle.isHidden = tools
+        plate.isHidden = tools || plate.backgroundColor == nil || show == .quiet
+        if case .tongues = show { plate.isHidden = true }
         runner.runs = false
         var shut = open
         if case .tongues = show { shut = true }
@@ -566,7 +574,7 @@ final class StripView: UIView {
             // The end is what is being written; the beginning is known.
             label.text = l.text.count > 66 ? "…" + l.text.suffix(64).drop { !$0.isWhitespace } : l.text
             label.numberOfLines = 2
-            label.alpha = l.faint ? 0.5 : 1
+            label.alpha = l.faint ? (Palette.skin == nil ? 0.5 : 0.7) : 1
             runner.runs = l.busy
             middle.isEnabled = l.taps
             switch l.side {
@@ -645,6 +653,8 @@ final class StripView: UIView {
         if case .live = show { from = 3 }
         let room = columns(from, 9)
         middle.frame = room
+        plate.frame = CGRect(x: room.minX, y: top, width: room.width, height: h)
+        if isListening { plate.frame = CGRect(x: columns(1, 9).minX, y: top, width: columns(1, 9).width, height: h) }
         label.frame = CGRect(x: room.minX + 4, y: top, width: room.width - 8, height: h)
         runner.frame = CGRect(x: room.minX, y: top + h - 1.5, width: room.width, height: 2.5)
         if case .listening(let into) = show {
