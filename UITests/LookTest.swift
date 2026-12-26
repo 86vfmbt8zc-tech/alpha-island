@@ -302,6 +302,15 @@ final class LookTest: XCTestCase {
         app.activate(); sleep(4)
         if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
         check("through another app", latin: true)
+        // Changed in another app while the keyboard of this one waits behind it.
+        old.activate(); sleep(3)
+        if !old.keyboards.firstMatch.exists { old.textViews["old"].tap(); sleep(4) }
+        scriptButton.tap(); sleep(2); shot("w-changed-elsewhere")
+        app.activate(); sleep(4)
+        if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
+        check("changed in another app", latin: false)
+        scriptButton.tap(); sleep(2)
+        check("and to English again", latin: true)
         scriptButton.tap(); sleep(2)
         check("switched back", latin: false)
         away()
