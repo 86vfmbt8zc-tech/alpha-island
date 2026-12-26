@@ -14,6 +14,8 @@ final class Clicker {
     private var last = 0
     private var turn = 0
     private nonisolated static let line = DispatchQueue(label: "lawha.click", qos: .userInitiated)
+    /// The first sound after a rest may keep whoever asks for it waiting; the keys must not be the ones who wait.
+    private nonisolated static let voice = DispatchQueue(label: "lawha.click.voice", qos: .userInteractive)
     private nonisolated static let levels: [Float] = [0.22, 0.5, 1]
 
     var isOn: Bool { !pack.isEmpty }
@@ -30,7 +32,7 @@ final class Clicker {
                 MainActor.assumeIsolated {
                     let old = self.turn == mine ? self.sounds : found
                     if self.turn == mine { self.sounds = found }
-                    for s in old.values { AudioServicesDisposeSystemSoundID(s) }
+                    Self.voice.async { for s in old.values { AudioServicesDisposeSystemSoundID(s) } }
                     #if DEBUG
                     if self.turn == mine { NSLog("lawha click: %@ has %d clips", pack, found.count) }
                     #endif
@@ -80,10 +82,10 @@ final class Clicker {
         case .delete: "b"
         default: nil
         }
-        if let own, let s = sounds[side + own] { return AudioServicesPlaySystemSound(s) }
+        if let own, let s = sounds[side + own] { return Self.voice.async { AudioServicesPlaySystemSound(s) } }
         let n = (0..<9).prefix { sounds["\(side)\($0)"] != nil }.count
         guard n > 0 else { return }
         if down { last = n > 1 ? (last + Int.random(in: 1..<n)) % n : 0 }
-        if let s = sounds["\(side)\(last % n)"] { AudioServicesPlaySystemSound(s) }
+        if let s = sounds["\(side)\(last % n)"] { Self.voice.async { AudioServicesPlaySystemSound(s) } }
     }
 }

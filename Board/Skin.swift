@@ -138,71 +138,57 @@ final class Skin {
     /// The widest a letter may be before it is written smaller.
     var fit: CGFloat { spec.fit }
 
-    /// Every glyph of a line with its place, from the baseline upwards.
-    private static func glyphs(_ line: CTLine, _ each: (CTFont, CGGlyph, CGPoint) -> Void) {
+    /// The ink of a line as a shape, from the baseline upwards. CoreText measures and draws a line wrongly upside down
+    /// where a font puts the dots of a letter on as marks; glyph by glyph everything is in its place.
+    private static func outline(_ line: CTLine) -> CGPath {
+        let all = CGMutablePath()
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             let n = CTRunGetGlyphCount(run)
             guard n > 0, let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
-            var all = [CGGlyph](repeating: 0, count: n), places = [CGPoint](repeating: .zero, count: n)
-            CTRunGetGlyphs(run, CFRange(), &all)
+            var glyphs = [CGGlyph](repeating: 0, count: n), places = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
             CTRunGetPositions(run, CFRange(), &places)
-            for i in 0..<n { each(font as! CTFont, all[i], places[i]) }
+            for i in 0..<n {
+                if let p = CTFontCreatePathForGlyph(font as! CTFont, glyphs[i], nil) { all.addPath(p, transform: CGAffineTransform(translationX: places[i].x, y: places[i].y)) }
+            }
         }
-    }
-
-    /// The room the ink of a line takes. CoreText's own answer is wrong where a font puts the dots of a letter on as marks.
-    private static func extent(_ line: CTLine) -> CGRect {
-        var all = CGRect.null
-        glyphs(line) { font, glyph, at in
-            var one = glyph
-            let r = CTFontGetBoundingRectsForGlyphs(font, .default, &one, nil, 1)
-            if r.width > 0, r.height > 0 { all = all.union(r.offsetBy(dx: at.x, dy: at.y)) }
-        }
-        return all.isNull ? .zero : all
+        return all
     }
 
     /// Writes a letter or a word with its middle at a place. Arabic letters hang and rise so differently that they are brought
     /// most of the way to the middle by their own ink; digits and Latin letters share one line.
     func write(_ s: String, _ given: CGFloat, at c: CGPoint, room: CGFloat, ink: UIColor, kind: Kind, down: Bool, in ctx: CGContext) {
-        func line(_ size: CGFloat, _ colour: UIColor) -> (CTLine, CGRect) {
-            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [
-                .font: font(size), NSAttributedString.Key(kCTForegroundColorAttributeName as String): colour.cgColor,
-            ]))
-            return (l, Self.extent(l))
-        }
+        func outline(_ size: CGFloat) -> CGPath { Self.outline(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font(size)]))) }
         var size = given
-        var (words, box) = line(size, ink)
-        if box.width > room {
-            size *= room / box.width
-            (words, box) = line(size, ink)
+        var shape = outline(size)
+        if shape.boundingBoxOfPath.width > room {
+            size *= room / shape.boundingBoxOfPath.width
+            shape = outline(size)
         }
+        guard !shape.isEmpty else { return }
+        let box = shape.boundingBoxOfPath
         let arabic = s.unicodeScalars.first.map { (0x0621...0x064A).contains($0.value) || (0x0671...0x06D3).contains($0.value) } ?? false
         var y = c.y + size * (arabic ? 0.2 : 0.345)
         // `box` counts upwards from the baseline.
         if arabic { y += (kind == .let ? spec.k : 0.85) * (c.y - (y - box.midY)) }
         let x = c.x - box.midX
-        ctx.saveGState()
-        ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        func put(_ l: CTLine, _ dy: CGFloat) {
-            ctx.textPosition = CGPoint(x: x, y: y + dy)
-            CTLineDraw(l, ctx)
+        func put(_ dy: CGFloat, _ colour: UIColor?) {
+            var place = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: x, ty: y + dy)
+            guard let p = shape.copy(using: &place) else { return }
+            ctx.addPath(p)
+            guard let colour else { return ctx.clip() }
+            ctx.setFillColor(colour.cgColor)
+            ctx.fillPath()
         }
-        if let shade = spec.shade, !down, shade.on.contains(kind.rawValue) { put(line(size, Self.colour(shade.color)).0, 1) }
+        ctx.saveGState()
+        if let shade = spec.shade, !down, shade.on.contains(kind.rawValue) { put(1, Self.colour(shade.color)) }
         if let gilt = spec.gilt, kind == .let, let g = CGGradient(colorsSpace: nil, colors: gilt.map { Self.colour($0).cgColor } as CFArray, locations: [0, 0.55, 1]) {
             // Metal laid into the stone: a dark upper edge, then the shine.
-            put(line(size, Self.colour("#5d4312")).0, -0.6)
-            ctx.translateBy(x: x, y: y)
-            ctx.scaleBy(x: 1, y: -1)
-            Self.glyphs(words) { font, glyph, at in
-                var place = CGAffineTransform(translationX: at.x, y: at.y)
-                if let p = CTFontCreatePathForGlyph(font, glyph, &place) { ctx.addPath(p) }
-            }
-            ctx.clip()
-            ctx.scaleBy(x: 1, y: -1)
-            ctx.translateBy(x: -x, y: -y)
+            put(-0.6, Self.colour("#5d4312"))
+            put(0, nil)
             ctx.drawLinearGradient(g, start: CGPoint(x: c.x - 1, y: c.y - 11), end: CGPoint(x: c.x + 2, y: c.y + 13), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         } else {
-            put(words, 0)
+            put(0, ink)
         }
         ctx.restoreGState()
     }

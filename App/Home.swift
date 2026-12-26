@@ -42,6 +42,9 @@ struct Home: View {
 
     /// Looks and sounds can be chosen on the keyboard as well; the last choice counts, wherever it was made.
     private func catchUp() {
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["lawha.theme"] != nil { return }
+        #endif
         guard let t = Vault.read(), !t.key.isEmpty else { return }
         if t.theme != theme { theme = t.theme }
         if t.sound != sound { sound = t.sound }

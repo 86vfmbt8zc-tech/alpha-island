@@ -504,7 +504,7 @@ final class LookTest: XCTestCase {
     }
 
     /// A keyboard that starts with a look on, as it does every day: how soon it is there, and how much memory it takes.
-    func testWorn() {
+    func testDressed() {
         app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", "tw-royal", "-lawha.sound", "typer"]
         app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
