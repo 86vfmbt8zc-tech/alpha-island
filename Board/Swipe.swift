@@ -279,7 +279,8 @@ final class Swipe: @unchecked Sendable {
 
     /// What a finished word was most likely meant to be. Nil when it is a word already, or when nothing comes near.
     /// Only a `sure` one may be put in unasked: a wrong correction costs more than a missed one.
-    func correct(_ typed: String, latin: Bool = false) -> (text: String, sure: Bool)? {
+    /// `felt`: where the fingers came down has been looked at already, so a neighbouring key is no longer a guess to make.
+    func correct(_ typed: String, latin: Bool = false, felt: Bool = false) -> (text: String, sure: Bool)? {
         guard typed.count > 2, let p = keysOf(typed) else { return nil }
         if let w = exact(p) {
             // «dont», «im»: the same letters, with the apostrophe left out.
@@ -315,7 +316,7 @@ final class Swipe: @unchecked Sendable {
                 // A neighbouring key
                 for k in keys.middles.indices where k != Int(s[i]) {
                     let d = distance(keys.middles[k], keys.middles[Int(s[i])]), alike = mixed.contains(Int(s[i]) << 8 | k)
-                    guard d < 1.75 || alike else { continue }
+                    guard d < 1.75 && !felt || alike else { continue }
                     q[i] = UInt8(k)
                     test(q, (alike ? 0.75 : d < 1.1 ? 0.9 : 1.15) + edge)
                 }
@@ -366,6 +367,86 @@ final class Swipe: @unchecked Sendable {
         if known == .no, best.score > 3.2 + short, ahead > 0.8 { return (best.text, true) }
         return best.score > 2.8 + short && ahead > 0.3 ? (best.text, false) : nil
     }
+
+    /// The same, judged by where the finger came down for every letter and not only by the letters that came out: a touch on the edge
+    /// between two keys says that it may have been either. `touches` are in the units of the keys, without the habits of the hand.
+    func reread(_ typed: String, _ touches: [(x: Float, y: Float)], latin: Bool = false) -> (text: String, sure: Bool)? {
+        guard let p = keysOf(typed), p.count > 2, p.count < 17, p.count == touches.count, typed.count == p.count else { return nil }
+        let known = latin ? exact(p) == nil ? .no : .yes : isWord(p)
+        guard known != .yes else { return nil }
+        let n = p.count
+        /// How badly each touch fits each key, in powers of ten like the scores of the words. The key it was taken for costs nothing.
+        var price = [[Float]](repeating: [], count: n)
+        for i in 0..<n {
+            let t = touches[i]
+            let row = keys.middles.map { k -> Float in
+                let dx = (k.x - t.x) / Self.wide, dy = (k.y - t.y) / Self.high
+                return (dx * dx + dy * dy) * 0.217
+            }
+            let own = row[Int(p[i])]
+            price[i] = row.map { max(0, $0 - own) }
+        }
+        let near = price.map { row in row.indices.filter { row[$0] < Self.furthest }.map { (UInt8($0), row[$0]) }.sorted { $0.1 < $1.1 } }
+
+        var best: (text: String, score: Float)?, next: Float = -.infinity
+        /// Walks the sorted list letter by letter; most branches end after two or three.
+        func walk(_ range: Range<Int>, _ i: Int, _ end: Int, _ from: Int, _ cost: Float, _ write: (String) -> String) {
+            if i == end {
+                for o in range {
+                    let w = Int(order[o])
+                    guard Int(starts[w + 1]) - Int(starts[w]) == end - from else { break }
+                    let score = words[w].score - cost
+                    if score > best?.score ?? -.infinity {
+                        let t = write(text(w))
+                        if t != best?.text { next = max(next, best?.score ?? -.infinity) }
+                        best = (t, score)
+                    } else if score > next, write(text(w)) != best?.text { next = score }
+                }
+                return
+            }
+            for (k, c) in near[i] where cost + c < Self.limit {
+                var low = range.lowerBound, high = range.upperBound
+                func edge(_ k: Int) -> Int {
+                    var a = low, b = high
+                    while a < b {
+                        let m = (a + b) / 2, w = Int(order[m]), at = Int(starts[w]) + i - from
+                        if at >= Int(starts[w + 1]) || Int(letters[at]) < k { a = m + 1 } else { b = m }
+                    }
+                    return a
+                }
+                low = edge(Int(k))
+                high = edge(Int(k) + 1)
+                if low < high { walk(low..<high, i + 1, end, from, cost + c, write) }
+            }
+        }
+        walk(0..<order.count, 0, n, 0, 0) { $0 }
+        if !latin {
+            for f in fronts {
+                var a: Float = 0
+                for (i, k) in f.enumerated() where i < n { a += price[i][Int(k)] }
+                guard a < Self.furthest else { continue }
+                for b in backs where f.count + b.count > 0 && n - f.count - b.count >= 3 {
+                    var c = a
+                    for (i, k) in b.enumerated() { c += price[n - b.count + i][Int(k)] }
+                    guard c < Self.furthest else { continue }
+                    let front = String(f.map { name[Int($0)] }), back = String(b.map { name[Int($0)] })
+                    walk(0..<order.count, f.count, n - b.count, f.count, c + 0.45 + 0.35 * Float((f.isEmpty ? 0 : 1) + (b.isEmpty ? 0 : 1))) { front + $0 + back }
+                }
+            }
+        }
+        guard let best else { return nil }
+        let short: Float = n == 3 ? Self.shortMore : 0, ahead = best.score - next
+        if best.score > (known == .no ? Self.enough : Self.enough + Self.maybeMore) + short, ahead > Self.clear { return (best.text, true) }
+        return best.score > 2.4 + short && ahead > 0.3 ? (best.text, false) : nil
+    }
+    /// The spread of touches, how far one may be off, and how common and how far ahead a word must be to be put in unasked. Tried on
+    /// simulated fingers: of the words a careful hand misses, these mend two in five, and those of a thick finger more.
+    private static let wide: Float = 0.33, high: Float = 0.38, furthest: Float = 3, limit: Float = 4, enough: Float = 2.8, clear: Float = 0.6, shortMore: Float = 1.2, maybeMore: Float = 0.8
+    private lazy var name: [Character] = {
+        var out = [Character](repeating: " ", count: keys.middles.count)
+        for (c, i) in keys.index { out[i] = c }
+        return out
+    }()
 
     private func add(_ text: String, at: Int32, _ score: Float) {
         guard let route = keys.path(of: text) else { return }

@@ -35,6 +35,11 @@ enum Store {
     }
     static func save(_ a: Aim) { if let data = try? JSONEncoder().encode(a) { d.set(data, forKey: "lawha.aim") } }
 
+    static var hand: Hand {
+        get { Hand(rawValue: d.string(forKey: "lawha.hand") ?? "") ?? .spoken }
+        set { d.set(newValue.rawValue, forKey: "lawha.hand") }
+    }
+
     static func script() -> Script { Script(rawValue: d.string(forKey: "lawha.script") ?? "") ?? .arabic }
     static func setScript(_ s: Script) { d.set(s.rawValue, forKey: "lawha.script") }
 

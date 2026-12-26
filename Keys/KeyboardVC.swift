@@ -62,6 +62,8 @@ final class KeyboardVC: UIInputViewController {
     private var full = false
     /// The languages under a finger that is held on the language.
     private var quick: [Tongue] = []
+    /// The strip shows the ways the microphone can write.
+    private var picksHand = false
     private lazy var speaker: Speaker = {
         let v = Speaker()
         v.onFail = { [weak self] in self?.flash("تعذّر تشغيل الصوت") }
@@ -104,7 +106,6 @@ final class KeyboardVC: UIInputViewController {
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.keys.onKeys = { [weak self] in self?.loadWords($0) }
         board.keys.script = script
-        board.keys.aim = Store.aim()
         board.keys.word = { [weak self] in self?.wordSoFar }
         board.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(board)
@@ -126,6 +127,7 @@ final class KeyboardVC: UIInputViewController {
         board.strip.onSecond = { [weak self] in self?.second() }
         board.strip.onVoice = { [weak self] in self?.microphone(interpreting: true) }
         board.strip.onTongues = { [weak self] in self?.showTongues() }
+        board.strip.onHands = { [weak self] in self?.showHands() }
         board.strip.onTongue = { [weak self] in self?.takeTongue($0) }
         board.strip.onMic = { [weak self] in self?.microphone() }
         board.strip.onMiddle = { [weak self] in self?.middle() }
@@ -136,7 +138,7 @@ final class KeyboardVC: UIInputViewController {
         board.strip.setScript(script)
         recorder.onStarted = { [weak self] in
             guard let self else { return }
-            self.show(.listening(self.interprets ? "إلى \(self.tongue.into)" : nil))
+            self.show(.listening(self.interprets ? "إلى \(self.tongue.into)" : Store.hand == .spoken ? nil : Store.hand.name))
         }
         recorder.onLevel = { [weak self] in self?.board.strip.level($0) }
         recorder.onEnded = { [weak self] in self?.microphoneFailed($0) }
@@ -181,7 +183,7 @@ final class KeyboardVC: UIInputViewController {
         recall()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
-        (fixes, options, quick) = ([], [], [])
+        (fixes, options, quick, picksHand) = ([], [], [], false)
         followHost()
         board.keys.heal()
         idle()
@@ -226,6 +228,7 @@ final class KeyboardVC: UIInputViewController {
         board.cover(with: nil)
         Store.saveWords()
         Store.save(board.keys.aim)
+        KeysView.learnt = false
     }
 
     #if DEBUG
@@ -433,7 +436,7 @@ final class KeyboardVC: UIInputViewController {
 
     /// The strip shows what matters most right now.
     private func idle() {
-        if recorder.isOn || !quick.isEmpty { return }
+        if recorder.isOn || !quick.isEmpty || picksHand { return }
         if let c = change { return show(.undo(c.note, caption: c.caption, speaks: c.tongue != nil && full)) }
         // What was copied after the last key is what this moment is about.
         let empty = seen.isEmpty, pasted = paste
@@ -581,13 +584,29 @@ final class KeyboardVC: UIInputViewController {
     /// The languages used lately, always in the same order, so that the finger finds them without looking.
     private func showTongues() {
         guard job == nil, !recorder.isOn else { return }
+        picksHand = false
         var list = Store.tongues()
         for t in [Tongue.german, .italian, .english, .french] where !list.contains(t) { list.append(t) }
         quick = list.prefix(4).sorted { Tongue.allCases.firstIndex(of: $0)! < Tongue.allCases.firstIndex(of: $1)! }
         show(.tongues(quick.map(\.name), quick.firstIndex(of: tongue)))
     }
 
+    private func showHands() {
+        guard job == nil, !recorder.isOn else { return }
+        quick = []
+        picksHand = true
+        show(.tongues(Hand.allCases.map(\.name), Hand.allCases.firstIndex(of: Store.hand)))
+    }
+
     private func takeTongue(_ i: Int?) {
+        if picksHand {
+            picksHand = false
+            guard let i, Hand.allCases.indices.contains(i) else { return idle() }
+            Store.hand = Hand.allCases[i]
+            board.strip.setHand(Store.hand)
+            // Whoever chooses how it writes wants to speak.
+            return microphone()
+        }
         let list = quick
         quick = []
         if let i, list.indices.contains(i) { setTongue(list[i]) } else { idle() }
@@ -801,6 +820,7 @@ final class KeyboardVC: UIInputViewController {
         swiped = nil
         options = []
         quick = []
+        picksHand = false
         guess += 1
         lastTyped = Date()
         mended?.fresh = false
@@ -856,8 +876,13 @@ final class KeyboardVC: UIInputViewController {
         guard teaching.corrects, let word, word.count > 2, let reader = board.keys.swipe, !isAddress,
               !teaching.words.contains(word), !Store.knows(script == .english ? word.lowercased() : word, script) else { return }
         let latin = script == .english, mine = script
+        if latin, Tunisian.isIn(textDocumentProxy.documentContextBeforeInput ?? "") { return }
+        let touches = board.keys.touches(of: word)
         Self.library.async {
-            guard let found = reader.correct(word, latin: latin) else { return }
+            var found = touches.flatMap { reader.reread(word, $0, latin: latin) }
+            // Letters too many, missing or swapped show in no single touch.
+            if found?.sure != true, let other = reader.correct(word, latin: latin, felt: touches != nil), other.sure || found == nil { found = other }
+            guard let found else { return }
             let right = latin && word.first?.isUppercase == true ? found.text.prefix(1).uppercased() + found.text.dropFirst() : found.text
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -904,7 +929,13 @@ final class KeyboardVC: UIInputViewController {
     /// The letters of the word being typed, "" between words, nil where nothing may be guessed.
     private var wordSoFar: String? {
         guard !isPrivate else { return nil }
-        return String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { $0.isLetter }.reversed())
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        if script == .english, before.last.map({ $0.isLetter || $0.isNumber }) == true {
+            // Tunisian in Latin letters, n7eb or 9olli: no list of words knows these.
+            let whole = before.reversed().prefix { $0.isLetter || $0.isNumber }
+            if whole.contains(where: \.isLetter), whole.contains(where: \.isNumber) { return nil }
+        }
+        return String(before.reversed().prefix { $0.isLetter }.reversed())
     }
 
     /// Fills `options` and shows them. Words are looked up beside the main thread, which belongs to the fingers.
@@ -977,6 +1008,8 @@ final class KeyboardVC: UIInputViewController {
     /// may never have heard of what was chosen in another.
     private func recall() {
         if Store.script() != script { use(Store.script()) }
+        if !KeysView.learnt { board.keys.aim = Store.aim() }
+        board.strip.setHand(Store.hand)
         let (t, on) = (Store.tongue(), Store.translates)
         if t != tongue || on != translates {
             (tongue, translates) = (t, on)
@@ -1073,6 +1106,8 @@ final class KeyboardVC: UIInputViewController {
     private func rememberWord() {
         guard !isPrivate, let b = textDocumentProxy.documentContextBeforeInput else { return }
         let word = String(b.reversed().prefix { $0.isLetter }.reversed())
+        // The rest of a word with a digit in it, as in na7ki, is no word.
+        if script == .english, b.dropLast(word.count).last?.isNumber == true { return }
         let wanted: ClosedRange<UInt32> = script == .arabic ? 0x600...0x6FF : 0x41...0x24F
         guard (2...18).contains(word.count), word.unicodeScalars.allSatisfy({ wanted.contains($0.value) }) else { return }
         Store.count(script == .english ? word.lowercased() : word, script)
@@ -1547,7 +1582,7 @@ final class KeyboardVC: UIInputViewController {
         job = Task {
             defer { job = nil }
             do {
-                let text = try await Brain.transcribe(Brain.wav(pcm), teaching)
+                let text = try await Brain.transcribe(Brain.wav(pcm), Store.hand, teaching)
                 guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
                 let glued = editor.before.last.map { !$0.isWhitespace } ?? false
                 textDocumentProxy.insertText((glued ? " " : "") + text)

@@ -65,7 +65,10 @@ final class KeyCell: UIView {
         case .none:
             break
         }
-        if let hint {
+        if let hint, case .letter = cap {
+            // The sound a digit stands for where Tunisian is written in Latin letters.
+            Glyph.draw(hint, size: 12.5, font: .systemFont(ofSize: 12.5, weight: .medium), center: w - 7.5, baseline: 38.5 * k, color: Palette.ink.withAlphaComponent(0.6), in: ctx)
+        } else if let hint {
             let narrow = script == .english ? UIFont.systemFont(ofSize: 13.6, weight: .regular, width: .compressed) : nil
             Glyph.draw(hint, size: 13.5, font: narrow, center: w - (narrow == nil ? 9 : 7.7), baseline: (narrow == nil ? 38.8 : 39) * k, color: Palette.hint, in: ctx)
         }
@@ -134,8 +137,14 @@ final class KeysView: UIView {
     private var swipeKeys: Swipe.Keys?
     private let trail = Trail()
 
-    /// Where this person's fingers land; the owner of the view keeps it between times.
-    var aim = Aim()
+    /// Where this person's fingers land; the owner of the view keeps it between times. One for all keyboards of the process:
+    /// iOS makes them ahead of time and holds on to old ones, and what one has learnt another must not write over.
+    var aim: Aim { get { Self.known } set { Self.known = newValue } }
+    private static var known = Aim()
+    /// Something has been learnt that is not kept yet.
+    static var learnt = false
+    /// The keys typed last with the place of each touch, in key widths and without the habit of the hand.
+    private var touched: [(text: String, x: Float, y: Float)] = []
     /// The letters typed so far of the word at the cursor. Nil where nothing should be read into them, as in a password.
     var word: (() -> String?)?
     /// The last touch that typed a letter, until the next key shows that it was right.
@@ -264,7 +273,7 @@ final class KeysView: UIView {
     private func number(_ cap: Cap) -> KeyCell {
         guard case .letter(let raw) = cap else { return cell(cap) }
         let s = script == .arabic ? digit(raw) : raw
-        return KeyCell(.letter(s), .text(s, size: 20, baseline: 31), script: script)
+        return KeyCell(.letter(s), .text(s, size: 20, baseline: 31), script: script, hint: script == .english ? Layout.sounds[raw] : nil)
     }
 
     private func rebuild() {
@@ -365,8 +374,8 @@ final class KeysView: UIView {
         guard let close = nearest(p), plane == .letters, let step = letterStep, case .letter(let s) = close.cap else { return nearest(p) }
         let typed = word?()
         let inWord = typed?.isEmpty == false
-        // In the middle of a word a touch on the lower edge of a digit was for the letter under it.
-        guard s.first?.isLetter == true || inWord && p.y > close.frame.maxY - 7 else { return close }
+        // In the middle of a word a touch on the lower edge of a digit was for the letter under it. Not in Latin letters: there words have digits.
+        guard s.first?.isLetter == true || inWord && script == .arabic && p.y > close.frame.maxY - 7 else { return close }
         let cells = rows.dropFirst().joined().filter { if case .letter(let l) = $0.cap { l.first?.isLetter == true } else { false } }
         let chances = typed.flatMap { swipe?.chances(after: $0) } ?? [:]
         // The thumb often lands a little above the space bar. After a whole word, where no letter would follow, that was a space.
@@ -381,9 +390,24 @@ final class KeysView: UIView {
         return cells[i]
     }
 
+    private func remember(_ s: String, _ at: CGPoint) {
+        guard let step = letterStep else { return }
+        let u = Self.known.usual(s)
+        if touched.count > 60 { touched.removeFirst(30) }
+        touched.append((s, Float(at.x / step) - u.x, Float(at.y / step) - u.y))
+    }
+
+    /// Where the fingers came down for the word typed last, one place for each letter. Nil when it came about in another way.
+    func touches(of word: String) -> [(x: Float, y: Float)]? {
+        let last = touched.suffix(word.count)
+        guard last.count == word.count, zip(last, word).allSatisfy({ $0.text.lowercased() == String($1).lowercased() }) else { return nil }
+        return last.map { ($0.x, $0.y) }
+    }
+
     private func learn(_ letter: String, _ at: CGPoint, weight: Float) {
         guard let step = letterStep, let c = rows.joined().first(where: { $0.cap.letter == letter }) else { return }
-        aim.learn(letter, Float((at.x - c.frame.midX) / step), Float((at.y - c.frame.midY) / step), weight: weight)
+        Self.learnt = true
+        Self.known.learn(letter, Float((at.x - c.frame.midX) / step), Float((at.y - c.frame.midY) / step), weight: weight)
     }
 
     /// Follows what happens to each letter: kept, it was meant; deleted and replaced by a neighbour, the neighbour was.
@@ -443,13 +467,15 @@ final class KeysView: UIView {
         // The text comes first. What is seen, heard and felt can wait for it.
         switch c.cap {
         case .letter(let s):
-            type(s)
+            type(s, p.origin)
             p.typed = true
         case .space:
             act?(.space)
+            remember(" ", p.origin)
             p.typed = true
         case .delete:
             follow(.delete, p.origin)
+            _ = touched.popLast()
             act?(.delete)
         default: break
         }
@@ -490,6 +516,7 @@ final class KeysView: UIView {
     private func takeBack(_ p: Press) {
         guard p.typed else { return }
         p.typed = false
+        _ = touched.popLast()
         act?(.takeBack)
     }
 
@@ -511,6 +538,7 @@ final class KeysView: UIView {
 
     private func keepDeleting(_ p: Press, count: Int) {
         let words = count >= 20
+        if words { touched = [] } else { _ = touched.popLast() }
         act?(words ? .deleteWord : .delete)
         UIDevice.current.playInputClick()
         after(words ? 0.3 : 0.1, p) { [weak self] in self?.keepDeleting($0, count: count + 1) }
@@ -613,21 +641,21 @@ final class KeysView: UIView {
             if p.typed, case .letter(let s) = p.first.cap {
                 if s != chosen {
                     takeBack(p)
-                    type(chosen)
+                    type(chosen, c.center)
                 }
                 if shift == .once { shift = .off }
             } else {
-                type(chosen)
+                type(chosen, c.center)
             }
         case (.tap, .letter(let s)):
             follow(c.cap, p.origin, slid: p.slid)
             if c.cap != p.first.cap {
                 takeBack(p)
-                type(s)
+                type(s, c.center)
             }
             if shift == .once { shift = .off }
         case (.tap, .marks):
-            type("\u{064B}")
+            type("\u{064B}", p.origin)
         case (.tap, .space):
             follow(.space, p.origin)
             if plane != .letters, typedInPlane { show(.letters) }
@@ -643,9 +671,11 @@ final class KeysView: UIView {
         }
     }
 
-    private func type(_ s: String) {
+    private func type(_ s: String, _ at: CGPoint) {
         typedInPlane = true
         act?(.insert(s))
+        // Afterwards: a sign ends the word before it, and that word is looked at now.
+        remember(s, at)
     }
 
     private func cased(_ w: String) -> String {

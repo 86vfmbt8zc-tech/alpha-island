@@ -25,6 +25,26 @@ enum Mark {
             p.stroke()
         }.withRenderingMode(.alwaysTemplate)
     }()
+
+    /// Both alphabets side by side, the one in use lit. A template picture: it takes the ink of the theme and keeps how strongly each letter shows.
+    @MainActor static func letters(_ lit: Script) -> UIImage {
+        let size = CGSize(width: 29, height: 26)
+        return UIGraphicsImageRenderer(size: size).image { c in
+            let ctx = c.cgContext
+            for (letter, script, x) in [("A", Script.english, 7), ("ع", .arabic, 22.5)] as [(String, Script, CGFloat)] {
+                let on = script == lit
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: letter, attributes: [
+                    .font: UIFont.systemFont(ofSize: 17.5, weight: on ? .semibold : .regular),
+                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): UIColor(white: 0, alpha: on ? 1 : 0.38).cgColor,
+                ]))
+                // By their ink, not by their line: ع hangs lower than A stands high.
+                let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+                ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                ctx.textPosition = CGPoint(x: x - ink.midX, y: size.height / 2 + ink.midY)
+                CTLineDraw(line, ctx)
+            }
+        }.withRenderingMode(.alwaysTemplate)
+    }
 }
 
 /// One button of the strip. It is shaped like the keys under it, answers over the whole height of the strip,
@@ -37,6 +57,14 @@ final class StripKey: NearControl {
     let icon = UIImageView()
     /// The symbol stands left of the words, as an arrow that opens something does.
     var iconLeads = false
+    /// A small arrow left of everything: held, this button has more to choose from.
+    private lazy var arrow: UIImageView = {
+        let v = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .medium)))
+        v.contentMode = .center
+        addSubview(v)
+        return v
+    }()
+    var hasMore = false { didSet { arrow.isHidden = !hasMore; setNeedsLayout() } }
     private(set) var look = Look.soft
 
     init(_ id: String) {
@@ -57,9 +85,9 @@ final class StripKey: NearControl {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, weight: UIFont.Weight = .medium, spoken: String? = nil) {
+    func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, points: CGFloat = 15.5, spoken: String? = nil) {
         if label.text != title { label.text = title; setNeedsLayout() }
-        if fontKey != weight { fontKey = weight; label.font = .systemFont(ofSize: 15.5, weight: weight) }
+        if fontKey != points { fontKey = points; label.font = .systemFont(ofSize: points, weight: .medium) }
         let symbol = name.map { "\($0) \(size)" }
         if symbol != iconKey {
             iconKey = symbol
@@ -71,7 +99,7 @@ final class StripKey: NearControl {
         dress()
     }
     private var iconKey: String?
-    private var fontKey: UIFont.Weight?
+    private var fontKey: CGFloat?
 
     /// Takes its colours from the theme and from whether a finger is on it.
     func dress() {
@@ -86,6 +114,7 @@ final class StripKey: NearControl {
         ground.alpha = isHighlighted && look != .soft ? 0.75 : 1
         label.textColor = ink
         icon.tintColor = ink
+        if hasMore { arrow.tintColor = ink }
     }
 
     override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { dress() } } }
@@ -101,9 +130,11 @@ final class StripKey: NearControl {
             return
         }
         let gap: CGFloat = picture == .zero ? 0 : 6
-        let room = band.width - 10 - picture.width - gap
+        let more: CGFloat = hasMore ? (arrow.image?.size.width ?? 0) + 5 : 0
+        let room = band.width - 10 - picture.width - gap - more
         let own = min(room, ceil(label.intrinsicContentSize.width))
-        let first = band.midX - (own + gap + picture.width) / 2
+        let first = band.midX - (own + gap + picture.width + more) / 2 + more
+        if hasMore { arrow.frame = CGRect(x: first - more, y: band.minY + 1, width: more - 5, height: band.height) }
         // Arabic letters hang lower than they stand high: a point down brings them level with the symbols.
         label.frame = CGRect(x: iconLeads ? first + picture.width + gap : first, y: band.minY + 1, width: own, height: band.height)
         icon.frame = CGRect(x: iconLeads ? first : first + own + gap, y: band.minY + (iconLeads ? 1 : 0), width: picture.width, height: band.height)
@@ -182,6 +213,8 @@ final class StripView: UIView {
     var onSecond: (() -> Void)?
     /// A finger is held on the language: show the last ones. Then where it goes, and what it chose.
     var onTongues: (() -> Void)?
+    /// The same for the microphone: show the ways it can write.
+    var onHands: (() -> Void)?
     var onTongue: ((Int?) -> Void)?
 
     private let live = StripKey("live")
@@ -240,7 +273,8 @@ final class StripView: UIView {
         lang.iconLeads = true
         voice.set(nil, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
         voice.icon.image = Self.bubble
-        mic.set(nil, icon: "mic", size: 17, spoken: "تكلّم ويُكتب ما تقوله")
+        mic.hasMore = true
+        setHand(.spoken)
         wallet.set(nil, icon: "clipboard", size: 16, spoken: "المحفظة")
 
         for i in 0..<4 {
@@ -330,17 +364,13 @@ final class StripView: UIView {
     }
 
     /// Held on the language, or on the switch beside it: the last languages come up under the finger, which slides to one and lets go.
-    /// Let go without sliding, they stay for a tap. Held, the microphone writes in the other language.
+    /// Let go without sliding, they stay for a tap. Held on the microphone, the same with the ways it can write.
     @objc private func held(_ g: UILongPressGestureRecognizer) {
         let at = g.location(in: self)
         switch g.state {
         case .began:
-            if showsTools, mic.frame.contains(at) {
-                onVoice?()
-                return
-            }
             heldAt = at.x
-            onTongues?()
+            if showsTools, mic.frame.contains(at) { onHands?() } else { onTongues?() }
         case .changed:
             guard case .tongues(let names, let old) = show, let from = heldAt, abs(at.x - from) > 14 || old != nil && slid else { return }
             slid = true
@@ -372,9 +402,14 @@ final class StripView: UIView {
         refresh()
     }
 
-    /// The button names the alphabet it leads to.
     func setScript(_ s: Script) {
-        scriptKey.set(s == .arabic ? "ABC" : Layout.lettersLabel(.arabic), spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
+        scriptKey.set(nil, spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
+        scriptKey.icon.image = Mark.letters(s)
+    }
+
+    /// The microphone names the way it writes.
+    func setHand(_ h: Hand) {
+        mic.set(h.name, icon: "mic", size: 16, points: 13, spoken: "تكلّم ويُكتب ما تقوله، \(h.name). اضغط مطوّلًا للاختيار")
     }
 
     func set(_ s: Show) {

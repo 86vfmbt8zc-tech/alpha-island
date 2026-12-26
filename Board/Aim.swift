@@ -64,8 +64,8 @@ struct Aim: Codable, Equatable {
             let u = usual(k.letter)
             let dx = x - k.x, dy = y - k.y
             guard abs(dx) < 1.3, abs(dy) < 1.5 else { continue }
-            // A clear touch: the middle half of the key as it is drawn.
-            if abs(dx) < k.w * 0.5, abs(dy) < k.h * 0.6 { return i }
+            // A clear touch, in the middle of the key as it is drawn.
+            if abs(dx) < k.w * 0.35, abs(dy) < k.h * 0.45 { return i }
             let ax = (dx - u.x) / Self.wide, ay = (dy - u.y) / Self.high
             let score = -0.5 * (ax * ax + ay * ay) + Self.trust * log(max(k.chance, 0.002))
             if score > high { (best, high) = (i, score) }

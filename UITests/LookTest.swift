@@ -314,6 +314,58 @@ final class LookTest: XCTestCase {
         check("at the end", latin: false)
     }
 
+    /// The microphone writes in three ways, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
+    func testHands() {
+        open()
+        reachOurs()
+        clearField()
+        sleep(1); shot("h-tools")
+        mic.press(forDuration: 0.9); sleep(1); shot("h-ways")
+        at(176, 585).tap(); sleep(6); shot("h-latin-listening")
+        more.tap()
+        expect("held and chosen, Tunisian comes in Latin letters", "n7eb na7ki m3ak 8odwa", seconds: 20)
+        sleep(5); shot("h-latin")
+        clearField()
+        sleep(1); shot("h-tools-latin")
+        mic.tap(); sleep(6); more.tap()
+        expect("the choice stays for a tap", "n7eb na7ki m3ak 8odwa", seconds: 20)
+        clearField()
+        mic.press(forDuration: 0.9); sleep(1)
+        at(263, 585).tap(); sleep(6); more.tap()
+        expect("Standard Arabic", "أريد أن أتحدث معك غدًا", seconds: 20)
+        clearField()
+        // Slid to in one go, without lifting the finger.
+        mic.press(forDuration: 0.9, thenDragTo: at(349, 585), withVelocity: .slow, thenHoldForDuration: 0.4)
+        sleep(6); shot("h-arabic-listening"); more.tap()
+        expect("back to Arabic with one slide", "ابعثلي voice note توا", seconds: 20)
+        clearField()
+
+        scriptButton.tap(); sleep(2); shot("h-sounds")
+        latinKey("n").tap(); digitKey(7).tap(); for c in "eb" { latinKey(String(c)).tap() }
+        latinKey(" ").tap()
+        for c in "mouch" { latinKey(String(c)).tap() }
+        latinKey(" ").tap()
+        for c in "howa" { latinKey(String(c)).tap() }
+        latinKey(" ").tap()
+        sleep(2)
+        expect("Tunisian in Latin letters is left alone", "N7eb mouch howa ")
+        shot("h-tunisian")
+        clearField()
+        scriptButton.tap(); sleep(2)
+
+        // Two letters of each word touched beyond the edge, on the neighbour.
+        func edge(_ word: String, _ off: [Int: CGFloat]) {
+            for (i, c) in word.enumerated() { key(String(c)).withOffset(CGVector(dx: off[i] ?? 0, dy: 0)).tap() }
+            key(" ").tap()
+            expect("touched beside the keys: \(off.keys.sorted())", word + " ", seconds: 4)
+            clearField()
+        }
+        edge("المفتاح", [3: 23, 6: -22])
+        edge("السلام", [2: 23, 4: -22])
+        edge("العائلة".replacingOccurrences(of: "ئ", with: "ي"), [2: 23])
+        edge("التصليحات", [3: -23, 5: 23])
+    }
+
     func testReal() {
         open()
         reachOurs()

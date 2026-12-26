@@ -66,6 +66,43 @@ enum Tongue: String, Codable, CaseIterable {
 }
 
 /// What the app teaches the keyboard: the key, what it should know about its owner, and how it should look and feel.
+/// Tunisian in Latin letters. No list of words knows it, and corrections made for English would spoil it.
+enum Tunisian {
+    private static let common = Set("""
+    barcha chnowa chnoua chneya chnia tawa tawwa behi bahi mouch mouche chwaya labes houni hedha hedhi hedhom mela yezzi sahbi khouya yaani famma \
+    mafamech nheb kifech kifeh aalech chbik enti ena howa houwa hiya ahna elyoum lyoum bilehi inchallah nchallah hamdoullah brabbi rabbi saha aman \
+    yesser mezelt mazelt chay haja hajet koll kol hatta temma ama bech bch wallah nemchi nkallmek kalmni rabbi yaatik weldi binti flous ommi
+    """.split(separator: " ").map(String.init))
+    private static let english = try? NSRegularExpression(pattern: #"^\d+(st|nd|rd|th|am|pm|h|km|kg|cm|mm|min|gb|mb|x|k|g|m|d|p)$"#)
+
+    static func isIn(_ text: String) -> Bool {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { w in
+            if common.contains(String(w)) { return true }
+            // n7eb, 9olli, 3aslema, but not 3rd or 10km.
+            guard w.contains(where: \.isLetter), w.contains(where: { "235789".contains($0) }) else { return false }
+            let s = String(w)
+            return english?.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) == nil
+        }
+    }
+}
+
+/// The ways the microphone can write what it hears.
+enum Hand: String, CaseIterable {
+    /// As it was said, in Arabic letters.
+    case spoken
+    case standard
+    /// Tunisian in Latin letters and digits.
+    case latin
+
+    var name: String {
+        switch self {
+        case .spoken: "عربي"
+        case .standard: "فصحى"
+        case .latin: "لاتيني"
+        }
+    }
+}
+
 struct Teaching: Codable, Equatable {
     struct Shortcut: Codable, Equatable, Identifiable {
         var id = UUID()

@@ -113,6 +113,8 @@ enum Layout {
             : [row("q w e r t y u i o p"), row("a s d f g h j k l"), [.shift] + row("z x c v b n m") + [.delete]]
     }
     /// Always on top, whatever is under it.
+    /// What the digits stand for where Tunisian is written in Latin letters: n7eb, 9olli, 3aslema.
+    static let sounds = ["2": "ء", "3": "ع", "5": "خ", "6": "ط", "7": "ح", "8": "غ", "9": "ق"]
     static func numbers(_ script: Script) -> [Cap] { row(script == .arabic ? "١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠" : "1 2 3 4 5 6 7 8 9 0") }
     /// Apple's two pages of signs. Its digits are on top already, so in their place come the signs of its second page,
     /// and in the place of those a few that Apple hides.

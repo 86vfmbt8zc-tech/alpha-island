@@ -95,7 +95,7 @@ struct Fix: Equatable {
 /// Correcting, translating, explaining, rewriting, and writing down speech.
 enum Brain {
     private static func who(_ t: Teaching) -> String {
-        var s = "The writer is Tunisian and writes everyday Tunisian Arabic (Derja) in Arabic script, often mixing French, Italian, English or German words."
+        var s = "The writer is Tunisian and writes everyday Tunisian Arabic (Derja), often mixing French, Italian, English or German words. Mostly in Arabic script, sometimes in Latin letters with digits for the sounds French lacks (2 ء, 3 ع, 5 خ, 6 ط, 7 ح, 8 غ, 9 ق), as in n7eb, 9olli, chnowa."
         if !t.name.isEmpty { s += " The writer's name is \(t.name)." }
         if !t.words.isEmpty { s += " These words are correct for this writer, never change them: \(t.words.suffix(150).joined(separator: "، "))." }
         return s
@@ -108,6 +108,7 @@ enum Brain {
     The writer mixes Tunisian with Algerian, Gulf and Levantine words (أبغى، هيك، شو، وش، زي): these are not mistakes.
     Examples: مزال → مازال, الكتيبة (meaning writing) → الكتابة, نحي (meaning I come) → نجي.
     Rules: keep the dialect, never turn it into Standard Arabic and never suggest a synonym. \
+    Tunisian in Latin letters (n7eb, barcha, mouch, 5edma) has no fixed spelling: it is never a mistake. \
     Leaving out hamza, diacritics or punctuation is NOT a mistake. Names are not mistakes. Ignore the last word if it looks unfinished.
     """
 
@@ -187,11 +188,30 @@ enum Brain {
         return line
     }
 
-    static func transcribe(_ wav: Data, _ t: Teaching) async throws -> String {
-        let system = who(t) + """
+    private static func manner(_ hand: Hand) -> String {
+        switch hand {
+        case .spoken: """
          Write down exactly what is said in the recording, as a message ready to send. \
         Write every word in the script of the language it was spoken in: Tunisian and Arabic in Arabic script, and English, French, Italian or German words in Latin letters with their correct spelling (for example voice, keyboard, rendez-vous), even inside one sentence. \
-        Keep the dialect, do not translate and do not answer. Drop hesitations and repeated false starts. Add light punctuation. \
+        Keep the dialect, do not translate and do not answer.
+        """
+        case .standard: """
+         Write what is said in the recording as a message ready to send in clear, correct Modern Standard Arabic (الفصحى), whatever dialect or language it was spoken in. \
+        Arabic script only, no diacritics. Keep the meaning, the tone, names and numbers. Add nothing and do not answer.
+        """
+        case .latin: """
+         Write down exactly what is said in the recording, as a message ready to send, the way Tunisians text in Latin letters. \
+        Not one Arabic letter. Tunisian and Arabic words in Latin letters by their sound: 3 for ع, 7 for ح, 9 for ق, 5 for خ, 8 for غ, 2 for a hamza that is heard, ch for ش, ou for the long و, t for ط, g for ڨ. \
+        French, English, Italian or German words keep their own correct spelling. Lower case, short everyday spellings. \
+        For example نحب نحكي معاك غدوة is n7eb na7ki m3ak 8odwa, قلّي وين راك توّا is 9olli win rak tawa, عندي برشة خدمة is 3andi barcha 5edma. \
+        Keep the dialect, do not translate and do not answer.
+        """
+        }
+    }
+
+    static func transcribe(_ wav: Data, _ hand: Hand, _ t: Teaching) async throws -> String {
+        let system = who(t) + manner(hand) + """
+         Drop hesitations and repeated false starts. Add light punctuation. \
         If nobody speaks, answer with the single character -.
         Answer with the text only.
         """

@@ -20,7 +20,11 @@ def answer(system: str, parts: list) -> str:
     if "Write down exactly" in system:
         with open("/tmp/kb-heard.wav", "wb") as f:
             f.write(base64.b64decode(parts[-1]["inlineData"]["data"]))
+        if "Latin letters by their sound" in system:
+            return "n7eb na7ki m3ak 8odwa"
         return "ابعثلي voice note توا"
+    if "Modern Standard Arabic (الفصحى)" in system:
+        return "أريد أن أتحدث معك غدًا"
     if "Listen to the recording" in system:
         return json.dumps({"said": "نجي بعد ساعة", "out": "Ich komme in einer Stunde"}, ensure_ascii=False)
     if "Translate what they copied" in system:

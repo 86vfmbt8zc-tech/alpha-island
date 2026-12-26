@@ -66,7 +66,7 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY=$([ $L = dark ] && echo "testPlanes testMore testNew testFast testKeeps" || echo "testLook testArrival testReal testPlanes testOld")
+          ONLY=$([ $L = dark ] && echo "testPlanes testMore testNew testFast testKeeps" || echo "testLook testArrival testReal testPlanes testOld testHands")
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
