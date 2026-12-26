@@ -133,7 +133,7 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
         back.setTitle(Layout.lettersLabel(script), for: .normal)
         back.titleLabel?.font = .systemFont(ofSize: 18)
-        back.tintColor = .label
+        back.tintColor = Palette.text
         back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
         colour.addAction(UIAction { [weak self] _ in self?.nextLook() }, for: .touchUpInside)
         for v in [back, tabs, colour] { addSubview(v) }

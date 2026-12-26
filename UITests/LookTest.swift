@@ -66,12 +66,15 @@ final class LookTest: XCTestCase {
         XCTAssertTrue(app.buttons["المفتاح يعمل"].firstMatch.waitForExistence(timeout: 20), "the app tries the key")
         shot("home")
         app.swipeUp(); sleep(1); shot("home-more")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'الألوان والمعاينة'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'الشكل والصوت'")).firstMatch.tap()
         _ = app.otherElements["preview"].waitForExistence(timeout: 20)
         sleep(1); shot("preview-light")
         at(30, row(3)).tap(); sleep(1); shot("preview-digits")
         at(30, row(2)).tap(); sleep(1); shot("preview-symbols")
         at(30, row(3)).tap()
+        for t in ["tw-black"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
+        app.buttons["sound.typer"].tap(); sleep(1); shot("theme-sound")
+        app.buttons["sound.typer"].swipeUp(); sleep(1); app.buttons["sound.velvet"].swipeUp(); sleep(1)
         for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
         app.buttons["theme.apple"].tap()
         app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
@@ -105,7 +108,7 @@ final class LookTest: XCTestCase {
     private var second: XCUICoordinate { at(176, 585) }
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
-    private func tab(_ i: Int) -> XCUICoordinate { at(300 - CGFloat(i) * 80, row(3)) }
+    private func tab(_ i: Int) -> XCUICoordinate { at(329.5 - CGFloat(i) * 73, row(3)) }
     private var mic: XCUICoordinate { at(176, 585) }
     private var voice: XCUICoordinate { at(263, 585) }
     /// Where it is both at rest and beside the way back.
@@ -148,9 +151,9 @@ final class LookTest: XCTestCase {
         }
     }
 
-    private func open() {
+    private func open(_ more: [String] = []) {
         // A long list of words makes a settings line of several thousand letters, the hardest case for the hand-over.
-        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.mail", "amine@example.com", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")]
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.mail", "amine@example.com", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")] + more
         app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
         _ = field.waitForExistence(timeout: 20)
@@ -447,6 +450,73 @@ final class LookTest: XCTestCase {
         sleep(1); shot("7-dictated")
     }
 
+    /// Every look with pictures, chosen on the keyboard itself, in both alphabets and with a key held; and the sounds.
+    func testSkins() {
+        open(["-lawha.theme", "apple", "-lawha.sound", ""])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3)
+        var asked = false
+        func page() {
+            walletButton.tap(); sleep(2)
+            if !asked { allowPaste(); asked = true }
+            tab(1).tap(); sleep(1)
+        }
+        func back() { at(30, row(3)).tap(); sleep(1) }
+        // Apple's stands right after them, so the way leads through all ten from the last to the first.
+        for (i, n) in ["marble", "leaf", "door", "arches", "kairouan", "mech", "tw-marble", "tw-royal", "tw-green", "tw-black"].enumerated() {
+            page()
+            if i == 0 { shot("s-page") }
+            at(371, 663).tap(); sleep(1)
+            if i == 1 || i == 7 { shot("s-\(n)-page") }
+            back(); shot("s-\(n)")
+            hold(key("م"), "s-\(n)-held")
+            hold(key(" "), "s-\(n)-space")
+            clearField()
+            for c in "الس" { key(String(c)).tap() }
+            sleep(1); shot("s-\(n)-words")
+            clearField()
+            scriptButton.tap(); sleep(1); shot("s-\(n)-english")
+            if i % 3 == 0 {
+                at(30, row(3)).tap(); sleep(1); shot("s-\(n)-digits")
+                at(30, row(3)).tap(); sleep(1)
+            }
+            scriptButton.tap(); sleep(1)
+            if i % 4 == 1 {
+                at(85, row(3)).tap(); sleep(2); shot("s-\(n)-emoji"); back()
+                walletButton.tap(); sleep(2); shot("s-\(n)-wallet"); back()
+                lang.tap(); sleep(2); shot("s-\(n)-tongues"); back()
+                mic.press(forDuration: 0.9); sleep(1); shot("s-\(n)-ways"); more.tap(); sleep(1)
+                mic.tap(); sleep(4); shot("s-\(n)-listening"); more.tap(); sleep(4); shot("s-\(n)-translated")
+                clearField()
+            }
+        }
+        page()
+        for (n, x, y) in [("typer", 392, 809), ("office", 304, 767), ("blue", 304, 809), ("brown", 216, 767), ("red", 216, 809)] as [(String, CGFloat, CGFloat)] {
+            at(x, y).tap(); sleep(2); shot("s-sound-\(n)")
+        }
+        at(400, row(3)).tap(); sleep(2); shot("s-loud")
+        back()
+        type("نكتب والصوت معايا "); expect("typed with sound", "نكتب والصوت معايا ")
+        delete.press(forDuration: 3)
+        // The app takes over what was chosen here.
+        app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
+    }
+
+    /// A keyboard that starts with a look on, as it does every day: how soon it is there, and how much memory it takes.
+    func testDressed() {
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", "tw-royal", "-lawha.sound", "typer"]
+        app.launch()
+        app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+        _ = field.waitForExistence(timeout: 20)
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3); shot("w-start")
+        type("نحب نكتب بالآلة الكاتبة هذي ".replacingOccurrences(of: "آ", with: "ا")); sleep(1); shot("w-typed")
+        expect("typed on the typewriter", "نحب نكتب بالالة الكاتبة هذي ")
+        sleep(5)
+    }
+
     func testPlanes() {
         open()
         reachOurs()
@@ -600,7 +670,7 @@ final class LookTest: XCTestCase {
         for c in ["س", "ل", "ا", "م"] { key(c).tap() }
         sleep(3); more.tap(); sleep(1)
         walletButton.tap(); sleep(2); allowPaste()
-        tab(1).tap(); sleep(2); shot("r-fonts")
+        tab(2).tap(); sleep(2); shot("r-fonts")
         at(408, row(3)).tap(); sleep(1); at(408, row(3)).tap(); sleep(2); shot("r-fonts-gold")
         at(330, 640).tap(); sleep(3); shot("r-picked")
         expect("the line makes room for its picture", "")
@@ -618,7 +688,7 @@ final class LookTest: XCTestCase {
         pasteFromStrip()
         sleep(3); more.tap(); sleep(1)
         walletButton.tap(); sleep(2); allowPaste()
-        tab(1).tap(); sleep(2); shot("r-sentence")
+        tab(2).tap(); sleep(2); shot("r-sentence")
         at(330, 760).press(forDuration: 0.05, thenDragTo: at(330, 590), withVelocity: .slow, thenHoldForDuration: 0.3); sleep(1); shot("r-sentence-more")
         at(110, 640).tap(); sleep(3)
         field.press(forDuration: 1.2); sleep(1)
@@ -684,7 +754,7 @@ final class LookTest: XCTestCase {
 
         type("سلام"); sleep(3)
         more.tap(); sleep(1); shot("t-tools"); walletButton.tap(); sleep(2); allowPaste(); shot("t-wallet")
-        tab(2).tap(); sleep(1); shot("t-style")
+        tab(3).tap(); sleep(1); shot("t-style")
         at(329, 645).tap()
         expect("another manner", "تحية طيبة وبعد")
         sleep(1); shot("t-restyled")

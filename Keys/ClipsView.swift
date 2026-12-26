@@ -52,10 +52,10 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             self?.clips.clear()
             self?.editing = false
         }, for: .touchUpInside)
-        for b in [back, edit] { b.tintColor = .label }
+        for b in [back, edit] { b.tintColor = Palette.text }
         empty.text = "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
         empty.font = .systemFont(ofSize: 15)
-        empty.textColor = .secondaryLabel
+        empty.textColor = Palette.dim
         empty.textAlignment = .center
         empty.numberOfLines = 0
         for v in [back, edit, clear, tabs, empty] { addSubview(v) }
@@ -152,7 +152,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             label.font = .systemFont(ofSize: 13)
             label.textColor = Palette.ink
             picture.contentMode = .scaleAspectFill
-            pinned.tintColor = .secondaryLabel
+            pinned.tintColor = Palette.theme.key == nil ? .secondaryLabel : Palette.ink.withAlphaComponent(0.6)
             pin.configuration = Self.round("pin.fill", .systemBlue)
             remove.configuration = Self.round("trash", .systemRed)
             pin.addAction(UIAction { [weak self] _ in self?.onPin?() }, for: .touchUpInside)

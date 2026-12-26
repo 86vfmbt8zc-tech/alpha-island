@@ -140,6 +140,7 @@ final class KeyboardVC: UIInputViewController {
             guard let self else { return }
             self.show(.listening(self.interprets ? "إلى \(self.tongue.into)" : Store.hand == .spoken ? nil : Store.hand.name))
         }
+        Clicker.shared.isMuted = { [weak self] in self?.recorder.isOn ?? false }
         recorder.onLevel = { [weak self] in self?.board.strip.level($0) }
         recorder.onEnded = { [weak self] in self?.microphoneFailed($0) }
         recorder.onFull = { [weak self] in self?.finishDictation() }
@@ -396,14 +397,16 @@ final class KeyboardVC: UIInputViewController {
     /// The colours, and whether the keys can be felt.
     private func dress() {
         board.keys.haptic = teaching.haptic && full
+        // iOS lets a keyboard be heard only with full access.
+        Clicker.shared.load(full ? teaching.sound : "", loud: teaching.loud)
         let theme = Theme.named(teaching.theme)
-        guard theme != Palette.theme || !dressed else { return }
+        // iOS keeps several keyboards in one process, and the look belongs to all of them: each knows which one it has on itself.
+        guard theme != Palette.theme || wears != theme.id else { return }
         Palette.theme = theme
-        dressed = true
-        board.keys.recolour()
-        board.strip.recolour()
+        wears = theme.id
+        board.recolour()
     }
-    private var dressed = false
+    private var wears: String?
 
     /// A copied key, or a copied settings line. A bare key is taken by itself only when there is none yet.
     private func learnCopied(_ text: String, asked: Bool = false) {
@@ -1237,7 +1240,7 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func wallet() {
-        if board.page is ClipsView || board.page is FontsView || board.page is StyleView { return board.cover(with: nil) }
+        if board.page is ClipsView || board.page is FontsView || board.page is StyleView || board.page is LooksView { return board.cover(with: nil) }
         guard full else { return idle() }
         openClips()
         if Clips.shared.hasUnread { readCopied() }
@@ -1255,11 +1258,31 @@ final class KeyboardVC: UIInputViewController {
         switch t {
         case .wallet: openClips()
         case .fonts: openFonts()
+        case .looks: openLooks()
         case .style:
             let v = StyleView(script: script, onTab: { [weak self] in self?.open($0) }) { [weak self] in self?.restyle($0) }
             v.onLetters = { [weak self] in self?.board.cover(with: nil) }
             board.cover(with: v)
         }
+    }
+
+    private func openLooks() {
+        let v = LooksView(script: script, theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, onTab: { [weak self] in self?.open($0) }) { [weak self] theme, sound, loud in
+            guard let self else { return }
+            let other = sound != self.teaching.sound || loud != self.teaching.loud
+            var t = self.teaching
+            (t.theme, t.sound, t.loud) = (theme, sound, loud)
+            self.take(t)
+            // The app keeps its own copy: it looks here for what was chosen on the keyboard.
+            if !t.key.isEmpty { Self.aside.async { Vault.write(t) } }
+            guard other else { return }
+            Clicker.shared.load(self.full ? sound : "", loud: loud) {
+                Clicker.shared.play(.letter("ا"), down: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false) } }
+            }
+        }
+        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        board.cover(with: v)
     }
 
     // MARK: What was copied, in Arabic

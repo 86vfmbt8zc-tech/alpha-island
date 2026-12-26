@@ -1,19 +1,19 @@
 import UIKit
 
 /// What covers the keys for a moment. Each has the way back to the letters at the bottom left, where the emoji page has it.
-class PageView: UIView {
+class PageView: UIView, Dressed {
     var onLetters: (() -> Void)?
     fileprivate let back = UIButton(type: .system)
     fileprivate let scroll = UIScrollView()
     /// The room above the bottom row.
-    fileprivate var room: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.row(3, bounds.width) - 4) }
+    var room: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.row(3, bounds.width) - 4) }
 
     init(script: Script) {
         super.init(frame: .zero)
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
         back.setTitle(Layout.lettersLabel(script), for: .normal)
         back.titleLabel?.font = .systemFont(ofSize: 18)
-        back.tintColor = .label
+        back.tintColor = Palette.text
         back.accessibilityIdentifier = "letters"
         back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
         scroll.keepEdgesClear()
@@ -32,8 +32,11 @@ class PageView: UIView {
         back.frame = CGRect(x: Metrics.margin, y: Metrics.row(3, w), width: 56, height: Metrics.keyHeight(w))
     }
 
+    /// Takes the colours of the look.
+    func dress() { back.tintColor = Palette.text }
+
     /// A flat key with words on it.
-    fileprivate static func key(_ title: String, _ size: CGFloat = 16, chosen: Bool = false, _ act: @escaping () -> Void) -> UIButton {
+    static func key(_ title: String, _ size: CGFloat = 16, chosen: Bool = false, _ act: @escaping () -> Void) -> UIButton {
         var c = UIButton.Configuration.plain()
         c.title = title
         c.baseForegroundColor = chosen ? .white : Palette.ink
@@ -81,12 +84,12 @@ final class TonguesView: PageView {
     }
 }
 
-/// The three pages behind the copy button.
+/// The pages behind the copy button.
 enum Tab: Int, CaseIterable {
-    case wallet, fonts, style
+    case wallet, looks, fonts, style
 
     static func control(_ now: Tab, _ change: @escaping (Tab) -> Void) -> UISegmentedControl {
-        let c = UISegmentedControl(items: ["المحفظة", "الخطوط", "الأسلوب"])
+        let c = UISegmentedControl(items: ["المحفظة", "المظهر", "الخطوط", "الأسلوب"])
         c.semanticContentAttribute = .forceRightToLeft
         c.selectedSegmentIndex = now.rawValue
         c.accessibilityIdentifier = "tabs"
@@ -95,7 +98,7 @@ enum Tab: Int, CaseIterable {
     }
 
     static func place(_ c: UISegmentedControl, in w: CGFloat) {
-        c.frame = CGRect(x: w / 2 - 120, y: Metrics.row(3, w) + Metrics.keyHeight(w) / 2 - 16, width: 240, height: 32)
+        c.frame = CGRect(x: w / 2 - 146, y: Metrics.row(3, w) + Metrics.keyHeight(w) / 2 - 16, width: 292, height: 32)
     }
 }
 
@@ -141,7 +144,7 @@ final class LetterView: PageView {
     override init(script: Script) {
         super.init(script: script)
         label.numberOfLines = 0
-        label.textColor = .label
+        label.textColor = Palette.text
         scroll.addSubview(label)
         addSubview(spinner)
         spinner.startAnimating()
@@ -156,7 +159,7 @@ final class LetterView: PageView {
         p.alignment = .right
         p.lineSpacing = 5
         // A few words stand large; a long letter has to fit.
-        label.attributedText = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: text.count < 90 ? 22 : 18), .foregroundColor: UIColor.label, .paragraphStyle: p])
+        label.attributedText = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: text.count < 90 ? 22 : 18), .foregroundColor: Palette.text, .paragraphStyle: p])
         label.accessibilityIdentifier = "meaning"
         setNeedsLayout()
     }
@@ -165,7 +168,7 @@ final class LetterView: PageView {
         spinner.stopAnimating()
         label.text = why
         label.textAlignment = .center
-        label.textColor = .secondaryLabel
+        label.textColor = Palette.dim
         setNeedsLayout()
     }
 
