@@ -383,24 +383,24 @@ final class LookTest: XCTestCase {
     }
 
     func testBack() {
-        for n in 0..<7 {
-            if n > 0 { app.terminate(); sleep(2) }
+        var hits = 0
+        for (n, gap) in [900_000, 500_000, 1_200_000, 900_000, 700_000, 900_000, 500_000, 900_000].enumerated() where hits < 2 {
+            if n > 0 { app.terminate(); sleep(1) }
             open()
             if n == 0 { reachOurs() }
             clearField()
             type("من"); sleep(1)
-            XCUIDevice.shared.press(.home); usleep(900_000); app.activate(); sleep(4)
-            let up = app.keyboards.firstMatch.exists
-            shot("b-\(n)-back")
-            for _ in 0..<3 { key("س").tap(); usleep(500_000) }
-            sleep(1)
-            let first = text
-            field.tap(); sleep(3)
-            shot("b-\(n)-tapped")
-            for _ in 0..<3 { key("ب").tap(); usleep(500_000) }
-            sleep(1)
-            note("round \(n), keyboard seen \(up): «\(first)» then «\(text)»")
-            shot("b-\(n)-typed")
+            XCUIDevice.shared.press(.home); usleep(UInt32(gap)); app.activate(); sleep(4)
+            key("س").tap(); sleep(2)
+            guard text == "من" else { note("round \(n): awake «\(text)»"); continue }
+            hits += 1
+            for (k, c) in ["ب", "ت", "ل"].enumerated() { key(c).tap(); sleep(2); note("round \(n), way \(k + 2): «\(text)»") }
+            key("ع").tap(); sleep(3); shot("b-\(n)-dismissed"); note("round \(n), way 5: «\(text)»")
+            field.tap(); sleep(3); shot("b-\(n)-again")
+            key("ق").tap(); sleep(2); note("round \(n), after closing: «\(text)»")
+            key("ف").tap(); sleep(5); shot("b-\(n)-ended"); note("round \(n), way 7: «\(text)»")
+            key("ي").tap(); sleep(2); note("round \(n), new process without a tap: «\(text)»")
+            field.tap(); sleep(3); key("ك").tap(); sleep(2); shot("b-\(n)-last"); note("round \(n), after a tap: «\(text)»")
         }
     }
 

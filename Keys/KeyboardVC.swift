@@ -98,24 +98,26 @@ final class KeyboardVC: UIInputViewController {
 
     #if DEBUG
     private var left = false
-    private func wake() {
-        let d = UserDefaults.standard, v = d.integer(forKey: "lawha.variant")
-        d.set(v + 1, forKey: "lawha.variant")
-        d.synchronize()
-        NSLog("lawha host waking, way %d", v)
-        switch v {
-        case 1:
-            primaryLanguage = "en"
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.primaryLanguage = "ar" } }
+    private var asleep = false, tries = 0
+    private func wake() { (asleep, tries) = (true, 0); NSLog("lawha host asleep") }
+    /// Before every letter another way, so that one sleeping keyboard goes through all of them.
+    private func tryWaking() {
+        guard asleep else { return }
+        tries += 1
+        NSLog("lawha host waking, way %d", tries)
+        switch tries {
         case 2:
             textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
             textDocumentProxy.adjustTextPosition(byCharacterOffset: 1)
-        case 3: dismissKeyboard()
-        case 4:
+        case 3:
             let was = hasDictationKey
             hasDictationKey = !was
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.hasDictationKey = was } }
-        case 5: exit(0)
+            hasDictationKey = was
+        case 4:
+            textDocumentProxy.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0))
+            textDocumentProxy.unmarkText()
+        case 5: dismissKeyboard()
+        case 7: exit(0)
         default: break
         }
     }
@@ -793,6 +795,9 @@ final class KeyboardVC: UIInputViewController {
                 textDocumentProxy.insertText(s + " ")
                 (last.gone, last.come) = (" ", s + " ")
             } else {
+                #if DEBUG
+                tryWaking()
+                #endif
                 textDocumentProxy.insertText(s)
                 #if DEBUG
                 NSLog("lawha typed %@ up %d id %@ now «%@» trait %d", s, isUp ? 1 : 0, String(textDocumentProxy.documentIdentifier.uuidString.prefix(6)), textDocumentProxy.documentContextBeforeInput ?? "nil", textDocumentProxy.keyboardType?.rawValue ?? -1)
