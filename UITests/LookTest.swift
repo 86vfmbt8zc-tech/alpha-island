@@ -286,6 +286,8 @@ final class LookTest: XCTestCase {
         func check(_ what: String, latin: Bool) {
             clearField()
             place.tap(); sleep(2)
+            // iOS keeps a tap for itself when it closes the menu of the field.
+            if text.isEmpty { place.tap(); sleep(2) }
             let ok = text.count == 1 && text.first!.isASCII == latin
             shot("w-\(what.replacingOccurrences(of: " ", with: "-"))")
             note("\(ok ? "ok  " : "FAIL") \(what), \(latin ? "English" : "Arabic") as it was left: «\(text)»")
