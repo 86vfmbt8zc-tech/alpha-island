@@ -400,12 +400,13 @@ final class KeyboardVC: UIInputViewController {
         // iOS lets a keyboard be heard only with full access.
         Clicker.shared.load(full ? teaching.sound : "", loud: teaching.loud)
         let theme = Theme.named(teaching.theme)
-        guard theme != Palette.theme || !dressed else { return }
+        // iOS keeps several keyboards in one process, and the look belongs to all of them: each knows which one it has on itself.
+        guard theme != Palette.theme || wears != theme.id else { return }
         Palette.theme = theme
-        dressed = true
+        wears = theme.id
         board.recolour()
     }
-    private var dressed = false
+    private var wears: String?
 
     /// A copied key, or a copied settings line. A bare key is taken by itself only when there is none yet.
     private func learnCopied(_ text: String, asked: Bool = false) {

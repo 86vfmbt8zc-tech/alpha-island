@@ -13,6 +13,8 @@ final class Clicker {
     private var sounds: [String: SystemSoundID] = [:]
     private var last = 0
     private var turn = 0
+    private var isLoading = false
+    private var waiting: [() -> Void] = []
     private nonisolated static let line = DispatchQueue(label: "lawha.click", qos: .userInitiated)
     /// The first sound after a rest may keep whoever asks for it waiting; the keys must not be the ones who wait.
     private nonisolated static let voice = DispatchQueue(label: "lawha.click.voice", qos: .userInteractive)
@@ -22,7 +24,13 @@ final class Clicker {
 
     /// Brings the clips of a sound. They are ready a moment later; until then the old ones are heard.
     func load(_ pack: String, loud: Int, then: (() -> Void)? = nil) {
-        guard pack != self.pack || loud != self.loud || pack.isEmpty != sounds.isEmpty else { then?(); return }
+        if pack == self.pack, loud == self.loud, isLoading || pack.isEmpty == sounds.isEmpty {
+            // On its way or here already.
+            if isLoading, let then { waiting.append(then) } else { then?() }
+            return
+        }
+        waiting = then.map { [$0] } ?? []
+        isLoading = true
         (self.pack, self.loud) = (pack, loud)
         turn += 1
         let mine = turn, gain = Self.levels[min(max(0, loud), 2)]
@@ -36,7 +44,11 @@ final class Clicker {
                     #if DEBUG
                     if self.turn == mine { NSLog("lawha click: %@ has %d clips", pack, found.count) }
                     #endif
-                    then?()
+                    guard self.turn == mine else { return }
+                    self.isLoading = false
+                    let all = self.waiting
+                    self.waiting = []
+                    for w in all { w() }
                 }
             }
         }
