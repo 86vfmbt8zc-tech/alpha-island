@@ -178,6 +178,7 @@ final class KeyboardVC: UIInputViewController {
         isUp = true
         cameUp = Date()
         full = hasFullAccess
+        recall()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
         (fixes, options, quick) = ([], [], [])
@@ -960,12 +961,27 @@ final class KeyboardVC: UIInputViewController {
     // MARK: Alphabets
 
     private func changeScript() {
-        script = script.other
-        Store.setScript(script)
-        board.cover(with: nil)
-        board.keys.script = script
-        board.strip.setScript(script)
+        Store.setScript(script.other)
+        use(script.other)
         capitals()
+    }
+
+    private func use(_ s: Script) {
+        script = s
+        board.cover(with: nil)
+        board.keys.script = s
+        board.strip.setScript(s)
+    }
+
+    /// Everything stays as it was left. iOS makes keyboards ahead of time and holds on to old ones, so the one that comes up
+    /// may never have heard of what was chosen in another.
+    private func recall() {
+        if Store.script() != script { use(Store.script()) }
+        let (t, on) = (Store.tongue(), Store.translates)
+        if t != tongue || on != translates {
+            (tongue, translates) = (t, on)
+            board.strip.setLang(t.name, on: on)
+        }
     }
 
     /// English sentences start with a capital, unless the field says otherwise.
