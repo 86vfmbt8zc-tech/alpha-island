@@ -278,6 +278,42 @@ final class LookTest: XCTestCase {
         sleep(2)
     }
 
+    /// The alphabet stays as it was left, whatever happens in between.
+    func testKeeps() {
+        open()
+        reachOurs()
+        let place = latinKey("q")   // another letter in Arabic
+        func check(_ what: String, latin: Bool) {
+            clearField()
+            place.tap(); sleep(2)
+            let ok = text.count == 1 && text.first!.isASCII == latin
+            shot("w-\(what.replacingOccurrences(of: " ", with: "-"))")
+            note("\(ok ? "ok  " : "FAIL") \(what), \(latin ? "English" : "Arabic") as it was left: «\(text)»")
+            clearField()
+        }
+        func away() { XCUIDevice.shared.press(.home); sleep(4); app.activate(); sleep(4); if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) } }
+        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
+        clearField()
+        scriptButton.tap(); sleep(2)
+        check("right after the switch", latin: true)
+        away()
+        check("home and back", latin: true)
+        old.launch(); sleep(4); old.textViews["old"].tap(); sleep(5)
+        app.activate(); sleep(4)
+        if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
+        check("through another app", latin: true)
+        scriptButton.tap(); sleep(2)
+        check("switched back", latin: false)
+        away()
+        check("home and back again", latin: false)
+        scriptButton.tap(); sleep(2)
+        app.terminate(); sleep(2)
+        open()
+        check("app closed and opened", latin: true)
+        scriptButton.tap(); sleep(2)
+        check("at the end", latin: false)
+    }
+
     func testReal() {
         open()
         reachOurs()

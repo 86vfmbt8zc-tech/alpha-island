@@ -173,6 +173,7 @@ final class KeyboardVC: UIInputViewController {
         let start = CACurrentMediaTime()
         defer { NSLog("lawha appears in %.1f ms", (CACurrentMediaTime() - start) * 1000) }
         Stalls.watch()
+        NSLog("lawha alphabet: this one has %@, chosen last %@", script.rawValue, Store.script().rawValue)
         #endif
         isUp = true
         cameUp = Date()
