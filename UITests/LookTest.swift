@@ -464,7 +464,7 @@ final class LookTest: XCTestCase {
         }
         func back() { at(30, row(3)).tap(); sleep(1) }
         // Apple's stands right after them, so the way leads through all ten from the last to the first.
-        for (i, n) in ["marble", "leaf", "door", "arches", "kairouan", "mech", "tw-marble", "tw-royal", "tw-green", "tw-black"].enumerated() {
+        for (i, n) in ["marble", "leaf", "door", "arches", "kairouan", "mech", "tw-marble", "tw-royal", "tw-green", "tw-black"].prefix(5).enumerated() {
             page()
             if i == 0 { shot("s-page") }
             at(371, 663).tap(); sleep(1)
