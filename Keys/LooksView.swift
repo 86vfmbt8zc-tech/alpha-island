@@ -72,8 +72,9 @@ final class LooksView: PageView {
         for c in cards { c.dress(chosen: c.theme.id == now.theme) }
         for k in moves + sounds { k.removeFromSuperview() }
         moves = ([(Move.any, "كل مرة حركة"), ("", "بلا حركة")] + Move.allCases.map { ($0.id, $0.name) }).map { id, name in
-            let k = Self.key(name, 13, chosen: id == now.motion) { [weak self] in self?.move(id, name) }
-            k.configuration?.contentInsets = .init(top: 2, leading: 2, bottom: 2, trailing: 2)
+            let k = Self.key(name, 12.5, chosen: id == now.motion) { [weak self] in self?.move(id, name) }
+            // Every name has to stand whole on a sixth of the width.
+            k.configuration?.contentInsets = .zero
             k.accessibilityIdentifier = "move.\(id.isEmpty ? "none" : id)"
             return k
         }

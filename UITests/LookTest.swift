@@ -526,6 +526,25 @@ final class LookTest: XCTestCase {
         }
     }
 
+    /// Another move each time the keyboard comes up.
+    func testAnother() {
+        open(["-lawha.theme", "glass", "-lawha.motion", "any"])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        for i in 0..<5 {
+            sleep(3)
+            for c in "سلا" { key(String(c)).tap() }
+            shot("n-\(i)")
+            clearField()
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+            app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+            _ = field.waitForExistence(timeout: 20)
+            sleep(2)
+        }
+        walletButton.tap(); sleep(2); allowPaste()
+        tab(1).tap(); sleep(1); part(1).tap(); sleep(1); shot("n-moves")
+    }
+
     /// Writing with a move on, fast, on the real keyboard: nothing may be lost, and nothing may pile up.
     func testLively() {
         for (theme, m) in [("tw-royal", "colours"), ("night", "keys"), ("glass", "aurora"), ("tw-black", "fly")] {

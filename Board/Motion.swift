@@ -212,19 +212,23 @@ final class Motion {
     /// Lets something move from one moment to another, seen at `n` moments between.
     func run(_ l: CALayer, in host: Host, _ t0: CGFloat, _ t1: CGFloat, _ n: Int = 10, _ f: (CGFloat) -> At) {
         guard t1 > t0 else { return }
-        var moves: [NSValue] = [], fades: [NSNumber] = []
+        var moves: [CGAffineTransform] = [], fades: [NSNumber] = []
         moves.reserveCapacity(n + 1)
         fades.reserveCapacity(n + 1)
         for i in 0...n {
             let s = f(t0 + (t1 - t0) * CGFloat(i) / CGFloat(n))
             let c = cos(s.rot), d = sin(s.rot)
-            let m = CGAffineTransform(a: c * s.sx, b: d * s.sx, c: -d * s.sy, d: c * s.sy, tx: s.x, ty: s.y)
-            moves.append(NSValue(caTransform3D: CATransform3DMakeAffineTransform(m)))
+            moves.append(CGAffineTransform(a: c * s.sx, b: d * s.sx, c: -d * s.sy, d: c * s.sy, tx: s.x, ty: s.y))
             fades.append(NSNumber(value: Double(clamp(s.a))))
         }
         l.position = .zero
         l.opacity = 0
-        play(l, "transform", moves, t0, t1)
+        // What stays in its place, a lamp under a key, only has to be told once where that is.
+        if moves.allSatisfy({ $0 == moves[0] }) {
+            l.setAffineTransform(moves[0])
+        } else {
+            play(l, "transform", moves.map { NSValue(caTransform3D: CATransform3DMakeAffineTransform($0)) }, t0, t1)
+        }
         play(l, "opacity", fades, t0, t1)
         tree(host).addSublayer(l)
     }

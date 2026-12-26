@@ -154,15 +154,15 @@ extension Motion {
         let h = turn * 67 + rnd(0, 20)
         for o in keys?.places ?? [] {
             let d = hypot(o.x - k.x, o.y - k.y)
-            guard d < 270 else { continue }
+            guard d < 250 else { continue }
             let c = hue(h + d * 0.95), t0 = d * 2.6, l = 900 - d * 1.2, a = exp(-d / 190)
             func strength(_ t: CGFloat) -> CGFloat { out((t - t0) / 90) * pow(max(0, 1 - (t - t0) / l), 1.5) * a }
-            spot(glow(c), in: .under, t0, t0 + l, 8, wide: o.w / o.h * 0.98 + 0.08) { t in (o.x, o.y, 37, strength(t) * 1.15) }
-            spot(glow(c), in: .mid, t0, t0 + l, 8, wide: o.w / o.h) { t in (o.x, o.y, 26, strength(t) * 0.26) }
+            spot(glow(c), in: .under, t0, t0 + l, 7, wide: o.w / o.h * 0.98 + 0.08) { t in (o.x, o.y, 37, strength(t) * 1.15) }
+            spot(glow(c), in: .mid, t0, t0 + l, 5, wide: o.w / o.h) { t in (o.x, o.y, 26, strength(t) * 0.26) }
             let r = CALayer()
             r.bounds = CGRect(x: 0, y: 0, width: o.w + 6, height: o.h + 11)
             r.backgroundColor = c.white(0.12).cg()
-            run(r, in: .glint, t0, t0 + l, 8) { t in At(x: o.x, y: o.y, a: strength(t) * 1.5) }
+            run(r, in: .glint, t0, t0 + l, 7) { t in At(x: o.x, y: o.y, a: strength(t) * 1.5) }
         }
     }
 
