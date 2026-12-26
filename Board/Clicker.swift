@@ -71,7 +71,7 @@ final class Clicker {
                         raw.storeBytes(of: Int16(Float(v) * gain).littleEndian, toByteOffset: i, as: Int16.self)
                     }
                 }
-                url = to.appendingPathComponent("\(name).wav")
+                url = to.appendingPathComponent("\(pack)-\(Int(gain * 100))-\(name).wav")
                 guard (try? data.write(to: url, options: .atomic)) != nil else { continue }
             }
             var id: SystemSoundID = 0
