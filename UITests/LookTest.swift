@@ -151,9 +151,9 @@ final class LookTest: XCTestCase {
         }
     }
 
-    private func open() {
+    private func open(_ more: [String] = []) {
         // A long list of words makes a settings line of several thousand letters, the hardest case for the hand-over.
-        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.mail", "amine@example.com", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")]
+        app.launchArguments = ["-lawha.key", "test-key", "-lawha.name", "أمين", "-lawha.mail", "amine@example.com", "-lawha.words", (1...60).map { "كلمة\($0)" }.joined(separator: "،")] + more
         app.launch()
         app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
         _ = field.waitForExistence(timeout: 20)
@@ -452,7 +452,7 @@ final class LookTest: XCTestCase {
 
     /// Every look with pictures, chosen on the keyboard itself, in both alphabets and with a key held; and the sounds.
     func testSkins() {
-        open()
+        open(["-lawha.theme", "apple", "-lawha.sound", ""])
         reachOurs()
         guard text.isEmpty else { return XCTFail("not our keyboard") }
         sleep(3)
