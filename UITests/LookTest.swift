@@ -374,7 +374,7 @@ final class LookTest: XCTestCase {
         edge("المفتاح", [3: 23, 6: -22])
         edge("السلام", [2: 23, 4: -22])
         edge("العائلة".replacingOccurrences(of: "ئ", with: "ي"), [2: 23])
-        edge("التصليحات", [3: -23, 5: 23])
+        edge("المطبخ", [2: 23, 4: -23])
     }
 
     func testReal() {

@@ -284,6 +284,8 @@ final class KeyboardVC: UIInputViewController {
 
     private func lookAfterHost() {
         guard isUp else { return }
+        // Handed over without having gone in between.
+        if Store.script() != script { use(Store.script()) }
         followHost()
         takePending()
         // The same keyboard may be handed from one field to the next: what was said belongs to the last one.
@@ -293,6 +295,8 @@ final class KeyboardVC: UIInputViewController {
             if job == nil, isUp {
                 cameUp = Date()
                 forget()
+                // What goes into the new field comes before the tools that were open in the last one.
+                board.strip.closeTools()
                 idle()
             }
         }
@@ -1548,7 +1552,7 @@ final class KeyboardVC: UIInputViewController {
 
     // MARK: Speaking
 
-    /// A tap writes down what is said; held, the button writes it in the other language.
+    /// Writes down what is said, in the way chosen for it, or in the other language.
     private func microphone(interpreting: Bool = false) {
         guard job == nil else { return }
         if recorder.isOn { return finishDictation() }

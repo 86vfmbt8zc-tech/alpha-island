@@ -41,7 +41,11 @@ enum Store {
     }
 
     static func script() -> Script { Script(rawValue: d.string(forKey: "lawha.script") ?? "") ?? .arabic }
-    static func setScript(_ s: Script) { d.set(s.rawValue, forKey: "lawha.script") }
+    static func setScript(_ s: Script) {
+        d.set(s.rawValue, forKey: "lawha.script")
+        // At once: iOS may close the keyboard with the app, a moment after the change.
+        d.synchronize()
+    }
 
     // MARK: The words this person writes
 
