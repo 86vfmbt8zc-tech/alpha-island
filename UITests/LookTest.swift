@@ -307,7 +307,12 @@ final class LookTest: XCTestCase {
         // Changed in another app while the keyboard of this one waits behind it.
         old.activate(); sleep(3)
         if !old.keyboards.firstMatch.exists { old.textViews["old"].tap(); sleep(4) }
-        scriptButton.tap(); sleep(2); shot("w-changed-elsewhere")
+        // A tap goes to the app in front, and asking another one brings that one up.
+        front = old
+        let there = old.textViews["old"].value as? String ?? ""
+        if !there.isEmpty { more.tap(); sleep(1); scriptOpen.tap() } else { scriptButton.tap() }
+        sleep(2); shot("w-changed-elsewhere")
+        front = app
         app.activate(); sleep(4)
         if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
         check("changed in another app", latin: false)
