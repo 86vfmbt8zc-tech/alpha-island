@@ -96,6 +96,31 @@ final class KeyboardVC: UIInputViewController {
         view = v
     }
 
+    #if DEBUG
+    private var left = false
+    private func wake() {
+        let d = UserDefaults.standard, v = d.integer(forKey: "lawha.variant")
+        d.set(v + 1, forKey: "lawha.variant")
+        d.synchronize()
+        NSLog("lawha host waking, way %d", v)
+        switch v {
+        case 1:
+            primaryLanguage = "en"
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.primaryLanguage = "ar" } }
+        case 2:
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: -1)
+            textDocumentProxy.adjustTextPosition(byCharacterOffset: 1)
+        case 3: dismissKeyboard()
+        case 4:
+            let was = hasDictationKey
+            hasDictationKey = !was
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.hasDictationKey = was } }
+        case 5: exit(0)
+        default: break
+        }
+    }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
         full = hasFullAccess
@@ -113,6 +138,11 @@ final class KeyboardVC: UIInputViewController {
                     guard let self else { return }
                     NSLog("lawha host %@: up %d window %d id %@ before «%@»", what, self.isUp ? 1 : 0, self.view.window == nil ? 0 : 1,
                           String(self.textDocumentProxy.documentIdentifier.uuidString.prefix(6)), self.textDocumentProxy.documentContextBeforeInput ?? "nil")
+                    if n == .NSExtensionHostDidEnterBackground { self.left = self.isUp }
+                    if n == .NSExtensionHostDidBecomeActive, self.left, self.isUp, self.view.window != nil {
+                        self.left = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.wake() } }
+                    }
                 }
             }
         }
