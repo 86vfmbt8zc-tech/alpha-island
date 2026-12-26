@@ -1,10 +1,16 @@
 import UIKit
 
+/// A list of buttons that moves from wherever it is dragged. A plain one never takes a touch back from a button,
+/// so where buttons cover all of it, it would not move at all.
+final class Scroller: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
 /// What covers the keys for a moment. Each has the way back to the letters at the bottom left, where the emoji page has it.
 class PageView: UIView, Dressed {
     var onLetters: (() -> Void)?
     fileprivate let back = UIButton(type: .system)
-    fileprivate let scroll = UIScrollView()
+    fileprivate let scroll = Scroller()
     /// The room above the bottom row.
     var room: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.row(3, bounds.width) - 4) }
 

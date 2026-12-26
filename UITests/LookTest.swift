@@ -492,7 +492,7 @@ final class LookTest: XCTestCase {
             }
         }
         page()
-        for (n, x, y) in [("typer", 392, 809), ("office", 304, 767), ("blue", 304, 809), ("brown", 216, 767), ("red", 216, 809)] as [(String, CGFloat, CGFloat)] {
+        for (n, x, y) in [("typer", 388, 809), ("office", 292, 767), ("blue", 292, 809), ("brown", 196, 767), ("red", 220, 809)] as [(String, CGFloat, CGFloat)] {
             at(x, y).tap(); sleep(2); shot("s-sound-\(n)")
         }
         at(400, row(3)).tap(); sleep(2); shot("s-loud")
@@ -515,6 +515,29 @@ final class LookTest: XCTestCase {
         type("نحب نكتب بالآلة الكاتبة هذي ".replacingOccurrences(of: "آ", with: "ا")); sleep(1); shot("w-typed")
         expect("typed on the typewriter", "نحب نكتب بالالة الكاتبة هذي ")
         sleep(5)
+    }
+
+    /// The lists on the pages are covered with buttons: they must move when they are dragged by one.
+    func testDrag() {
+        open(["-lawha.theme", "door", "-lawha.sound", "office"])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3)
+        walletButton.tap(); sleep(2); allowPaste()
+        tab(1).tap(); sleep(1); shot("d-start")
+        func drag(_ a: XCUICoordinate, _ b: XCUICoordinate) { a.press(forDuration: 0.03, thenDragTo: b, withVelocity: 900, thenHoldForDuration: 0.05); sleep(1) }
+        drag(at(100, 690), at(400, 690)); shot("d-looks-left")
+        for _ in 0..<3 { drag(at(380, 690), at(60, 690)) }
+        shot("d-looks-right")
+        at(385, 690).tap(); sleep(2); shot("d-looks-first")
+        for _ in 0..<2 { drag(at(80, 767), at(400, 767)) }
+        shot("d-sounds-left")
+        at(52, 767).tap(); sleep(2); shot("d-sounds-last")
+        at(30, row(3)).tap(); sleep(1)
+        type("سلام")
+        walletButton.tap(); sleep(2)
+        tab(2).tap(); sleep(2); shot("d-fonts")
+        drag(at(220, 800), at(220, 640)); shot("d-fonts-moved")
     }
 
     func testPlanes() {
