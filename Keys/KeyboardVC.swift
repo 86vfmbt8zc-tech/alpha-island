@@ -105,6 +105,18 @@ final class KeyboardVC: UIInputViewController {
         dress()
         board.keys.easternDigits = NumberFormatter().string(from: 3) != "3"
         board.keys.onKeys = { [weak self] in self?.loadWords($0) }
+        #if DEBUG
+        for (n, what) in [(Notification.Name.NSExtensionHostWillEnterForeground, "will enter"), (.NSExtensionHostDidBecomeActive, "did become active"),
+                          (.NSExtensionHostWillResignActive, "will resign"), (.NSExtensionHostDidEnterBackground, "did leave")] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    NSLog("lawha host %@: up %d window %d id %@ before «%@»", what, self.isUp ? 1 : 0, self.view.window == nil ? 0 : 1,
+                          String(self.textDocumentProxy.documentIdentifier.uuidString.prefix(6)), self.textDocumentProxy.documentContextBeforeInput ?? "nil")
+                }
+            }
+        }
+        #endif
         board.keys.script = script
         board.keys.word = { [weak self] in self?.wordSoFar }
         board.translatesAutoresizingMaskIntoConstraints = false
@@ -752,6 +764,9 @@ final class KeyboardVC: UIInputViewController {
                 (last.gone, last.come) = (" ", s + " ")
             } else {
                 textDocumentProxy.insertText(s)
+                #if DEBUG
+                NSLog("lawha typed %@ up %d id %@ now «%@» trait %d", s, isUp ? 1 : 0, String(textDocumentProxy.documentIdentifier.uuidString.prefix(6)), textDocumentProxy.documentContextBeforeInput ?? "nil", textDocumentProxy.keyboardType?.rawValue ?? -1)
+                #endif
             }
             spaced = false
             typed()

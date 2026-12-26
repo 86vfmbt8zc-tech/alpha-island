@@ -382,6 +382,28 @@ final class LookTest: XCTestCase {
         edge("المطبخ", [2: 23, 4: -23])
     }
 
+    func testBack() {
+        open()
+        reachOurs()
+        for (n, away) in [2, 4, 8, 4].enumerated() {
+            clearField()
+            type("من"); sleep(1)
+            XCUIDevice.shared.press(.home); sleep(UInt32(away)); app.activate(); sleep(3)
+            let up = app.keyboards.firstMatch.exists
+            shot("b-\(n)-back")
+            for _ in 0..<3 { key("س").tap(); usleep(700_000) }
+            sleep(1)
+            let first = text
+            field.tap(); sleep(2)
+            for _ in 0..<3 { key("ب").tap(); usleep(700_000) }
+            sleep(1)
+            note("round \(n), away \(away) s, keyboard seen \(up): «\(first)» then «\(text)»")
+            shot("b-\(n)-typed")
+        }
+        // The same with one of Apple's fields in another app, where ours is only a guest.
+        XCUIDevice.shared.press(.home); sleep(2)
+    }
+
     func testReal() {
         open()
         reachOurs()
