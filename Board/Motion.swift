@@ -87,7 +87,7 @@ final class Motion {
     // MARK: What is chosen
 
     /// The move that plays now. Empty for none.
-    var move = "" { didSet { if move != oldValue { rest() } } }
+    var move = "" { didSet { if move != oldValue { forget() } } }
     var isOn: Bool { !move.isEmpty }
 
     var look: Light = .plain(dark: true)
@@ -96,8 +96,8 @@ final class Motion {
 
     func dress(dark: Bool) {
         look = Palette.skin?.light ?? .plain(dark: dark)
-        glyphs = [:]
-        rest()
+        // Their pictures are painted again in a moment, and a keyboard has little memory to keep them in.
+        forget()
     }
 
     // MARK: A press
