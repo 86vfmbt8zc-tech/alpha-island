@@ -126,12 +126,15 @@ struct Teaching: Codable, Equatable {
     /// Which keys are heard, see `Click`, and how loud from 0 to 2.
     var sound = Click.apple.id
     var loud = 1
+    /// What a key does when it is pressed, see `Move`: empty for nothing, or another one each time.
+    var motion = Teaching.firstMove
+    static let firstMove = "colours"
     var haptic = true
     /// Put right by itself, when a word is finished, what is plainly a slip.
     var corrects = true
 
-    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine(), sound: String = Click.apple.id, loud: Int = 1) {
-        (self.mine, self.sound, self.loud) = (mine, sound, loud)
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine(), sound: String = Click.apple.id, loud: Int = 1, motion: String = Teaching.firstMove) {
+        (self.mine, self.sound, self.loud, self.motion) = (mine, sound, loud, motion)
         (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.corrects) = (key, name, words, shortcuts, theme, haptic, corrects)
     }
 
@@ -145,6 +148,7 @@ struct Teaching: Codable, Equatable {
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? Theme.apple.id
         sound = try c.decodeIfPresent(String.self, forKey: .sound) ?? Click.apple.id
         loud = try c.decodeIfPresent(Int.self, forKey: .loud) ?? 1
+        motion = try c.decodeIfPresent(String.self, forKey: .motion) ?? Teaching.firstMove
         haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
         corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
         mine = try c.decodeIfPresent(Mine.self, forKey: .mine) ?? Mine()
@@ -191,6 +195,14 @@ struct Theme: Equatable, Identifiable {
         Theme(id: "tw-green", name: "آلة خضراء", pictured: true, key: [0.098, 0.110, 0.102], ink: [0.953, 0.918, 0.824]),
         Theme(id: "tw-royal", name: "آلة ملكية", pictured: true, key: [0.953, 0.918, 0.839], ink: [0.067, 0.114, 0.412]),
         Theme(id: "tw-marble", name: "آلة رخام", pictured: true, key: [0.984, 0.973, 0.945], ink: [0.478, 0.341, 0.090]),
+        Theme(id: "tw-red", name: "آلة حمراء", pictured: true, key: [0.071, 0.063, 0.063], ink: [0.965, 0.918, 0.816]),
+        Theme(id: "tw-gold", name: "آلة ذهب", pictured: true, key: [0.067, 0.114, 0.420], ink: [0.961, 0.847, 0.561]),
+        Theme(id: "tw-pearl", name: "آلة لؤلؤ", pictured: true, key: [0.969, 0.953, 0.925], ink: [0.090, 0.090, 0.122]),
+        Theme(id: "tw-wood", name: "آلة جوز", pictured: true, key: [0.957, 0.902, 0.776], ink: [0.227, 0.129, 0.067]),
+        Theme(id: "tw-copper", name: "آلة نحاس", pictured: true, key: [0.110, 0.071, 0.055], ink: [0.953, 0.765, 0.608]),
+        Theme(id: "tw-mint", name: "آلة نعناع", pictured: true, key: [0.965, 0.937, 0.859], ink: [0.114, 0.247, 0.224]),
+        Theme(id: "glass", name: "بلّور", pictured: true, key: [0.204, 0.227, 0.298], ink: [0.957, 0.969, 1.000]),
+        Theme(id: "night", name: "ليل", pictured: true, key: [0.125, 0.133, 0.149], ink: [1.000, 0.863, 0.682]),
         Theme(id: "mech", name: "ميكانيكي", pictured: true, key: [0.933, 0.918, 0.878], ink: [0.137, 0.149, 0.169]),
         Theme(id: "kairouan", name: "قيرواني", pictured: true, key: [0.925, 0.792, 0.494], ink: [0.063, 0.125, 0.361]),
         Theme(id: "arches", name: "أقواس القيروان", pictured: true, key: [0.902, 0.761, 0.455], ink: [0.059, 0.102, 0.384]),

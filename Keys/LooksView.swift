@@ -1,124 +1,138 @@
 import UIKit
 
-/// Where the look and the sound of the keyboard are chosen, on the keyboard itself: a tap puts one on at once.
+/// Where the look of the keyboard, the moves of its keys and their sound are chosen, on the keyboard itself: a tap puts one on at once.
 final class LooksView: PageView {
+    /// What the keyboard wears.
+    struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String }
+
+    private enum Part: Int { case looks, moves, sounds }
+    /// Where the owner was last.
+    private static var part = Part.looks
+
     private let tabs: UISegmentedControl
-    private let looks = Scroller(), sounds = Scroller()
-    private let level = UIButton(type: .system)
-    /// Says how much there is, since only a part is in sight.
-    private let hint = UILabel()
-    private var cards: [Card] = [], chips: [UIButton] = []
-    private var theme: String, sound: String, loud: Int
-    private let change: (_ theme: String, _ sound: String, _ loud: Int) -> Void
+    private let parts = UISegmentedControl(items: ["الأشكال", "الحركات", "الأصوات"])
+    private let level = UISegmentedControl(items: Click.levels)
+    private let looks = Scroller()
+    private var cards: [Card] = [], moves: [UIButton] = [], sounds: [UIButton] = []
+    private var now: Wear
+    private let change: (Wear) -> Void
+    /// Shows the move over the button that chose it.
+    var onShow: ((CGRect, String) -> Void)?
     private var began = false
 
-    init(script: Script, theme: String, sound: String, loud: Int, onTab: @escaping (Tab) -> Void, _ change: @escaping (String, String, Int) -> Void) {
+    init(script: Script, now: Wear, onTab: @escaping (Tab) -> Void, _ change: @escaping (Wear) -> Void) {
         tabs = Tab.control(.looks, onTab)
-        (self.theme, self.sound, self.loud, self.change) = (theme, sound, loud, change)
+        (self.now, self.change) = (now, change)
         super.init(script: script)
-        for s in [looks, sounds] {
-            s.keepEdgesClear()
-            s.showsHorizontalScrollIndicator = false
-            s.alwaysBounceHorizontal = true
-            s.delaysContentTouches = false
-            addSubview(s)
-        }
+        looks.keepEdgesClear()
+        looks.showsHorizontalScrollIndicator = false
+        looks.alwaysBounceHorizontal = true
+        looks.delaysContentTouches = false
+        addSubview(looks)
         for t in Theme.looks + Theme.all {
             let c = Card(t)
-            c.addAction(UIAction { [weak self] _ in self?.wear(t.id) }, for: .touchUpInside)
+            c.addAction(UIAction { [weak self] _ in self?.put { $0.theme = t.id } }, for: .touchUpInside)
             cards.append(c)
             looks.addSubview(c)
         }
-        level.addAction(UIAction { [weak self] _ in self?.louder() }, for: .touchUpInside)
-        level.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        for c in [parts, level] { c.semanticContentAttribute = .forceRightToLeft }
+        parts.selectedSegmentIndex = Self.part.rawValue
+        parts.accessibilityIdentifier = "parts"
+        parts.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Self.part = Part(rawValue: self.parts.selectedSegmentIndex) ?? .looks
+            self.turn()
+        }, for: .valueChanged)
         level.accessibilityIdentifier = "loud"
-        hint.text = "\(Theme.looks.count.formatted()) أشكال و\(Theme.all.count.formatted()) ألوان و\((Click.all.count - 1).formatted()) صوتًا، اسحب لترى البقية"
-        hint.font = .systemFont(ofSize: 12.5)
-        hint.textAlignment = .center
-        hint.adjustsFontSizeToFitWidth = true
-        addSubview(hint)
-        addSubview(tabs)
-        addSubview(level)
+        level.accessibilityLabel = "قوة الصوت"
+        level.addAction(UIAction { [weak self] _ in if let self { self.put { $0.loud = self.level.selectedSegmentIndex } } }, for: .valueChanged)
+        for v in [parts, level, tabs] { addSubview(v) }
         dress()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private func wear(_ id: String) {
-        theme = id
-        change(theme, sound, loud)
+    private func put(_ f: (inout Wear) -> Void) {
+        f(&now)
+        change(now)
         dress()
         see(animated: true)
     }
 
-    private func hear(_ id: String) {
-        sound = id
-        change(theme, sound, loud)
-        dress()
-        see(animated: true)
-    }
-
-    private func louder() {
-        loud = (loud + 1) % 3
-        change(theme, sound, loud)
-        dress()
+    private func move(_ id: String, _ name: String) {
+        put { $0.motion = id }
+        guard !id.isEmpty, let k = moves.first(where: { $0.accessibilityIdentifier == "move.\(id)" }) else { return }
+        layoutIfNeeded()
+        // Words that begin with the article are better known by the letter after it.
+        onShow?(k.frame, String(name.first ?? "ا"))
     }
 
     override func dress() {
         super.dress()
-        for c in cards { c.dress(chosen: c.theme.id == theme) }
-        for c in chips { c.removeFromSuperview() }
-        chips = Click.all.map { s in
-            let k = Self.key(s.name, 15, chosen: s.id == sound) { [weak self] in self?.hear(s.id) }
-            k.accessibilityIdentifier = "sound.\(s.id.isEmpty ? "apple" : s.id)"
-            sounds.addSubview(k)
+        for c in cards { c.dress(chosen: c.theme.id == now.theme) }
+        for k in moves + sounds { k.removeFromSuperview() }
+        moves = ([(Move.any, "كل مرة حركة"), ("", "بلا حركة")] + Move.allCases.map { ($0.id, $0.name) }).map { id, name in
+            let k = Self.key(name, 13, chosen: id == now.motion) { [weak self] in self?.move(id, name) }
+            k.configuration?.contentInsets = .init(top: 2, leading: 2, bottom: 2, trailing: 2)
+            k.accessibilityIdentifier = "move.\(id.isEmpty ? "none" : id)"
             return k
         }
-        hint.textColor = Palette.dim
-        level.isHidden = sound.isEmpty
-        level.tintColor = Palette.text
-        level.setTitle(Click.levels[loud], for: .normal)
-        level.accessibilityLabel = "قوة الصوت: \(Click.levels[loud])"
+        sounds = Click.all.map { s in
+            let k = Self.key(s.name, 15, chosen: s.id == now.sound) { [weak self] in self?.put { $0.sound = s.id } }
+            k.accessibilityIdentifier = "sound.\(s.id.isEmpty ? "apple" : s.id)"
+            return k
+        }
+        for k in moves + sounds { addSubview(k) }
+        level.selectedSegmentIndex = now.loud
+        turn()
         setNeedsLayout()
+    }
+
+    /// Shows one of the three parts.
+    private func turn() {
+        looks.isHidden = Self.part != .looks
+        for k in moves { k.isHidden = Self.part != .moves }
+        for k in sounds { k.isHidden = Self.part != .sounds }
+        level.isHidden = Self.part != .sounds || now.sound.isEmpty
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, m = Metrics.margin, h = Metrics.keyHeight(w), bar = Metrics.row(3, w)
+        let w = bounds.width, m = Metrics.margin
         Tab.place(tabs, in: w)
-        level.frame = CGRect(x: w - m - 64, y: bar, width: 64, height: h)
-        // Two rows of sounds at the bottom, the looks in what is left.
-        // Neither row ends with a whole card: the cut one says that there is more.
-        let chip = CGSize(width: (w / 4.6 - 6).rounded(), height: 36), g: CGFloat = 6
-        let low = 2 * chip.height + g
-        sounds.frame = CGRect(x: 0, y: room.maxY - low, width: w, height: low)
-        hint.frame = CGRect(x: m, y: 6, width: w - 2 * m, height: 16)
-        looks.frame = CGRect(x: 0, y: 26, width: w, height: max(0, sounds.frame.minY - 30))
+        parts.frame = CGRect(x: w / 2 - 150, y: 5, width: 300, height: 28)
+        let r = CGRect(x: m, y: 40, width: w - 2 * m, height: max(0, room.maxY - 40))
         // Everything begins at the right.
-        let columns = CGFloat((chips.count + 1) / 2), wide = 2 * m + columns * chip.width + (columns - 1) * g
-        for (i, c) in chips.enumerated() {
-            c.frame = CGRect(x: wide - m - CGFloat(i / 2 + 1) * chip.width - CGFloat(i / 2) * g, y: CGFloat(i % 2) * (chip.height + g), width: chip.width, height: chip.height)
+        func place(_ v: UIView, _ row: Int, _ rows: Int, _ column: Int, _ columns: Int, _ gap: CGFloat, span: Int = 1) {
+            let a = (r.width - CGFloat(columns - 1) * gap) / CGFloat(columns), h = (r.height - CGFloat(rows - 1) * gap) / CGFloat(rows), wide = a * CGFloat(span) + gap * CGFloat(span - 1)
+            v.frame = CGRect(x: r.maxX - CGFloat(column) * (a + gap) - wide, y: r.minY + CGFloat(row) * (h + gap), width: wide, height: h)
         }
-        sounds.contentSize = CGSize(width: wide, height: low)
-        let tall = looks.frame.height, card = CGSize(width: min(w / 3.4 - 10, (tall - 20) * 1.38).rounded(), height: tall)
-        let all = 2 * m + CGFloat(cards.count) * card.width + CGFloat(cards.count - 1) * 10
-        for (i, c) in cards.enumerated() { c.frame = CGRect(x: all - m - CGFloat(i + 1) * card.width - CGFloat(i) * 10, y: 0, width: card.width, height: card.height) }
-        looks.contentSize = CGSize(width: all, height: tall)
+        // All moves in sight: the two that are none of them on top, the others in rows of six.
+        for (i, k) in moves.enumerated() {
+            if i < 2 { place(k, 0, 5, i, 2, 5) } else { place(k, 1 + (i - 2) / 6, 5, (i - 2) % 6, 6, 5) }
+        }
+        for (i, k) in sounds.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
+        place(level, 3, 4, 1, 4, 6, span: 3)
+        level.frame = level.frame.insetBy(dx: 0, dy: 3)
+        // Two rows of looks. The last ones in sight are cut, which says that there are more.
+        looks.frame = CGRect(x: 0, y: r.minY, width: w, height: r.height)
+        let tall = (r.height - 6) / 2, card = CGSize(width: min(w / 4.5 - 8, (tall - 17) * 1.4).rounded(), height: tall), columns = CGFloat((cards.count + 1) / 2)
+        let all = 2 * m + columns * card.width + (columns - 1) * 8
+        for (i, c) in cards.enumerated() {
+            c.frame = CGRect(x: all - m - CGFloat(i / 2 + 1) * card.width - CGFloat(i / 2) * 8, y: CGFloat(i % 2) * (tall + 6), width: card.width, height: tall)
+        }
+        looks.contentSize = CGSize(width: all, height: r.height)
         guard !began, w > 0 else { return }
         began = true
-        // The chosen ones are in sight from the start.
+        // The chosen one is in sight from the start.
         see(animated: false)
     }
 
-    /// Brings the chosen look and sound to the middle, with their neighbours on both sides.
+    /// Brings the chosen look to the middle, with its neighbours on both sides.
     private func see(animated: Bool) {
         if animated { layoutIfNeeded() }
-        func show(_ s: UIScrollView, _ r: CGRect?) {
-            let end = max(0, s.contentSize.width - s.bounds.width)
-            s.setContentOffset(CGPoint(x: max(0, min(end, r.map { $0.midX - s.bounds.width / 2 } ?? end)), y: 0), animated: animated)
-        }
-        show(looks, cards.first { $0.theme.id == theme }?.frame)
-        show(sounds, chips.indices.first { Click.all[$0].id == sound }.map { chips[$0].frame })
+        let end = max(0, looks.contentSize.width - looks.bounds.width), at = cards.first { $0.theme.id == now.theme }?.frame.midX
+        looks.setContentOffset(CGPoint(x: max(0, min(end, at.map { $0 - looks.bounds.width / 2 } ?? end)), y: 0), animated: animated)
     }
 
     /// A small picture of the keyboard in a look, and its name.
@@ -132,7 +146,7 @@ final class LooksView: PageView {
             picture.image = t.pictured ? Skin.thumb(t.id) : Self.drawing(t)
             picture.contentMode = .scaleAspectFill
             picture.clipsToBounds = true
-            picture.layer.cornerRadius = 10
+            picture.layer.cornerRadius = 9
             picture.layer.cornerCurve = .continuous
             name.text = t.name
             name.textAlignment = .center
@@ -150,7 +164,7 @@ final class LooksView: PageView {
             picture.layer.borderWidth = chosen ? 3 : 0
             picture.layer.borderColor = UIColor.systemBlue.cgColor
             name.textColor = chosen ? Palette.text : Palette.dim
-            name.font = .systemFont(ofSize: 12.5, weight: chosen ? .semibold : .regular)
+            name.font = .systemFont(ofSize: 11.5, weight: chosen ? .semibold : .regular)
             accessibilityTraits = chosen ? [.button, .selected] : .button
         }
 
@@ -158,8 +172,8 @@ final class LooksView: PageView {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            picture.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - 20)
-            name.frame = CGRect(x: 0, y: bounds.height - 18, width: bounds.width, height: 18)
+            picture.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - 17)
+            name.frame = CGRect(x: 0, y: bounds.height - 16, width: bounds.width, height: 16)
         }
 
         /// The looks that only colour the keys need no picture: a few keys in their colour say it.

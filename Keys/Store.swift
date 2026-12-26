@@ -40,6 +40,12 @@ enum Store {
         set { d.set(newValue.rawValue, forKey: "lawha.hand") }
     }
 
+    /// The move of the last time the keyboard was open, so that the next one is another.
+    static var lastMove: String {
+        get { d.string(forKey: "lawha.move") ?? "" }
+        set { d.set(newValue, forKey: "lawha.move") }
+    }
+
     static func script() -> Script { Script(rawValue: d.string(forKey: "lawha.script") ?? "") ?? .arabic }
     static func setScript(_ s: Script) {
         d.set(s.rawValue, forKey: "lawha.script")

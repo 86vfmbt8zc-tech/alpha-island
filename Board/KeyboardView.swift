@@ -12,6 +12,9 @@ final class KeyboardView: UIView {
     private let ground = Ground()
     let strip = StripView()
     let keys = KeysView()
+    /// What the keys do when they are pressed, besides sinking.
+    let motion = Motion()
+    private let sky = UIView()
     /// What covers the keys: the emoji page, or the wallet the owner hands over.
     private(set) var page: UIView?
 
@@ -23,6 +26,14 @@ final class KeyboardView: UIView {
         addSubview(ground)
         addSubview(strip)
         addSubview(keys)
+        sky.isUserInteractionEnabled = false
+        sky.isAccessibilityElement = false
+        addSubview(sky)
+        ground.layer.addSublayer(motion.under)
+        keys.mid.layer.addSublayer(motion.mid)
+        keys.glint.addSublayer(motion.glint)
+        sky.layer.addSublayer(motion.over)
+        (motion.keys, motion.board) = (keys, self)
         ground.dress()
         tone()
         keys.onClick = { cap, down in
@@ -46,6 +57,34 @@ final class KeyboardView: UIView {
 
     private func tone() {
         for v in [strip, page] as [UIView?] { v?.overrideUserInterfaceStyle = Palette.skin?.style ?? .unspecified }
+        lightUp()
+    }
+
+    /// Which move plays, see `Move`. Empty for none.
+    var move = "" { didSet { if move != oldValue { lightUp() } } }
+
+    func lightUp() {
+        motion.move = move
+        motion.dress(dark: Palette.theme.key != nil || traitCollection.userInterfaceStyle == .dark)
+        keys.catches = move.isEmpty ? nil : motion.look.dark == 1
+        keys.onPress = move.isEmpty ? nil : { [weak self] in self?.motion.press($0) }
+    }
+
+    /// Plays the move on the keys nearest the middle, one after the other.
+    func demo() {
+        for (i, x) in [0.62, 0.38, 0.5].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.19 * Double(i)) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let k = self.keys.letter(near: CGPoint(x: self.bounds.width * x, y: self.bounds.height * 0.6)) else { return }
+                    self.motion.press(k)
+                }
+            }
+        }
+    }
+
+    /// Plays the move once, to show it: over a button, say.
+    func show(at r: CGRect, letter: String) {
+        motion.press(.init(c: CGPoint(x: r.midX, y: r.midY), w: min(r.width, 60), h: r.height, letter: letter, name: .letter))
     }
 
     private func showEmoji() {
@@ -62,8 +101,21 @@ final class KeyboardView: UIView {
         page = view
         keys.isHidden = view != nil
         tone()
-        if let view { addSubview(view) } else { keys.show(.letters) }
+        if let view { insertSubview(view, belowSubview: sky) } else { keys.show(.letters) }
+        motion.rest()
         setNeedsLayout()
+    }
+
+    /// The pictures of the lights go with the keyboard, as its keys do.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window == nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.window == nil else { return }
+                self.motion.forget()
+            }
+        }
     }
 
     override var intrinsicContentSize: CGSize {
@@ -77,6 +129,8 @@ final class KeyboardView: UIView {
         keys.frame = rest
         page?.frame = rest
         ground.frame = bounds
+        sky.frame = bounds
+        motion.place(bounds.size, keysAt: strip.frame.maxY)
         ground.page = page == nil ? nil : rest.minY + 3
     }
 }

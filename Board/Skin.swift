@@ -28,6 +28,7 @@ final class Skin {
         let `let`, num, label, ent, tool, fit, k: CGFloat
         let gilt: [String]?
         let shade: Shade?
+        let light: Light?
         let parts: [String: Part]
         struct Shade: Decodable { let color: String; let on: [String] }
     }
@@ -111,6 +112,22 @@ final class Skin {
         layer.frame = CGRect(x: r.midX - w / 2, y: r.midY - p.cy * f, width: w, height: p.h * f)
     }
 
+    /// Draws the same picture into the image that is being made, over a key at the place given.
+    func draw(_ k: Kind, over r: CGRect, inset: CGSize = .zero, _ blend: CGBlendMode = .normal, _ alpha: CGFloat = 1) {
+        guard let p = spec.parts[k.rawValue], let i = art[k.rawValue + "0"], r.width > 0 else { return }
+        let f = r.height / p.cell, w = r.width + p.grow + 2 * p.pad, all = CGRect(x: r.midX - w / 2, y: r.midY - p.cy * f, width: w, height: p.h * f).insetBy(dx: inset.width, dy: inset.height)
+        func put(_ from: CGRect, _ to: CGRect) { if let c = i.cropping(to: from) { UIImage(cgImage: c).draw(in: to, blendMode: blend, alpha: alpha) } }
+        let high = CGFloat(i.height), wide = CGFloat(i.width)
+        guard let cap = p.cap else { return put(CGRect(x: 0, y: 0, width: wide, height: high), all) }
+        let c = (cap / p.w * wide).rounded(), e = cap * f
+        put(CGRect(x: 0, y: 0, width: c, height: high), CGRect(x: all.minX, y: all.minY, width: e, height: all.height))
+        put(CGRect(x: c, y: 0, width: wide - 2 * c, height: high), CGRect(x: all.minX + e, y: all.minY, width: all.width - 2 * e, height: all.height))
+        put(CGRect(x: wide - c, y: 0, width: c, height: high), CGRect(x: all.maxX - e, y: all.minY, width: e, height: all.height))
+    }
+
+    /// The colours of its lamps.
+    var light: Light? { spec.light }
+
     var hasGem: Bool { spec.parts["gem"] != nil }
 
     // MARK: Writing
@@ -140,7 +157,7 @@ final class Skin {
 
     /// The ink of a line as a shape, from the baseline upwards. CoreText measures and draws a line wrongly upside down
     /// where a font puts the dots of a letter on as marks; glyph by glyph everything is in its place.
-    private static func outline(_ line: CTLine) -> CGPath {
+    static func outline(_ line: CTLine) -> CGPath {
         let all = CGMutablePath()
         for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
             let n = CTRunGetGlyphCount(run)
@@ -206,19 +223,18 @@ final class Ground: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        isHidden = true
         layer.addSublayer(picture)
         layer.addSublayer(sheet)
-        layer.mask = outline
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func dress() {
         let skin = Palette.skin
-        isHidden = skin == nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        layer.mask = skin == nil ? nil : outline
+        if skin == nil { sheet.isHidden = true }
         picture.contents = skin?.ground
         sheet.backgroundColor = skin?.sheet.cgColor
         CATransaction.commit()

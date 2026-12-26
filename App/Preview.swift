@@ -6,6 +6,7 @@ struct PreviewScreen: View {
     @Binding var theme: String
     @Binding var sound: String
     @Binding var loud: Int
+    @Binding var motion: String
     @State private var dark = false
     @State private var text = ""
 
@@ -22,6 +23,8 @@ struct PreviewScreen: View {
                 VStack(alignment: .leading, spacing: 12) {
                     title("الشكل")
                     looks
+                    title("الحركة")
+                    moves
                     title("الصوت")
                     sounds
                     title("الألوان")
@@ -35,7 +38,21 @@ struct PreviewScreen: View {
         .ignoresSafeArea(edges: .bottom)
         .background(Color(.systemBackground))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(dark ? "فاتح" : "داكن") { dark.toggle() } } }
-        .navigationTitle("الشكل والصوت")
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            // For the tests: moves stand still, and this shows them a moment later.
+            if Motion.still != nil {
+                Button("لحظة") {
+                    let s = Motion.still ?? 0
+                    Motion.still = s < 200 ? 330 : s < 400 ? 640 : s < 700 ? 1050 : 110
+                }
+                .accessibilityIdentifier("moment")
+                .font(.caption)
+                .padding(8)
+            }
+        }
+        #endif
+        .navigationTitle("الشكل والحركة والصوت")
         .navigationBarTitleDisplayMode(.inline)
         .preferredColorScheme(dark ? .dark : .light)
         .onAppear { Clicker.shared.load(sound, loud: loud) }
@@ -77,6 +94,30 @@ struct PreviewScreen: View {
             .padding(.vertical, 5)
         }
         .scrollIndicators(.hidden)
+    }
+
+    private var moves: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            ForEach(Move.allCases) { m in chip(m.name, "move.\(m.id)", m.id == motion) { motion = m.id } }
+            chip("كل مرة حركة", "move.any", motion == Move.any) { motion = Move.any }
+            chip("بلا حركة", "move.none", motion.isEmpty) { motion = "" }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func chip(_ name: String, _ id: String, _ chosen: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(name)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(chosen ? Color(.systemBackground) : .primary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(chosen ? Color.primary : Color(.secondarySystemBackground), in: .rect(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private var sounds: some View {
@@ -126,7 +167,7 @@ struct PreviewScreen: View {
 
     private var keyboard: some View {
         VStack(spacing: 0) {
-            Board(dark: dark, theme: theme, text: $text)
+            Board(dark: dark, theme: theme, motion: motion, text: $text)
                 .frame(height: Metrics.total(UIScreen.main.bounds.width))
                 .padding(.top, 16)
             HStack {
@@ -146,11 +187,18 @@ struct PreviewScreen: View {
     private struct Board: UIViewRepresentable {
         var dark: Bool
         var theme: String
+        var motion: String
         @Binding var text: String
+
+        /// Each time this screen opens is another time.
+        private static var drawn = Move.colours
+        private var move: String { motion == Move.any ? Self.drawn.rawValue : motion }
 
         func makeUIView(context: Context) -> KeyboardView {
             Palette.theme = .named(theme)
             let v = KeyboardView()
+            Self.drawn = .another(than: Self.drawn.rawValue)
+            v.move = move
             var tongue = Tongue.german, on = true
             func label() {
                 v.strip.setLang(tongue.name, on: on)
@@ -182,9 +230,14 @@ struct PreviewScreen: View {
 
         func updateUIView(_ v: KeyboardView, context: Context) {
             v.overrideUserInterfaceStyle = dark ? .dark : .light
-            guard Palette.theme.id != theme else { return }
-            Palette.theme = .named(theme)
-            v.recolour()
+            if Palette.theme.id != theme {
+                Palette.theme = .named(theme)
+                v.recolour()
+            }
+            guard v.move != move else { return }
+            v.move = move
+            // Shown on a letter in the middle, once what the lights fall on is ready.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { MainActor.assumeIsolated { v.demo() } }
         }
     }
 }

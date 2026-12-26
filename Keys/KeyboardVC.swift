@@ -182,6 +182,12 @@ final class KeyboardVC: UIInputViewController {
         cameUp = Date()
         full = hasFullAccess
         recall()
+        if teaching.motion == Move.any {
+            draw()
+            board.move = drawn
+        }
+        // The phone may have gone dark in the meantime.
+        board.lightUp()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
         (fixes, options, quick, picksHand) = ([], [], [], false)
@@ -264,6 +270,7 @@ final class KeyboardVC: UIInputViewController {
     /// Lets go of what can be fetched again. iOS closes a keyboard that holds too much, in the middle of a word.
     private func travelLight() {
         EmojiInk.forget()
+        board.motion.forget()
         if !recorder.isOn { recorder.cool() }
     }
 
@@ -399,6 +406,8 @@ final class KeyboardVC: UIInputViewController {
         board.keys.haptic = teaching.haptic && full
         // iOS lets a keyboard be heard only with full access.
         Clicker.shared.load(full ? teaching.sound : "", loud: teaching.loud)
+        if teaching.motion == Move.any, drawn.isEmpty { draw() }
+        board.move = teaching.motion == Move.any ? drawn : teaching.motion
         let theme = Theme.named(teaching.theme)
         // iOS keeps several keyboards in one process, and the look belongs to all of them: each knows which one it has on itself.
         guard theme != Palette.theme || wears != theme.id else { return }
@@ -1267,23 +1276,32 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func openLooks() {
-        let v = LooksView(script: script, theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, onTab: { [weak self] in self?.open($0) }) { [weak self] theme, sound, loud in
+        let v = LooksView(script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion), onTab: { [weak self] in self?.open($0) }) { [weak self] w in
             guard let self else { return }
-            let other = sound != self.teaching.sound || loud != self.teaching.loud
+            let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud
             var t = self.teaching
-            (t.theme, t.sound, t.loud) = (theme, sound, loud)
+            (t.theme, t.sound, t.loud, t.motion) = (w.theme, w.sound, w.loud, w.motion)
+            if t.motion == Move.any { self.draw() }
             self.take(t)
             // The app keeps its own copy: it looks here for what was chosen on the keyboard.
             if !t.key.isEmpty { Self.aside.async { Vault.write(t) } }
             guard other else { return }
-            Clicker.shared.load(self.full ? sound : "", loud: loud) {
+            Clicker.shared.load(self.full ? w.sound : "", loud: w.loud) {
                 Clicker.shared.play(.letter("ا"), down: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false) } }
             }
         }
         v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        v.onShow = { [weak self, weak v] r, letter in if let self, let v { self.board.show(at: v.convert(r, to: self.board), letter: letter) } }
         board.cover(with: v)
     }
+
+    /// Another move for this time.
+    private func draw() {
+        drawn = Move.another(than: Store.lastMove).rawValue
+        Store.lastMove = drawn
+    }
+    private var drawn = ""
 
     // MARK: What was copied, in Arabic
 

@@ -56,7 +56,15 @@ final class KeyCell: UIView {
     var isDown = false {
         didSet {
             setNeedsDisplay()
-            if isDown != oldValue { lay() }
+            guard isDown != oldValue else { return }
+            lay()
+            guard !twin.isEmpty else { return }
+            // What catches light sinks with its key.
+            let y = isDown ? (Palette.skin?.drop(kind, true) ?? 0) - (Palette.skin?.drop(kind, false) ?? 0) : 0
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for l in twin { l.transform = CATransform3DMakeTranslation(0, y, 0) }
+            CATransaction.commit()
         }
     }
 
@@ -79,6 +87,10 @@ final class KeyCell: UIView {
         (isBlank ? Palette.keyEmpty : isDown ? Palette.keyDown : Palette.key).setFill()
         UIBezierPath(roundedRect: bounds, cornerRadius: Metrics.corner).fill()
         if isBlank { return }
+        writePlain(in: ctx)
+    }
+
+    private func writePlain(in ctx: CGContext) {
         let w = bounds.width, h = bounds.height, k = h / 45
         switch face {
         case .text(let s, let size, let baseline):
@@ -132,6 +144,49 @@ final class KeyCell: UIView {
             Glyph.draw(hint, size: 13.5 * k, font: .systemFont(ofSize: 13.5 * k), center: w - 17, baseline: c.y + 5 * k, color: ink.withAlphaComponent(0.6), in: ctx)
         }
     }
+
+    // MARK: What catches light
+
+    /// The letter and the edge of the key, which light up as light passes. They lie in the mask of the lights.
+    private(set) var twin: [CALayer] = []
+    static let edge: CGFloat = 8
+
+    /// `rims` keeps the edges, which many keys share.
+    func shine(_ rims: inout [String: UIImage], dark: Bool) {
+        guard twin.isEmpty, bounds.width > 0 else { return }
+        let e = Self.edge, size = CGSize(width: bounds.width + 2 * e, height: bounds.height + 2 * e), f = UIGraphicsImageRendererFormat()
+        f.scale = 2
+        let id = "\(kind.rawValue) \(Int(bounds.width * 10)) \(Int(bounds.height * 10))"
+        let rim = rims[id] ?? UIGraphicsImageRenderer(size: size, format: f).image { c in
+            let r = CGRect(x: e, y: e, width: bounds.width, height: bounds.height)
+            guard let skin = Palette.skin else {
+                UIColor.black.withAlphaComponent(0.85).setStroke()
+                let p = UIBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), cornerRadius: Metrics.corner)
+                p.lineWidth = 1.5
+                return p.stroke()
+            }
+            skin.draw(kind, over: r)
+            // The middle goes, softly.
+            for i in 0..<7 { skin.draw(kind, over: r, inset: CGSize(width: 3.2 + CGFloat(i) * 0.8, height: 3.8 + CGFloat(i) * 0.8), .destinationOut, 0.42) }
+        }
+        rims[id] = rim
+        let ink = UIGraphicsImageRenderer(size: size, format: f).image { c in
+            c.cgContext.translateBy(x: e, y: e)
+            if let skin = Palette.skin { write(skin, in: c.cgContext) } else { writePlain(in: c.cgContext) }
+        }
+        twin = [rim, ink].map { i in
+            let l = CALayer()
+            l.contents = i.cgImage
+            l.contentsScale = 2
+            l.frame = frame.insetBy(dx: -e, dy: -e)
+            return l
+        }
+        twin[0].opacity = 0.85
+        // Dark letters keep some of their own ink, or they would fade into a light key.
+        twin[1].opacity = dark ? 0.62 : 1
+    }
+
+    func dim() { twin = [] }
 
     /// The face on the emoji key: an outline in light mode, solid in dark mode.
     private func drawSmile(_ c: CGPoint, dark: Bool, in ctx: CGContext) {
@@ -197,6 +252,17 @@ final class KeysView: UIView {
     private let trail = Trail()
     /// The pictures of the keys, under all of them.
     private let stage = UIView()
+    /// Moves play under the letters and on what catches light; see `Motion`.
+    let mid = UIView()
+    private let catcher = UIView(), shine = CALayer()
+    var glint: CALayer { catcher.layer }
+    /// A key has been pressed and its letter is in the text.
+    var onPress: ((Motion.Key) -> Void)?
+    /// Whether anything lights the keys, and whether their letters are dark.
+    var catches: Bool? { didSet { if catches != oldValue { prepare() } } }
+    private var preparing = 0
+    /// The board that has been made ready, or nil when the keys are new.
+    private var ready: CGSize?
     /// Heard at a press, and with `false` when the finger lifts. Without it Apple's own click.
     var onClick: ((Cap, Bool) -> Void)?
 
@@ -246,6 +312,11 @@ final class KeysView: UIView {
         backgroundColor = UIColor(white: 0.5, alpha: 0.012)
         stage.isUserInteractionEnabled = false
         addSubview(stage)
+        for v in [mid, catcher] {
+            v.isUserInteractionEnabled = false
+            addSubview(v)
+        }
+        catcher.layer.mask = shine
         rebuild()
         addSubview(trail)
     }
@@ -348,6 +419,46 @@ final class KeysView: UIView {
             }
         }
         rows = []
+        shine.sublayers = nil
+        preparing += 1
+        ready = nil
+    }
+
+    // MARK: Light on the keys
+
+    /// A key as the moves see it, in the points of the whole board.
+    struct Place {
+        let c: CGPoint, w: CGFloat, h: CGFloat, layers: [CALayer]
+        var x: CGFloat { c.x }
+        var y: CGFloat { c.y }
+    }
+    var places: [Place] {
+        rows.joined().map { Place(c: CGPoint(x: $0.frame.midX, y: $0.frame.midY + frame.minY), w: $0.frame.width, h: $0.frame.height, layers: [$0.art, $0.layer]) }
+    }
+
+    /// Makes what catches light ready a few keys at a time, between touches: a press must never wait for it.
+    private func prepare() {
+        preparing += 1
+        shine.sublayers = nil
+        for c in rows.joined() { c.dim() }
+        ready = bounds.size
+        guard let dark = catches, bounds.width > 0 else { return }
+        shine.frame = bounds
+        var left = Array(rows.joined()), rims: [String: UIImage] = [:]
+        let turn = preparing
+        func some() {
+            guard turn == preparing, !left.isEmpty else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for c in left.prefix(3) {
+                c.shine(&rims, dark: dark)
+                for l in c.twin { shine.addSublayer(l) }
+            }
+            CATransaction.commit()
+            left.removeFirst(min(3, left.count))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) { MainActor.assumeIsolated { some() } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { some() } }
     }
 
     private func rebuild() {
@@ -362,7 +473,7 @@ final class KeysView: UIView {
         rows = [Layout.numbers(script).map(number)] + (caps + [bottom]).map { $0.map(cell) }
         for r in rows {
             for c in r {
-                insertSubview(c, aboveSubview: stage)
+                insertSubview(c, belowSubview: catcher)
                 if Palette.skin != nil { stage.layer.addSublayer(c.art) }
             }
         }
@@ -417,8 +528,10 @@ final class KeysView: UIView {
         }
         trail.frame = bounds
         stage.frame = bounds
+        for v in [mid, catcher] { v.frame = bounds }
         if Palette.skin != nil { for c in rows.joined() { c.lay() } }
         measureLetters()
+        if ready != bounds.size { prepare() }
     }
 
     /// Tells the swipe reader where the letters are, in key widths.
@@ -561,6 +674,7 @@ final class KeysView: UIView {
         default: break
         }
         click(c.cap)
+        light(c)
         tapper?.impactOccurred(intensity: 0.7)
         tapper?.prepare()
         switch c.cap {
@@ -593,6 +707,36 @@ final class KeysView: UIView {
             c.isDown = true
         }
     }
+
+    /// The move of the look, after everything that matters more: the letter, the sound, the next touch.
+    private func light(_ c: KeyCell) {
+        guard let onPress, c.window != nil else { return }
+        let k = spot(c)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                #if DEBUG
+                let w = (late: 0.0, at: CACurrentMediaTime())
+                defer { Speed.stop("move", w) }
+                #endif
+                onPress(k)
+            }
+        }
+    }
+
+    private func spot(_ c: KeyCell) -> Motion.Key {
+        var letter = "", name = Motion.Key.Name.other
+        switch c.cap {
+        case .letter(let s): (letter, name) = (Layout.shown(s), .letter)
+        case .delete: name = .delete
+        case .enter: name = .enter
+        case .space: name = .space
+        default: break
+        }
+        return .init(c: CGPoint(x: c.frame.midX, y: c.frame.midY + frame.minY), w: c.frame.width, h: c.frame.height, letter: letter, name: name)
+    }
+
+    /// The letter nearest a point of the board.
+    func letter(near p: CGPoint) -> Motion.Key? { nearest(CGPoint(x: p.x, y: p.y - frame.minY)).map(spot) }
 
     private func click(_ cap: Cap) {
         if let onClick { onClick(cap, true) } else { UIDevice.current.playInputClick() }
@@ -628,6 +772,8 @@ final class KeysView: UIView {
         if words { touched = [] } else { _ = touched.popLast() }
         act?(words ? .deleteWord : .delete)
         click(.delete)
+        // Not at every step: they come ten times a second.
+        if let c = p.cell, count % 3 == 2 { light(c) }
         after(words ? 0.3 : 0.1, p) { [weak self] in self?.keepDeleting($0, count: count + 1) }
     }
 
