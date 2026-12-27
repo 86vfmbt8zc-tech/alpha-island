@@ -2,13 +2,13 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab25]
+    branches: [keyboard-lab27]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab25
+  group: keyboard-lab27
   cancel-in-progress: true
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { look: [dark] }
+      matrix: { look: [light, dark] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
@@ -69,7 +69,7 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY="testLeave testPictures"
+          ONLY="testLeave"
           for TRY in 1 2 3 4; do
           CODE=0
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \

@@ -165,7 +165,19 @@ final class KeyboardVC: UIInputViewController {
         NSLog("lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size) board at \(board.convert(board.bounds, to: nil).integral)",
               view.window?.windowScene?.activationState.rawValue ?? -9, textDocumentProxy.documentContextBeforeInput?.suffix(8).description ?? "nil", textDocumentProxy.hasText ? 1 : 0)
     }
+    /// Ways out of a dead keyboard, tried from outside: notifyutil -p lawha.try.<n>
+    private static var tries: [Weak] = []
+    private struct Weak { weak var vc: KeyboardVC? }
     private func listenIn() {
+        Self.tries.append(Weak(vc: self))
+        if Self.tries.count == 1 {
+            for n in 1...5 {
+                CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
+                    let n = Int((name!.rawValue as String).suffix(1))!
+                    DispatchQueue.main.async { MainActor.assumeIsolated { for w in KeyboardVC.tries { if let v = w.vc, v.view.window != nil { v.wayOut(n) } } } }
+                }, "lawha.try.\(n)" as CFString, nil, .deliverImmediately)
+            }
+        }
         for (n, name) in [(Notification.Name.NSExtensionHostWillResignActive, "host resigns"), (.NSExtensionHostDidEnterBackground, "host in background"),
                           (.NSExtensionHostWillEnterForeground, "host comes"), (.NSExtensionHostDidBecomeActive, "host active"),
                           (UIScene.willDeactivateNotification, "scene deactivates"), (UIScene.didEnterBackgroundNotification, "scene in background"),
@@ -175,6 +187,16 @@ final class KeyboardVC: UIInputViewController {
                 let whose = note.object as AnyObject?
                 MainActor.assumeIsolated { if let self { self.life(name + (whose === self.extensionContext ? " (mine)" : whose is UIScene ? (whose === self.view.window?.windowScene ? " (my scene)" : " (other scene)") : " (other)")) } }
             })
+        }
+    }
+    private func wayOut(_ n: Int) {
+        life("way out \(n)")
+        switch n {
+        case 1: textDocumentProxy.adjustTextPosition(byCharacterOffset: 0)
+        case 2: textDocumentProxy.insertText("ط")
+        case 3: dismissKeyboard()
+        case 4: advanceToNextInputMode()
+        default: exit(0)
         }
     }
     override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); life("is appearing") }

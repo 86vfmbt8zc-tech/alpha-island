@@ -5,9 +5,19 @@ import UIKit
 /// Only for the tests; it is not part of the IPA.
 @main
 final class OldHost: UIResponder, UIApplicationDelegate {
+    func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: s.role)
+        c.delegateClass = OldScene.self
+        return c
+    }
+}
+
+/// iOS 27 no longer starts an app without scenes.
+final class OldScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
-    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
         let c = UIViewController()
         c.view.backgroundColor = .systemBackground
         let t = UITextView(frame: CGRect(x: 16, y: 120, width: 400, height: 200))
@@ -28,10 +38,9 @@ final class OldHost: UIResponder, UIApplicationDelegate {
         hide.frame = CGRect(x: 16, y: 70, width: 100, height: 40)
         hide.accessibilityIdentifier = "hide"
         c.view.addSubview(hide)
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = UIWindow(windowScene: scene)
         window?.rootViewController = c
         window?.makeKeyAndVisible()
         t.becomeFirstResponder()
-        return true
     }
 }
