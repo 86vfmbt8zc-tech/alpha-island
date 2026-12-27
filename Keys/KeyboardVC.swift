@@ -162,7 +162,7 @@ final class KeyboardVC: UIInputViewController {
     #if DEBUG
     private var tokens: [NSObjectProtocol] = []
     func life(_ s: String) {
-        NSLog("lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size)",
+        NSLog("lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size) board at \(board.convert(board.bounds, to: nil).integral)",
               view.window?.windowScene?.activationState.rawValue ?? -9, textDocumentProxy.documentContextBeforeInput?.suffix(8).description ?? "nil", textDocumentProxy.hasText ? 1 : 0)
     }
     private func listenIn() {
@@ -171,7 +171,10 @@ final class KeyboardVC: UIInputViewController {
                           (UIScene.willDeactivateNotification, "scene deactivates"), (UIScene.didEnterBackgroundNotification, "scene in background"),
                           (UIScene.willEnterForegroundNotification, "scene comes"), (UIScene.didActivateNotification, "scene active"),
                           (UIScene.didDisconnectNotification, "scene gone")] {
-            tokens.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.life(name) } })
+            tokens.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] note in
+                let whose = note.object as AnyObject?
+                MainActor.assumeIsolated { if let self { self.life(name + (whose === self.extensionContext ? " (mine)" : whose is UIScene ? (whose === self.view.window?.windowScene ? " (my scene)" : " (other scene)") : " (other)")) } }
+            })
         }
     }
     override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); life("is appearing") }
