@@ -25,7 +25,7 @@ enum Plain {
                 out.append(x)
             } else if x.isPunctuation || x == "`" || x == "´" {
                 out.append(" ")
-            } else if x == "ئ", before == "ي" {
+            } else if x.unicodeScalars.first == "ئ", before.unicodeScalars.first == "ي" {
                 // «شيئا» is written شيا without it, not with two.
                 continue
             } else {

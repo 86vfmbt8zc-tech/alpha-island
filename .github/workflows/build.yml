@@ -20,6 +20,9 @@ jobs:
       matrix: { look: [light] }
     steps:
       - uses: actions/checkout@v4
+      - name: Bare words
+        if: matrix.look == 'light'
+        run: swiftc Shared/Plain.swift Checks/main.swift -o /tmp/plain && /tmp/plain
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Let the test build reach the stand-in server
@@ -44,9 +47,6 @@ jobs:
           for d in com.apple.Preferences com.apple.keyboard.preferences; do
             for k in DidShowContinuousPathIntroduction DidShowInternationalInfoIntroduction DidShowGestureKeyboardIntroduction; do $S $d $k -bool true; done
           done
-      - name: Bare words
-        if: matrix.look == 'light'
-        run: swiftc Shared/Plain.swift Checks/main.swift -o /tmp/plain && /tmp/plain
       - name: Turn the keyboard on in Settings
         run: |
           set +e
