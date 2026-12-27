@@ -336,6 +336,93 @@ final class LookTest: XCTestCase {
         check("at the end", latin: false)
     }
 
+    /// Something that only the machine around the simulator can do, see mock.py.
+    @discardableResult private func machine(_ what: String) -> String {
+        (try? String(contentsOf: URL(string: "http://127.0.0.1:8099/\(what)")!, encoding: .utf8)) ?? "no answer"
+    }
+
+    /// How much there is to see where the keys should be, in percent. Nothing but one colour is an empty keyboard.
+    private var seen: Int {
+        guard let whole = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
+        let k = CGFloat(whole.width) / 440
+        guard let part = whole.cropping(to: CGRect(x: 0, y: 620 * k, width: 440 * k, height: 250 * k)) else { return -1 }
+        let w = 220, h = 125
+        var px = [UInt8](repeating: 0, count: w * h)
+        guard let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return -1 }
+        c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var count = [Int](repeating: 0, count: 256)
+        for p in px { count[Int(p)] += 1 }
+        let most = count.indices.max { count[$0] < count[$1] }!
+        return px.filter { abs(Int($0) - most) > 6 }.count * 100 / px.count
+    }
+
+    /// The app is left in the middle of something and is back at once, as on a real phone: a glance at another app, a screenshot.
+    /// Apps are changed from outside and keys are pressed without XCUITest looking: it waits for things that do not come.
+    func testLeave() {
+        open()
+        reachOurs()
+        let full = seen, began = Date()
+        note("keys to be seen: \(full) percent, \(machine("ps"))")
+        var turn = 0
+        func press(_ c: XCUICoordinate, _ n: Int = 1) { _ = TapFast(Array(repeating: NSValue(cgPoint: c.screenPoint), count: n), 0.15, 0.06) }
+        func back(_ what: String, _ leave: () -> Void) {
+            turn += 1
+            leave()
+            var line = ""
+            for (i, wait) in [0.1, 0.6, 2].enumerated() {
+                usleep(UInt32(wait * 1_000_000))
+                let s = seen
+                line += " \(s)"
+                if s * 2 < full { shot("v-\(turn)-\(i)") }
+            }
+            press(key("م")); sleep(2)
+            let first = text
+            press(key("ن")); sleep(2)
+            let now = seen, second = text
+            shot("v-\(turn)")
+            let ok = now * 2 > full && first == "م" && second == "من"
+            note("\(ok ? "ok  " : "FAIL") \(turn) \(what):\(line) \(now), typed «\(first)» «\(second)», \(machine("ps")), at \(Int(Date().timeIntervalSince(began))) s")
+            if !ok {
+                _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3)
+                press(key("م")); sleep(2)
+                note("     after a tap in the field: \(seen), «\(text)»"); shot("v-\(turn)-again")
+            }
+            press(delete, 5); sleep(1)
+            if !text.isEmpty { press(delete, 9); sleep(1) }
+        }
+        for i in 1...3 { back("another app, at once back \(i)") { machine("away/0.2") } }
+        for i in 1...3 { back("home, at once back \(i)") { XCUIDevice.shared.press(.home); machine("front") } }
+        for i in 1...2 { back("another app for three seconds \(i)") { machine("away/3") } }
+        back("home for three seconds") { XCUIDevice.shared.press(.home); sleep(3); machine("front") }
+        back("while it listens") { press(mic); sleep(4); machine("away/0.2") }
+        back("while it writes") { press(mic); sleep(5); press(middle); machine("away/0.2"); sleep(3); press(delete, 24); sleep(1) }
+        back("closed by iOS while away") { machine("away/0.5/kill") }
+        back("closed by iOS on the screen") { machine("kill"); sleep(1) }
+        back("away for half a minute") { machine("away/30") }
+        for i in 4...6 { back("another app, at once back \(i)") { machine("away/0") } }
+    }
+
+    /// Copied pictures can be put out of sight, and come back.
+    func testPictures() {
+        open()
+        reachOurs()
+        clearField()
+        func copy(_ c: UIColor) {
+            UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { x in c.setFill(); x.fill(CGRect(x: 0, y: 0, width: 300, height: 200)) }
+            sleep(5)
+        }
+        copy(.systemOrange); shot("u-offered")
+        more.tap(); sleep(1); walletButton.tap(); sleep(2); allowPaste(); sleep(2); shot("u-wallet")
+        at(401, row(3)).tap(); sleep(1); shot("u-edit")
+        at(292, row(3)).tap(); sleep(1); shot("u-hidden")
+        at(30, row(3)).tap(); sleep(1)
+        copy(.systemTeal); shot("u-not-offered")
+        walletButton.tap(); sleep(3); shot("u-still-hidden")
+        at(401, row(3)).tap(); sleep(1); shot("u-edit-hidden")
+        at(292, row(3)).tap(); sleep(2); shot("u-shown")
+        at(30, row(3)).tap(); sleep(1)
+    }
+
     /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
     func testHands() {
         open()
@@ -370,6 +457,14 @@ final class LookTest: XCTestCase {
         clearField()
         say(344, 803, "match")
         expect("no answer in his way: what was said is kept", "نحب نحكي معاك", seconds: 20)
+        clearField()
+        say(269, 803, "tale")
+        expect("one model says nothing, another one answers", "كان يا ما كان يا سادة يا كرام", seconds: 14)
+        clearField()
+        say(117, 692, "orator")
+        sleep(5); shot("h-refused")
+        middle.tap()
+        expect("nobody answers, a tap asks again", "ايها الناس غدا نلتقي", seconds: 14)
         clearField()
         // Slid to in one go, without lifting the finger.
         mic.press(forDuration: 0.9, thenDragTo: at(350, 747), withVelocity: .slow, thenHoldForDuration: 0.4)

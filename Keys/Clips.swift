@@ -26,6 +26,14 @@ final class Clips: @unchecked Sendable {
     private(set) var all: [Clip] = []
     private let seenKey = "lawha.pasteboard"
 
+    /// The owner may not want his pictures to be seen in the keyboard: they are not offered, not read, and those already here are not shown.
+    var hidesPictures: Bool {
+        get { UserDefaults.standard.bool(forKey: "lawha.hidesPictures") }
+        set { UserDefaults.standard.set(newValue, forKey: "lawha.hidesPictures") }
+    }
+    /// What may be seen.
+    var shown: [Clip] { hidesPictures ? all.filter { $0.type == nil } : all }
+
     private init() { folder = URL.applicationSupportDirectory.appendingPathComponent("clips", isDirectory: true) }
 
     /// Reads what was kept, the first time it is needed: a keyboard that is only typed on need not wait for it.
@@ -72,8 +80,8 @@ final class Clips: @unchecked Sendable {
     /// What is known of the pasteboard, without asking it. A copy is offered for three minutes, or until it is used.
     var offer: Offer? {
         guard newest.count >= 0, newest.count != UserDefaults.standard.integer(forKey: seenKey), Date().timeIntervalSince(newest.at) < Self.offered else { return nil }
-        if let l = latest, l.count == newest.count { return .clip(l.clip) }
-        return newest.kind
+        if let l = latest, l.count == newest.count { return l.clip.type != nil && hidesPictures ? nil : .clip(l.clip) }
+        return newest.kind == .unread(picture: true) && hidesPictures ? nil : newest.kind
     }
 
     /// Asks the pasteboard whether there is something new, beside the main thread; one question at a time.
@@ -108,7 +116,7 @@ final class Clips: @unchecked Sendable {
     /// The last reading came to nothing at once, so nobody was asked.
     private(set) var wasQuick = false
 
-    var hasUnread: Bool { newest.count >= 0 && newest.count != latest?.count && newest.kind != nil }
+    var hasUnread: Bool { newest.count >= 0 && newest.count != latest?.count && newest.kind != nil && !(hidesPictures && newest.kind == .unread(picture: true)) }
 
     /// Reads the pasteboard and keeps what it finds; nil when there is nothing or iOS was told not to allow it.
     /// `secret` gets a copied key or settings line, which is never kept here.
@@ -185,7 +193,7 @@ final class Clips: @unchecked Sendable {
 
     func pin(_ c: Clip) { change(c) { $0.pinned.toggle(); $0.date = Date() } }
     func remove(_ c: Clip) { drop([c]) }
-    func clear() { drop(all.filter { !$0.pinned }) }
+    func clear() { drop(shown.filter { !$0.pinned }) }
 
     private func change(_ c: Clip, _ work: (inout Clip) -> Void) {
         guard let i = all.firstIndex(where: { $0.id == c.id }) else { return }
