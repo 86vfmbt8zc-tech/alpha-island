@@ -396,7 +396,7 @@ final class LookTest: XCTestCase {
             for _ in 0..<7 {
                 if seen < 8 { _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3) }
                 press(key("م")); sleep(2)
-                if machine("typed") == "yes", !text.isEmpty { break }
+                if machine("typed/3.5") == "yes", !text.isEmpty { break }
                 _ = TapFast([NSValue(cgPoint: CGPoint(x: 42, y: 916))], 0.1, 0.05); sleep(3)
             }
             for _ in 0..<4 where !text.isEmpty { press(delete, 6); sleep(1) }
@@ -406,7 +406,7 @@ final class LookTest: XCTestCase {
             note("mode \(mode): \(machine("mode/\(mode)"))")
             for t in ["0/cold", "0/cold", "0.3/cold", "1/cold", "2/cold", "0.2", "0.2"] {
                 back("away \(t)") { machine("away/\(t)") }
-                if machine("typed") != "yes" || text.count > 0 || seen < 8 { machine("kill"); sleep(2); ours() }
+                if machine("typed/20") != "yes" || text.count > 0 || seen < 8 { machine("kill"); sleep(2); ours() }
             }
         }
     }

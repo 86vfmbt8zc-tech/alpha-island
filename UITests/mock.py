@@ -66,8 +66,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/mode/"):
             subprocess.run(["xcrun", "simctl", "spawn", "booted", "notifyutil", "-p", "lawha.mode." + self.path[-1]], capture_output=True)
             said = "mode " + self.path[-1]
-        elif self.path == "/typed":
-            said = "yes" if time.time() - typed < 5 else "no"
+        elif self.path.startswith("/typed/"):
+            said = "yes" if time.time() - typed < float(self.path.split("/")[2]) else "no"
         elif self.path.startswith("/try/"):
             subprocess.run(["xcrun", "simctl", "spawn", "booted", "notifyutil", "-p", "lawha.try." + self.path[-1]], capture_output=True)
             said = "tried"
