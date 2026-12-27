@@ -20,6 +20,9 @@ jobs:
       matrix: { look: [light, dark] }
     steps:
       - uses: actions/checkout@v4
+      - name: Bare words
+        if: matrix.look == 'light'
+        run: swiftc Shared/Plain.swift Checks/main.swift -o /tmp/plain && /tmp/plain
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Let the test build reach the stand-in server

@@ -336,30 +336,48 @@ final class LookTest: XCTestCase {
         check("at the end", latin: false)
     }
 
-    /// The microphone writes in three ways, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
+    /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
     func testHands() {
         open()
         reachOurs()
         clearField()
         sleep(1); shot("h-tools")
-        mic.press(forDuration: 0.9); sleep(1); shot("h-ways")
-        at(176, 585).tap(); sleep(6); shot("h-latin-listening")
-        more.tap()
-        expect("held and chosen, Tunisian comes in Latin letters", "n7eb na7ki m3ak 8odwa", seconds: 20)
+        /// Holds the microphone, chooses on the page, waits while it listens, and stops it.
+        func say(_ x: CGFloat, _ y: CGFloat, _ name: String) {
+            mic.press(forDuration: 0.9); sleep(1)
+            if name == "latin" { shot("h-ways") }
+            at(x, y).tap(); sleep(6)
+            if name == "latin" { shot("h-latin-listening") }
+            more.tap()
+        }
+        say(193, 636, "latin")
+        expect("Tunisian in Latin letters, bare", "N7eb na7ki m3ak 8odwa 3andi soal", seconds: 20)
         sleep(5); shot("h-latin")
         clearField()
         sleep(1); shot("h-tools-latin")
         mic.tap(); sleep(6); more.tap()
-        expect("the choice stays for a tap", "n7eb na7ki m3ak 8odwa", seconds: 20)
+        expect("the choice stays for a tap", "N7eb na7ki m3ak 8odwa 3andi soal", seconds: 20)
         clearField()
-        mic.press(forDuration: 0.9); sleep(1)
-        at(263, 585).tap(); sleep(6); more.tap()
-        expect("Standard Arabic", "أريد أن أتحدث معك غدًا", seconds: 20)
+        say(344, 692, "standard")
+        expect("Standard Arabic, bare", "اريد ان اتحدث معك غدا هل تسمعني", seconds: 20)
+        clearField()
+        say(41, 692, "quraysh")
+        expect("Quraysh, bare", "اني اريد ان احدثك غدا فهل لك في ذلك", seconds: 20)
+        sleep(1); shot("h-quraysh")
+        clearField()
+        say(193, 803, "poem")
+        expect("a poem keeps its lines", "غدا القاك يا صاح\nفهل تاتي مع الصبح", seconds: 20)
         clearField()
         // Slid to in one go, without lifting the finger.
-        mic.press(forDuration: 0.9, thenDragTo: at(349, 585), withVelocity: .slow, thenHoldForDuration: 0.4)
-        sleep(6); shot("h-arabic-listening"); more.tap()
-        expect("back to Arabic with one slide", "ابعثلي voice note توا", seconds: 20)
+        mic.press(forDuration: 0.9, thenDragTo: at(350, 747), withVelocity: .slow, thenHoldForDuration: 0.4)
+        sleep(6); shot("h-egyptian-listening"); more.tap()
+        expect("Egyptian with one slide", "عايز اتكلم معاك بكره", seconds: 20)
+        clearField()
+        // Let go on the microphone, the page stays; the way back leaves everything as it was.
+        mic.press(forDuration: 0.9); sleep(1); shot("h-ways-egyptian")
+        at(30, row(3)).tap(); sleep(1); shot("h-ways-closed")
+        say(319, 636, "spoken")
+        expect("back to Arabic, bare", "ابعثلي voice note توا", seconds: 20)
         clearField()
 
         scriptButton.tap(); sleep(2); shot("h-sounds")
@@ -485,7 +503,7 @@ final class LookTest: XCTestCase {
                 at(85, row(3)).tap(); sleep(2); shot("s-\(n)-emoji"); back()
                 walletButton.tap(); sleep(2); shot("s-\(n)-wallet"); back()
                 lang.tap(); sleep(2); shot("s-\(n)-tongues"); back()
-                mic.press(forDuration: 0.9); sleep(1); shot("s-\(n)-ways"); more.tap(); sleep(1)
+                mic.press(forDuration: 0.9); sleep(1); shot("s-\(n)-ways"); back()
             }
         }
         page()
