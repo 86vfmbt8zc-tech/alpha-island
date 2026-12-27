@@ -14,6 +14,15 @@ BROKEN, FAILS = "عطل كبير", 2
 asked = 0
 SEA = {"German": "Ich gehe morgen ans Meer", "Italian": "Domani vado al mare", "English": "I'm going to the beach tomorrow"}
 
+#: Who is asked to speak → what was said and how he says it, with the signs that must not reach the text.
+ROLES = {
+    "clear pen in Modern Standard Arabic": ("نحب نحكي معاك", "أريد أن أتحدّث معك غدًا، هل تسمعني؟"),
+    "a man of Quraysh": ("نحب نحكي معاك", "يا صاح! إنّ لي إليك حديثًا، فهل لك في ذلك؟"),
+    "an Egyptian": ("نحب نحكي معاك", "عايز أتكلم معاك بكره!"),
+    "a classical Arab poet": ("نحب نحكي معاك", "غدًا يا صديقي يطيبُ الكلامُ،\nويحلو إذا ما التقينا السلامُ."),
+    "an Arab football commentator": ("نحب نحكي معاك.", ""),
+}
+
 
 def answer(system: str, parts: list) -> str:
     text = next((p["text"] for p in parts if "text" in p), "")
@@ -24,14 +33,9 @@ def answer(system: str, parts: list) -> str:
         if "Latin letters by their sound" in system:
             return "N7eb na7ki m3ak 8odwa, 3andi so2al!"
         return "أبعثلي «voice note» توّا!"
-    if "Modern Standard Arabic (الفصحى)" in system:
-        return "أريد أن أتحدّث معك غدًا، هل تسمعني؟"
-    if "Quraysh would have said it" in system:
-        return "إنّي أُريدُ أن أُحدِّثَكَ غدًا، فهل لك في ذلك؟"
-    if "Egyptian Arabic" in system:
-        return "عايز أتكلم معاك بكره!"
-    if "new Arabic verse" in system:
-        return "غدًا ألقاكَ يا صاحِ،\nفهل تأتي مع الصبحِ؟"
+    if "Listen to him, then say it your way." in text:
+        said, out = next(v for k, v in ROLES.items() if k in system)
+        return json.dumps({"said": said, "words": ["يا"], "out": out}, ensure_ascii=False)
     if "Listen to the recording" in system:
         return json.dumps({"said": "نجي بعد ساعة.", "out": "Ich komme in einer Stunde, okay?"}, ensure_ascii=False)
     if "Translate what they copied" in system:

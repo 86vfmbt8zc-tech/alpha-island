@@ -20,6 +20,8 @@ struct Gemini {
 
     /// Each free model has its own daily allowance, so work is spread and falls over to the other one.
     static let quick = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    /// They have more imagination and take a little longer. When their allowance is used up, the quick ones do it.
+    static let gifted = ["gemini-3.8-flash", "gemini-3.6-flash"] + quick
 
     private var base: String {
         #if targetEnvironment(simulator)
@@ -36,14 +38,19 @@ struct Gemini {
             "systemInstruction": ["parts": [["text": system]]],
             "contents": [["role": "user", "parts": parts]],
         ]
-        if json { ask["generationConfig"] = ["responseMimeType": "application/json"] }
-        let body = try JSONSerialization.data(withJSONObject: ask)
         var last = AIError.empty
         for model in models {
+            var how: [String: Any] = json ? ["responseMimeType": "application/json"] : [:]
+            // Left alone, these think for several seconds about one sentence.
+            if !Self.quick.contains(model) { how["thinkingConfig"] = ["thinkingLevel": "low"] }
+            ask["generationConfig"] = how.isEmpty ? nil : how
+            let body = try JSONSerialization.data(withJSONObject: ask)
             do { return try await send(body, model: model, timeout: timeout) }
             catch let e as AIError {
                 last = e
                 switch e {
+                // A key may be refused by one model and good for the others.
+                case .badKey where !Self.quick.contains(model): continue
                 case .badKey, .offline, .noKey: throw e
                 default: continue
                 }
@@ -195,15 +202,30 @@ enum Brain {
         """
 
     static func transcribe(_ wav: Data, _ hand: Hand, _ t: Teaching) async throws -> String {
-        let system = who(t) + hand.manner + """
+        if let role = hand.role { return try await perform(wav, role, lines: hand.hasLines, t) }
+        let system = who(t) + (hand.manner ?? "") + """
          Drop hesitations and repeated false starts. \(bare) \
         If nobody speaks, answer with the single character -.
         Answer with the text only.
         """
-        let out = try await Gemini(key: t.key).ask(system, text: "Transcribe.", wav: wav, timeout: 60)
-        guard out != "-" else { return "" }
-        guard hand.hasLines else { return Plain.words(out, tunisian: hand == .latin) }
-        return out.split(whereSeparator: \.isNewline).map { Plain.words(String($0)) }.filter { !$0.isEmpty }.joined(separator: "\n")
+        let out = try await Gemini(key: t.key).ask(system, text: hand == .short ? "Write the point of it." : "Transcribe.", wav: wav, timeout: 60)
+        return out == "-" ? "" : Plain.words(out, tunisian: hand == .latin)
+    }
+
+    /// What was said, in somebody else's mouth. It is told nothing about texting a friend: that is what took the flavour away.
+    private static func perform(_ wav: Data, _ role: Role, lines: Bool, _ t: Teaching) async throws -> String {
+        var system = role.prompt
+        if !t.name.isEmpty { system += "\n\nThe name of the Tunisian is \(t.name)." }
+        system += """
+
+
+        Spelling of "out", as in the examples: words only, no punctuation, no hamza (ا for أ إ آ, و for ؤ, ي for ئ) and no vowel signs.
+        Answer with JSON only: {"said":"…","words":["…"],"out":"…"}. If nobody speaks, "said" and "out" are "".
+        """
+        guard let o = object(try await Gemini(key: t.key).ask(system, text: "Listen to him, then say it your way.", wav: wav, models: Gemini.gifted, json: true, timeout: 60)) else { throw AIError.empty }
+        let out = o["out"] as? String ?? ""
+        let rows = out.split(whereSeparator: \.isNewline).map { Plain.words(String($0)) }.filter { !$0.isEmpty }
+        return rows.isEmpty ? Plain.words(o["said"] as? String ?? "") : rows.joined(separator: lines ? "\n" : " ")
     }
 
     /// Raw 16 kHz mono samples → a file the model accepts.
