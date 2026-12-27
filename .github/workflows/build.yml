@@ -2,22 +2,22 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab22]
+    branches: [keyboard-lab23]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab22
+  group: keyboard-lab23
   cancel-in-progress: true
 
 jobs:
   look:
-    runs-on: xcode-27
+    runs-on: macos-latest
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { look: [dark] }
+      matrix: { look: [light] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
@@ -34,11 +34,6 @@ jobs:
           xcodebuild -version
           xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | tee /tmp/kb-build.log | grep -E "error:|BUILD"
-      - name: Which phones there are
-        run: |
-          sw_vers; xcodebuild -version; xcrun simctl list runtimes; xcrun simctl list devices available | head -40
-          xcrun simctl list runtimes | grep -q "iOS 27" || xcodebuild -downloadPlatform iOS
-          xcrun simctl list devices available | grep -E "Pro Max" || xcrun simctl create "iPhone 17 Pro Max" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max
       - name: Boot simulator
         run: |
           UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
@@ -74,7 +69,7 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY="testLeave"
+          ONLY="testHands testReal testNew"
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
