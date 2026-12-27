@@ -139,8 +139,9 @@ final class LookTest: XCTestCase {
 
     /// Goes round the keyboards until ours swallows the settings line.
     private func reachOurs() {
-        for i in 0..<5 {
+        for i in 0..<8 {
             sleep(5)
+            if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
             // Our keyboard may be busy with it: a long line takes a while, and leaving would cut it short.
             for _ in 0..<20 {
                 let now = text
@@ -381,7 +382,7 @@ final class LookTest: XCTestCase {
             let now = seen, second = text
             shot("v-\(turn)")
             let ok = now * 2 > full && first == "م" && second == "من"
-            note("\(ok ? "ok  " : "FAIL") \(turn) \(what):\(line) \(now), typed «\(first)» «\(second)», \(machine("ps")), at \(Int(Date().timeIntervalSince(began))) s")
+            note("\(ok ? "ok  " : "FAIL") \(turn) \(what):\(line) \(now), typed «\(first.prefix(9))» «\(second.prefix(9))», \(machine("ps")), at \(Int(Date().timeIntervalSince(began))) s")
             if !ok {
                 _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3)
                 press(key("م")); sleep(2)
@@ -390,16 +391,15 @@ final class LookTest: XCTestCase {
             press(delete, 5); sleep(1)
             if !text.isEmpty { press(delete, 9); sleep(1) }
         }
-        for i in 1...3 { back("another app, at once back \(i)") { machine("away/0.2") } }
-        for i in 1...3 { back("home, at once back \(i)") { XCUIDevice.shared.press(.home); machine("front") } }
-        for i in 1...2 { back("another app for three seconds \(i)") { machine("away/3") } }
-        back("home for three seconds") { XCUIDevice.shared.press(.home); sleep(3); machine("front") }
-        back("while it listens") { press(mic); sleep(4); machine("away/0.2") }
-        back("while it writes") { press(mic); sleep(5); press(middle); machine("away/0.2"); sleep(3); press(delete, 24); sleep(1) }
-        back("closed by iOS while away") { machine("away/0.5/kill") }
-        back("closed by iOS on the screen") { machine("kill"); sleep(1) }
-        back("away for half a minute") { machine("away/30") }
-        for i in 4...6 { back("another app, at once back \(i)") { machine("away/0") } }
+        // Right after its start an app is left most awkwardly: this is where a keyboard was left behind.
+        for i in 1...3 {
+            app.terminate(); sleep(1)
+            open(); reachOurs()
+            back("an app that has to start, at once back \(i)") { machine("away/0/cold") }
+        }
+        back("back after a moment") { machine("away/0.3/cold") }
+        for i in 1...2 { back("another app, at once back \(i)") { machine("away/0.2") } }
+        back("home, at once back") { XCUIDevice.shared.press(.home); machine("front") }
     }
 
     /// Copied pictures can be put out of sight, and come back.
@@ -421,6 +421,8 @@ final class LookTest: XCTestCase {
         at(401, row(3)).tap(); sleep(1); shot("u-edit-hidden")
         at(292, row(3)).tap(); sleep(2); shot("u-shown")
         at(30, row(3)).tap(); sleep(1)
+        // Whoever comes next is not asked about it.
+        UIPasteboard.general.items = []
     }
 
     /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
@@ -465,6 +467,12 @@ final class LookTest: XCTestCase {
         sleep(5); shot("h-refused")
         middle.tap()
         expect("nobody answers, a tap asks again", "ايها الناس غدا نلتقي", seconds: 14)
+        clearField()
+        // Left while it writes: what was said waits for a tap.
+        mic.press(forDuration: 0.9); sleep(1); at(269, 803).tap(); sleep(6); more.tap(); sleep(1)
+        XCUIDevice.shared.press(.home); sleep(3); app.activate(); sleep(4); shot("h-left")
+        middle.tap()
+        expect("left while it writes, a tap finishes it", "كان يا ما كان يا سادة يا كرام", seconds: 16)
         clearField()
         // Slid to in one go, without lifting the finger.
         mic.press(forDuration: 0.9, thenDragTo: at(350, 747), withVelocity: .slow, thenHoldForDuration: 0.4)

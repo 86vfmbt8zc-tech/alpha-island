@@ -71,6 +71,7 @@ targets:
       path: Old/Info.plist
       properties:
         UIDesignRequiresCompatibility: true
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         UILaunchScreen: {}
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: com.dh4hr1.oldhost }

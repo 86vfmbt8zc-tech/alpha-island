@@ -65,6 +65,8 @@ class Handler(BaseHTTPRequestHandler):
             said = "in front"
         elif self.path.startswith("/away/"):
             how = self.path.split("/")[2:]
+            if "cold" in how:
+                subprocess.run(["xcrun", "simctl", "terminate", "booted", "com.dh4hr1.oldhost"], capture_output=True)
             launch("com.dh4hr1.oldhost")
             time.sleep(float(how[0]))
             if "kill" in how:
