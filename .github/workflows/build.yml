@@ -2,22 +2,22 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab23]
+    branches: [keyboard-lab24]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab23
+  group: keyboard-lab24
   cancel-in-progress: true
 
 jobs:
   look:
-    runs-on: macos-latest
-    timeout-minutes: 80
+    runs-on: ${{ matrix.look == 'dark' && 'xcode-27' || 'macos-latest' }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { look: [light] }
+      matrix: { look: [light, dark] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
@@ -69,12 +69,12 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY="testHands testReal testNew"
+          ONLY="testLeave"
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
           kill -INT $REC; sleep 4; kill $MOCK
-          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place|edit|stall|appears|click|looks|keyboards|speaks|speed|finger|alphabet)|error|fault|capture|denied" | cut -c1-700 | tail -n 6000 > /tmp/kb-system.txt || true
+          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place|edit|stall|appears|click|looks|keyboards|speaks|speed|finger|alphabet|life)|error|fault|capture|denied" | cut -c1-700 | tail -n 6000 > /tmp/kb-system.txt || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lawha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
           cat /tmp/kb-*-notes.txt
           grep -hE "error:|Test Case.*(passed|failed)" /tmp/kb-test-*.txt | cut -c1-300

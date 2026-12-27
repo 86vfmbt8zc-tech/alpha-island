@@ -357,47 +357,49 @@ final class LookTest: XCTestCase {
     }
 
     /// The app is left in the middle of something and is back at once, as on a real phone: a glance at another app, a screenshot.
+    /// Apps are changed from outside and keys are pressed without XCUITest looking: it waits for things that do not come.
     func testLeave() {
         open()
         reachOurs()
-        clearField()
-        let home = XCUIDevice.shared, full = seen
+        let full = seen, began = Date()
         note("keys to be seen: \(full) percent, \(machine("ps"))")
-        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
         var turn = 0
+        func press(_ c: XCUICoordinate, _ n: Int = 1) { _ = TapFast(Array(repeating: NSValue(cgPoint: c.screenPoint), count: n), 0.15, 0.06) }
         func back(_ what: String, _ leave: () -> Void) {
             turn += 1
             leave()
-            app.activate()
             var line = ""
-            for wait in [0.0, 0.7, 1.5, 3] {
+            for (i, wait) in [0.1, 0.6, 2].enumerated() {
                 usleep(UInt32(wait * 1_000_000))
                 let s = seen
                 line += " \(s)"
-                if s * 2 < full { shot("v-\(turn)-\(Int(wait * 10))") }
+                if s * 2 < full { shot("v-\(turn)-\(i)") }
             }
-            if !app.keyboards.firstMatch.exists { line += " (no keyboard)" }
-            let now = seen
+            press(key("م")); sleep(2)
+            let first = text
+            press(key("ن")); sleep(2)
+            let now = seen, second = text
             shot("v-\(turn)")
-            key("م").tap(); sleep(1)
-            if text.isEmpty { key("م").tap(); sleep(1) }
-            note("\(now * 2 > full && !text.isEmpty ? "ok  " : "FAIL") \(turn) \(what):\(line), typed «\(text)», \(machine("ps"))")
-            if !app.keyboards.firstMatch.exists || now * 2 <= full { field.tap(); sleep(3); shot("v-\(turn)-again"); note("     after a tap in the field: \(seen)") }
-            clearField()
+            let ok = now * 2 > full && first == "م" && second == "من"
+            note("\(ok ? "ok  " : "FAIL") \(turn) \(what):\(line) \(now), typed «\(first)» «\(second)», \(machine("ps")), at \(Int(Date().timeIntervalSince(began))) s")
+            if !ok {
+                _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3)
+                press(key("م")); sleep(2)
+                note("     after a tap in the field: \(seen), «\(text)»"); shot("v-\(turn)-again")
+            }
+            press(delete, 5); sleep(1)
+            if !text.isEmpty { press(delete, 9); sleep(1) }
         }
-        for i in 1...3 { back("home and at once back \(i)") { home.press(.home) } }
-        back("home, one second") { home.press(.home); sleep(1) }
-        back("home, five seconds") { home.press(.home); sleep(5) }
-        for i in 1...2 { back("another app and back \(i)") { old.activate(); sleep(1) } }
-        back("while it listens") { mic.tap(); sleep(3); home.press(.home) }
-        back("while it listens, longer") { mic.tap(); sleep(3); home.press(.home); sleep(5) }
-        back("while it writes") { mic.tap(); sleep(4); middle.tap(); home.press(.home) }
-        back("on the page of the ways") { mic.press(forDuration: 0.9); sleep(1); home.press(.home) }
-        back("closed by iOS meanwhile") { home.press(.home); sleep(2); note("     \(machine("kill"))"); sleep(1) }
-        back("closed by iOS at once") { home.press(.home); note("     \(machine("kill"))") }
-        back("closed by iOS on the way back") { home.press(.home); sleep(2); app.activate(); note("     \(machine("kill"))") }
-        back("closed by iOS on the screen") { note("     \(machine("kill"))"); sleep(1) }
-        for i in 1...6 { back("again and again \(i)") { home.press(.home); usleep(300_000) } }
+        for i in 1...3 { back("another app, at once back \(i)") { machine("away/0.2") } }
+        for i in 1...3 { back("home, at once back \(i)") { XCUIDevice.shared.press(.home); machine("front") } }
+        for i in 1...2 { back("another app for three seconds \(i)") { machine("away/3") } }
+        back("home for three seconds") { XCUIDevice.shared.press(.home); sleep(3); machine("front") }
+        back("while it listens") { press(mic); sleep(4); machine("away/0.2") }
+        back("while it writes") { press(mic); sleep(5); press(middle); machine("away/0.2"); sleep(3); press(delete, 24); sleep(1) }
+        back("closed by iOS while away") { machine("away/0.5/kill") }
+        back("closed by iOS on the screen") { machine("kill"); sleep(1) }
+        back("away for half a minute") { machine("away/30") }
+        for i in 4...6 { back("another app, at once back \(i)") { machine("away/0") } }
     }
 
     /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.

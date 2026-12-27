@@ -57,7 +57,21 @@ def answer(system: str, parts: list) -> str:
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         """What a test cannot do from inside the simulator: look at the keyboard's process, and close it as iOS does."""
-        if self.path == "/kill":
+        def launch(app):
+            subprocess.run(["xcrun", "simctl", "launch", "booted", app], capture_output=True)
+
+        if self.path == "/front":
+            launch("com.dh4hr1.lawha")
+            said = "in front"
+        elif self.path.startswith("/away/"):
+            how = self.path.split("/")[2:]
+            launch("com.dh4hr1.oldhost")
+            time.sleep(float(how[0]))
+            if "kill" in how:
+                subprocess.run(["pkill", "-9", "LawhaKeys"])
+            launch("com.dh4hr1.lawha")
+            said = "away and back"
+        elif self.path == "/kill":
             done = subprocess.run(["pkill", "-9", "LawhaKeys"]).returncode == 0
             said = "closed" if done else "nothing to close"
         else:

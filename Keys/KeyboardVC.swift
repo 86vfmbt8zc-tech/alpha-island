@@ -99,6 +99,9 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if DEBUG
+        listenIn()
+        #endif
         full = hasFullAccess
         #if DEBUG
         NSLog("lawha memory at first %.1f MB", Health.used)
@@ -156,8 +159,32 @@ final class KeyboardVC: UIInputViewController {
     /// These two tell it that the sides belong to the keys.
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right] }
 
+    #if DEBUG
+    private var tokens: [NSObjectProtocol] = []
+    func life(_ s: String) {
+        NSLog("lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size)",
+              view.window?.windowScene?.activationState.rawValue ?? -9, textDocumentProxy.documentContextBeforeInput?.suffix(8).description ?? "nil", textDocumentProxy.hasText ? 1 : 0)
+    }
+    private func listenIn() {
+        for (n, name) in [(Notification.Name.NSExtensionHostWillResignActive, "host resigns"), (.NSExtensionHostDidEnterBackground, "host in background"),
+                          (.NSExtensionHostWillEnterForeground, "host comes"), (.NSExtensionHostDidBecomeActive, "host active"),
+                          (UIScene.willDeactivateNotification, "scene deactivates"), (UIScene.didEnterBackgroundNotification, "scene in background"),
+                          (UIScene.willEnterForegroundNotification, "scene comes"), (UIScene.didActivateNotification, "scene active"),
+                          (UIScene.didDisconnectNotification, "scene gone")] {
+            tokens.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.life(name) } })
+        }
+    }
+    override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); life("is appearing") }
+    override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); life("did disappear") }
+    override func textWillChange(_ t: UITextInput?) { super.textWillChange(t); life("text will change") }
+    override func selectionWillChange(_ t: UITextInput?) { super.selectionWillChange(t); life("selection will change") }
+    #endif
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        #if DEBUG
+        life("did appear")
+        #endif
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         openGate()
     }
@@ -226,6 +253,9 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        #if DEBUG
+        life("will disappear")
+        #endif
         isUp = false
         watch?.invalidate()
         Pulse.down()
@@ -291,6 +321,9 @@ final class KeyboardVC: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        #if DEBUG
+        life("text did change")
+        #endif
         editor.reported()
         // It reports every key. Looking after it once, when the reports pause, is enough.
         reported?.invalidate()
@@ -776,6 +809,10 @@ final class KeyboardVC: UIInputViewController {
                 (last.gone, last.come) = (" ", s + " ")
             } else {
                 textDocumentProxy.insertText(s)
+                #if DEBUG
+                life("typed \(s)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in MainActor.assumeIsolated { self?.life("after \(s)") } }
+                #endif
             }
             spaced = false
             typed()
