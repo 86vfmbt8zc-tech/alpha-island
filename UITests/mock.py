@@ -5,6 +5,7 @@ that it asks, reads the answer and writes it in the right place. It says nothing
 """
 import base64
 import json
+import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -52,6 +53,20 @@ def answer(system: str, parts: list) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        """What a test cannot do from inside the simulator: look at the keyboard's process, and close it as iOS does."""
+        if self.path == "/kill":
+            done = subprocess.run(["pkill", "-9", "LawhaKeys"]).returncode == 0
+            said = "closed" if done else "nothing to close"
+        else:
+            out = subprocess.run(["ps", "-axo", "pid=,rss=,comm="], capture_output=True, text=True).stdout
+            said = ", ".join(f"process {l.split()[0]}, {int(l.split()[1]) // 1024} MB" for l in out.splitlines() if l.endswith("LawhaKeys")) or "no process"
+        said = said.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         system = body["systemInstruction"]["parts"][0]["text"]

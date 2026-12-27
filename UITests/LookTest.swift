@@ -336,6 +336,70 @@ final class LookTest: XCTestCase {
         check("at the end", latin: false)
     }
 
+    /// Something that only the machine around the simulator can do, see mock.py.
+    @discardableResult private func machine(_ what: String) -> String {
+        (try? String(contentsOf: URL(string: "http://127.0.0.1:8099/\(what)")!, encoding: .utf8)) ?? "no answer"
+    }
+
+    /// How much there is to see where the keys should be, in percent. Nothing but one colour is an empty keyboard.
+    private var seen: Int {
+        guard let whole = XCUIScreen.main.screenshot().image.cgImage else { return -1 }
+        let k = CGFloat(whole.width) / 440
+        guard let part = whole.cropping(to: CGRect(x: 0, y: 620 * k, width: 440 * k, height: 250 * k)) else { return -1 }
+        let w = 220, h = 125
+        var px = [UInt8](repeating: 0, count: w * h)
+        guard let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return -1 }
+        c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var count = [Int](repeating: 0, count: 256)
+        for p in px { count[Int(p)] += 1 }
+        let most = count.indices.max { count[$0] < count[$1] }!
+        return px.filter { abs(Int($0) - most) > 6 }.count * 100 / px.count
+    }
+
+    /// The app is left in the middle of something and is back at once, as on a real phone: a glance at another app, a screenshot.
+    func testLeave() {
+        open()
+        reachOurs()
+        clearField()
+        let home = XCUIDevice.shared, full = seen
+        note("keys to be seen: \(full) percent, \(machine("ps"))")
+        let old = XCUIApplication(bundleIdentifier: "com.dh4hr1.oldhost")
+        var turn = 0
+        func back(_ what: String, _ leave: () -> Void) {
+            turn += 1
+            leave()
+            app.activate()
+            var line = ""
+            for wait in [0.0, 0.7, 1.5, 3] {
+                usleep(UInt32(wait * 1_000_000))
+                let s = seen
+                line += " \(s)"
+                if s * 2 < full { shot("v-\(turn)-\(Int(wait * 10))") }
+            }
+            if !app.keyboards.firstMatch.exists { line += " (no keyboard)" }
+            let now = seen
+            shot("v-\(turn)")
+            key("م").tap(); sleep(1)
+            if text.isEmpty { key("م").tap(); sleep(1) }
+            note("\(now * 2 > full && !text.isEmpty ? "ok  " : "FAIL") \(turn) \(what):\(line), typed «\(text)», \(machine("ps"))")
+            if !app.keyboards.firstMatch.exists || now * 2 <= full { field.tap(); sleep(3); shot("v-\(turn)-again"); note("     after a tap in the field: \(seen)") }
+            clearField()
+        }
+        for i in 1...3 { back("home and at once back \(i)") { home.press(.home) } }
+        back("home, one second") { home.press(.home); sleep(1) }
+        back("home, five seconds") { home.press(.home); sleep(5) }
+        for i in 1...2 { back("another app and back \(i)") { old.activate(); sleep(1) } }
+        back("while it listens") { mic.tap(); sleep(3); home.press(.home) }
+        back("while it listens, longer") { mic.tap(); sleep(3); home.press(.home); sleep(5) }
+        back("while it writes") { mic.tap(); sleep(4); middle.tap(); home.press(.home) }
+        back("on the page of the ways") { mic.press(forDuration: 0.9); sleep(1); home.press(.home) }
+        back("closed by iOS meanwhile") { home.press(.home); sleep(2); note("     \(machine("kill"))"); sleep(1) }
+        back("closed by iOS at once") { home.press(.home); note("     \(machine("kill"))") }
+        back("closed by iOS on the way back") { home.press(.home); sleep(2); app.activate(); note("     \(machine("kill"))") }
+        back("closed by iOS on the screen") { note("     \(machine("kill"))"); sleep(1) }
+        for i in 1...6 { back("again and again \(i)") { home.press(.home); usleep(300_000) } }
+    }
+
     /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
     func testHands() {
         open()
