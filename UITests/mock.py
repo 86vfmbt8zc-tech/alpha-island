@@ -89,7 +89,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(said)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/life":
+            with open("/tmp/kb-life.txt", "ab") as f:
+                f.write(raw + b"\n")
+            self.send_response(204)
+            self.end_headers()
+            return
+        body = json.loads(raw)
         system = body["systemInstruction"]["parts"][0]["text"]
         parts = body["contents"][0]["parts"]
         global asked

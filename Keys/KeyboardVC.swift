@@ -162,8 +162,14 @@ final class KeyboardVC: UIInputViewController {
     #if DEBUG
     private var tokens: [NSObjectProtocol] = []
     func life(_ s: String) {
-        NSLog("lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size) board at \(board.convert(board.bounds, to: nil).integral)",
+        let line = String(format: "lawha life %@: %@, window %@, scene %d, before «%@», has text %d", String(describing: ObjectIdentifier(self)).suffix(6).description, s, view.window == nil ? "none" : "\(view.window!.frame.integral.size) board at \(board.convert(board.bounds, to: nil).integral)",
               view.window?.windowScene?.activationState.rawValue ?? -9, textDocumentProxy.documentContextBeforeInput?.suffix(8).description ?? "nil", textDocumentProxy.hasText ? 1 : 0)
+        NSLog("%@", line)
+        // The log of iOS 27 cannot be read from outside, so it is told to the machine as well.
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:8099/life")!)
+        r.httpMethod = "POST"
+        r.httpBody = Data("\(ISO8601DateFormatter.string(from: Date(), timeZone: .gmt, formatOptions: [.withTime, .withFractionalSeconds, .withColonSeparatorInTime])) \(line)".utf8)
+        URLSession.shared.dataTask(with: r).resume()
     }
     /// Ways out of a dead keyboard, tried from outside: notifyutil -p lawha.try.<n>
     private static var tries: [Weak] = []

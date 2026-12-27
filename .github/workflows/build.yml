@@ -2,13 +2,13 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab27]
+    branches: [keyboard-lab28]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab27
+  group: keyboard-lab28
   cancel-in-progress: true
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { look: [light, dark] }
+      matrix: { look: [dark] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
