@@ -865,7 +865,7 @@ final class LookTest: XCTestCase {
         clearField()
 
         voice.tap(); sleep(5); shot("t-interpreting"); more.tap()
-        expect("speech comes out in the other language", "Ich komme in einer Stunde", seconds: 20)
+        expect("speech comes out in the other language, bare", "Ich komme in einer Stunde okay", seconds: 20)
         sleep(1); shot("t-interpreted")
         second.tap(); sleep(3)
         side.tap()
