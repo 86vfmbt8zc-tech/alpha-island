@@ -240,8 +240,10 @@ final class StripView: UIView {
     var onSecond: (() -> Void)?
     /// A finger is held on the language: show the last ones. Then where it goes, and what it chose.
     var onTongues: (() -> Void)?
-    /// The same for the microphone: show the ways it can write.
+    /// The same for the microphone: show the ways it can write. Then where the finger is, in the points of the strip, and whether it has been lifted.
     var onHands: (() -> Void)?
+    var onHandsSlide: ((CGPoint, Bool) -> Void)?
+    private var hands = false
     var onTongue: ((Int?) -> Void)?
 
     private let live = StripKey("live")
@@ -393,13 +395,19 @@ final class StripView: UIView {
     }
 
     /// Held on the language, or on the switch beside it: the last languages come up under the finger, which slides to one and lets go.
-    /// Let go without sliding, they stay for a tap. Held on the microphone, the same with the ways it can write.
+    /// Let go without sliding, they stay for a tap. Held on the microphone, a page with the ways it can write comes up, and the finger slides down to it.
     @objc private func held(_ g: UILongPressGestureRecognizer) {
         let at = g.location(in: self)
         switch g.state {
         case .began:
             heldAt = at.x
-            if showsTools, mic.frame.contains(at) { onHands?() } else { onTongues?() }
+            hands = showsTools && mic.frame.contains(at)
+            if hands { onHands?() } else { onTongues?() }
+        case .changed where hands:
+            onHandsSlide?(at, false)
+        case .ended where hands, .cancelled where hands, .failed where hands:
+            hands = false
+            onHandsSlide?(g.state == .ended ? at : CGPoint(x: -100, y: -100), true)
         case .changed:
             guard case .tongues(let names, let old) = show, let from = heldAt, abs(at.x - from) > 14 || old != nil && slid else { return }
             slid = true

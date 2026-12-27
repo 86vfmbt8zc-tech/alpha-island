@@ -172,11 +172,11 @@ enum Brain {
     /// Speech in, the message in another language out, with what was said beside it.
     static func interpret(_ wav: Data, to tongue: Tongue, _ t: Teaching) async throws -> (said: String, out: String) {
         let system = who(t) + """
-         Listen to the recording. Write what was said, and the same as a message in \(tongue.prompt). Drop hesitations and false starts. \(manner(tongue))
+         Listen to the recording. Write what was said, and the same as a message in \(tongue.prompt). Drop hesitations and false starts. \(manner(tongue)) \(bare)
         Answer with JSON only: {"said":"<what was said, Arabic and Tunisian in Arabic script>","out":"<the message in \(tongue.prompt)>"}. If nobody speaks, both are "".
         """
         guard let o = object(try await Gemini(key: t.key).ask(system, text: "Interpret.", wav: wav, json: true, timeout: 60)) else { throw AIError.empty }
-        return (oneLine(o["said"] as? String ?? ""), oneLine(o["out"] as? String ?? ""))
+        return (Plain.words(o["said"] as? String ?? ""), Plain.words(o["out"] as? String ?? ""))
     }
 
     static func translate(_ text: String, to tongue: Tongue, _ t: Teaching) async throws -> String {
@@ -188,35 +188,22 @@ enum Brain {
         return line
     }
 
-    private static func manner(_ hand: Hand) -> String {
-        switch hand {
-        case .spoken: """
-         Write down exactly what is said in the recording, as a message ready to send. \
-        Write every word in the script of the language it was spoken in: Tunisian and Arabic in Arabic script, and English, French, Italian or German words in Latin letters with their correct spelling (for example voice, keyboard, rendez-vous), even inside one sentence. \
-        Keep the dialect, do not translate and do not answer.
+    /// He writes to people as people do, and nobody types a hamza or a full stop to a friend. `Plain` makes sure of it.
+    private static let bare = """
+        Write it the way people type to a friend on a phone, words only: no punctuation at all, no full stop, comma, question mark, exclamation mark or quotation marks, \
+        and in Arabic no hamza (ا for أ إ آ, و for ؤ, ي for ئ) and no vowel signs.
         """
-        case .standard: """
-         Write what is said in the recording as a message ready to send in clear, correct Modern Standard Arabic (الفصحى), whatever dialect or language it was spoken in. \
-        Arabic script only, no diacritics. Keep the meaning, the tone, names and numbers. Add nothing and do not answer.
-        """
-        case .latin: """
-         Write down exactly what is said in the recording, as a message ready to send, the way Tunisians text in Latin letters. \
-        Not one Arabic letter. Tunisian and Arabic words in Latin letters by their sound: 3 for ع, 7 for ح, 9 for ق, 5 for خ, 8 for غ, 2 for a hamza that is heard, ch for ش, ou for the long و, t for ط, g for ڨ. \
-        French, English, Italian or German words keep their own correct spelling. Lower case, short everyday spellings. \
-        For example نحب نحكي معاك غدوة is n7eb na7ki m3ak 8odwa, قلّي وين راك توّا is 9olli win rak tawa, عندي برشة خدمة is 3andi barcha 5edma. \
-        Keep the dialect, do not translate and do not answer.
-        """
-        }
-    }
 
     static func transcribe(_ wav: Data, _ hand: Hand, _ t: Teaching) async throws -> String {
-        let system = who(t) + manner(hand) + """
-         Drop hesitations and repeated false starts. Add light punctuation. \
+        let system = who(t) + hand.manner + """
+         Drop hesitations and repeated false starts. \(bare) \
         If nobody speaks, answer with the single character -.
         Answer with the text only.
         """
         let out = try await Gemini(key: t.key).ask(system, text: "Transcribe.", wav: wav, timeout: 60)
-        return out == "-" ? "" : out.split(whereSeparator: \.isNewline).joined(separator: " ")
+        guard out != "-" else { return "" }
+        guard hand.hasLines else { return Plain.words(out, tunisian: hand == .latin) }
+        return out.split(whereSeparator: \.isNewline).map { Plain.words(String($0)) }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// Raw 16 kHz mono samples → a file the model accepts.

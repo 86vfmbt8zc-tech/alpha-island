@@ -86,23 +86,6 @@ enum Tunisian {
     }
 }
 
-/// The ways the microphone can write what it hears.
-enum Hand: String, CaseIterable {
-    /// As it was said, in Arabic letters.
-    case spoken
-    case standard
-    /// Tunisian in Latin letters and digits.
-    case latin
-
-    var name: String {
-        switch self {
-        case .spoken: "عربي"
-        case .standard: "فصحى"
-        case .latin: "لاتيني"
-        }
-    }
-}
-
 struct Teaching: Codable, Equatable {
     struct Shortcut: Codable, Equatable, Identifiable {
         var id = UUID()

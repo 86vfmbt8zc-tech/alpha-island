@@ -68,6 +68,74 @@ class PageView: UIView, Dressed {
     }
 }
 
+/// The ways the microphone can write, in rows by what they are for. All in sight: what has to be looked for is not used.
+final class HandsView: PageView {
+    private var keys: [(hand: Hand, key: UIButton)] = []
+    private var names: [UILabel] = []
+    private let now: Hand
+    private let choose: (Hand) -> Void
+    private let hint = UILabel()
+
+    init(script: Script, now: Hand, _ choose: @escaping (Hand) -> Void) {
+        (self.now, self.choose) = (now, choose)
+        super.init(script: script)
+        scroll.isHidden = true
+        for r in Hand.rows {
+            let l = UILabel()
+            l.text = r.name
+            l.font = .systemFont(ofSize: 13, weight: .medium)
+            l.textAlignment = .right
+            l.adjustsFontSizeToFitWidth = true
+            names.append(l)
+            addSubview(l)
+            for h in r.hands {
+                let k = Self.key(h.name, 15, chosen: h == now) { choose(h) }
+                k.configuration?.contentInsets = .zero
+                k.accessibilityIdentifier = "hand.\(h.rawValue)"
+                keys.append((h, k))
+                addSubview(k)
+            }
+        }
+        hint.text = "اختر ثم تكلّم"
+        hint.font = .systemFont(ofSize: 14)
+        hint.textAlignment = .center
+        addSubview(hint)
+        dress()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func dress() {
+        super.dress()
+        for l in names + [hint] { l.textColor = Palette.dim }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let m = Metrics.margin, side: CGFloat = 46, g: CGFloat = 6, gap: CGFloat = 8, n = CGFloat(Hand.rows.count)
+        let h = (room.height - 4 - (n - 1) * gap) / n, right = bounds.width - m - side - 4
+        for (r, row) in Hand.rows.enumerated() {
+            let y = 4 + CGFloat(r) * (h + gap), count = CGFloat(row.hands.count), w = (right - m - (count - 1) * g) / count
+            names[r].frame = CGRect(x: right + 4, y: y, width: side, height: h)
+            for (i, hand) in row.hands.enumerated() {
+                keys.first { $0.hand == hand }?.key.frame = CGRect(x: right - w - CGFloat(i) * (w + g), y: y, width: w, height: h)
+            }
+        }
+        hint.frame = CGRect(x: 80, y: Metrics.row(3, bounds.width), width: bounds.width - 160, height: Metrics.keyHeight(bounds.width))
+    }
+
+    /// The finger that opened this page has not been lifted yet: it slides to one of them and lets go.
+    func slide(to p: CGPoint, done: Bool) {
+        let under = keys.first { $0.key.frame.insetBy(dx: -3, dy: -4).contains(p) }
+        for (hand, key) in keys {
+            let on = under.map { $0.hand == hand } ?? (hand == now)
+            key.configuration?.background.backgroundColor = on ? .systemBlue : Palette.key
+            key.configuration?.baseForegroundColor = on ? .white : Palette.ink
+        }
+        if done, let under { choose(under.hand) }
+    }
+}
+
 /// Every language there is a translation into.
 final class TonguesView: PageView {
     private var keys: [UIButton] = []

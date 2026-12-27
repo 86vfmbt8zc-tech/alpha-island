@@ -63,7 +63,6 @@ final class KeyboardVC: UIInputViewController {
     /// The languages under a finger that is held on the language.
     private var quick: [Tongue] = []
     /// The strip shows the ways the microphone can write.
-    private var picksHand = false
     private lazy var speaker: Speaker = {
         let v = Speaker()
         v.onFail = { [weak self] in self?.flash("تعذّر تشغيل الصوت") }
@@ -128,6 +127,10 @@ final class KeyboardVC: UIInputViewController {
         board.strip.onVoice = { [weak self] in self?.microphone(interpreting: true) }
         board.strip.onTongues = { [weak self] in self?.showTongues() }
         board.strip.onHands = { [weak self] in self?.showHands() }
+        board.strip.onHandsSlide = { [weak self] p, done in
+            guard let self, let v = self.board.page as? HandsView else { return }
+            v.slide(to: v.convert(p, from: self.board.strip), done: done)
+        }
         board.strip.onTongue = { [weak self] in self?.takeTongue($0) }
         board.strip.onMic = { [weak self] in self?.microphone() }
         board.strip.onMiddle = { [weak self] in self?.middle() }
@@ -190,7 +193,7 @@ final class KeyboardVC: UIInputViewController {
         board.lightUp()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
-        (fixes, options, quick, picksHand) = ([], [], [], false)
+        (fixes, options, quick) = ([], [], [])
         followHost()
         board.keys.heal()
         idle()
@@ -452,7 +455,7 @@ final class KeyboardVC: UIInputViewController {
 
     /// The strip shows what matters most right now.
     private func idle() {
-        if recorder.isOn || !quick.isEmpty || picksHand { return }
+        if recorder.isOn || !quick.isEmpty { return }
         if let c = change { return show(.undo(c.note, caption: c.caption, speaks: c.tongue != nil && full)) }
         // What was copied after the last key is what this moment is about.
         let empty = seen.isEmpty, pasted = paste
@@ -600,7 +603,6 @@ final class KeyboardVC: UIInputViewController {
     /// The languages used lately, always in the same order, so that the finger finds them without looking.
     private func showTongues() {
         guard job == nil, !recorder.isOn else { return }
-        picksHand = false
         var list = Store.tongues()
         for t in [Tongue.german, .italian, .english, .french] where !list.contains(t) { list.append(t) }
         quick = list.prefix(4).sorted { Tongue.allCases.firstIndex(of: $0)! < Tongue.allCases.firstIndex(of: $1)! }
@@ -609,20 +611,19 @@ final class KeyboardVC: UIInputViewController {
 
     private func showHands() {
         guard job == nil, !recorder.isOn else { return }
-        quick = []
-        picksHand = true
-        show(.tongues(Hand.allCases.map(\.name), Hand.allCases.firstIndex(of: Store.hand)))
+        let v = HandsView(script: script, now: Store.hand) { [weak self] h in
+            guard let self else { return }
+            Store.hand = h
+            self.board.strip.setHand(h)
+            self.board.cover(with: nil)
+            // Whoever chooses how it writes wants to speak.
+            self.microphone()
+        }
+        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
+        board.cover(with: v)
     }
 
     private func takeTongue(_ i: Int?) {
-        if picksHand {
-            picksHand = false
-            guard let i, Hand.allCases.indices.contains(i) else { return idle() }
-            Store.hand = Hand.allCases[i]
-            board.strip.setHand(Store.hand)
-            // Whoever chooses how it writes wants to speak.
-            return microphone()
-        }
         let list = quick
         quick = []
         if let i, list.indices.contains(i) { setTongue(list[i]) } else { idle() }
@@ -836,7 +837,6 @@ final class KeyboardVC: UIInputViewController {
         swiped = nil
         options = []
         quick = []
-        picksHand = false
         guess += 1
         lastTyped = Date()
         mended?.fresh = false
@@ -1630,7 +1630,9 @@ final class KeyboardVC: UIInputViewController {
         job = Task {
             defer { job = nil }
             do {
-                let text = try await Brain.transcribe(Brain.wav(pcm), Store.hand, teaching)
+                var text = try await Brain.transcribe(Brain.wav(pcm), Store.hand, teaching)
+                // A field of one line would send the first line and lose the rest.
+                if textDocumentProxy.returnKeyType ?? .default != .default { text = text.replacingOccurrences(of: "\n", with: " ") }
                 guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
                 let glued = editor.before.last.map { !$0.isWhitespace } ?? false
                 textDocumentProxy.insertText((glued ? " " : "") + text)

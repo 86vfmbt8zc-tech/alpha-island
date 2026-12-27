@@ -44,6 +44,9 @@ jobs:
           for d in com.apple.Preferences com.apple.keyboard.preferences; do
             for k in DidShowContinuousPathIntroduction DidShowInternationalInfoIntroduction DidShowGestureKeyboardIntroduction; do $S $d $k -bool true; done
           done
+      - name: Bare words
+        if: matrix.look == 'light'
+        run: swiftc Shared/Plain.swift Checks/main.swift -o /tmp/plain && /tmp/plain
       - name: Turn the keyboard on in Settings
         run: |
           set +e
