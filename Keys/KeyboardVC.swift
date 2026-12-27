@@ -99,6 +99,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        hearHost()
         full = hasFullAccess
         #if DEBUG
         NSLog("lawha memory at first %.1f MB", Health.used)
@@ -150,6 +151,39 @@ final class KeyboardVC: UIInputViewController {
         recorder.onEnded = { [weak self] in self?.microphoneFailed($0) }
         recorder.onFull = { [weak self] in self?.finishDictation() }
         idle()
+    }
+
+    // MARK: Left behind
+
+    private struct Weak { weak var vc: KeyboardVC? }
+    /// The keyboards of this process: iOS keeps one for each app that was in front lately.
+    private static var living: [Weak] = []
+    private var hostIsBack = true
+    private var hearing: [NSObjectProtocol] = []
+
+    /// iOS takes a keyboard down when its app goes to the back, and puts it up again with the app. When the app is back before the next one
+    /// has finished coming up, it does neither: the keyboard stays as it was left, empty or writing into nothing, and no tap brings it to life.
+    private func hearHost() {
+        Self.living.removeAll { $0.vc == nil }
+        Self.living.append(Weak(vc: self))
+        for name in [Notification.Name.NSExtensionHostDidEnterBackground, .NSExtensionHostWillEnterForeground, .NSExtensionHostDidBecomeActive] {
+            hearing.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                let whose = n.object as AnyObject?
+                MainActor.assumeIsolated {
+                    // All of them hear about every app.
+                    guard let self, whose === self.extensionContext else { return }
+                    self.hostIsBack = name != .NSExtensionHostDidEnterBackground
+                    self.handIn()
+                }
+            })
+        }
+    }
+
+    /// A keyboard that is still up although a later one came up after it has been left behind. It hands itself in, and iOS builds it anew.
+    private func handIn() {
+        guard isUp, hostIsBack, Self.living.contains(where: { $0.vc.map { $0 !== self && $0.isUp && $0.cameUp > cameUp } ?? false }) else { return }
+        NSLog("lawha life: left behind, handed in")
+        extensionContext?.completeRequest(returningItems: nil)
     }
 
     /// iOS waits at the sides of the screen to see whether a finger is going back a page, and the keys there answer late.
@@ -226,6 +260,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        for k in Self.living where k.vc !== self { k.vc?.handIn() }
         isUp = false
         watch?.invalidate()
         Pulse.down()
@@ -259,6 +294,7 @@ final class KeyboardVC: UIInputViewController {
         NSLog("lawha memory: a keyboard goes")
         #endif
         let b = board
+        hearing.forEach(NotificationCenter.default.removeObserver)
         MainActor.assumeIsolated { b.removeFromSuperview() }
     }
 
