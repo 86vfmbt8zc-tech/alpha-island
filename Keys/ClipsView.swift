@@ -16,6 +16,7 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let back = UIButton(type: .system)
     private let edit = UIButton(type: .system)
     private let clear = UIButton(type: .system)
+    private let hide = UIButton(type: .system)
     private lazy var tabs = Tab.control(.wallet) { [weak self] in self?.onTab?($0) }
     private let empty = UILabel()
     private var editing = false { didSet { refresh() } }
@@ -52,24 +53,40 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             self?.clips.clear()
             self?.editing = false
         }, for: .touchUpInside)
-        for b in [back, edit] { b.tintColor = Palette.text }
-        empty.text = "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
+        hide.accessibilityIdentifier = "hide pictures"
+        hide.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.clips.hidesPictures.toggle()
+            self.editing = false
+        }, for: .touchUpInside)
+        for b in [back, edit, hide] { b.tintColor = Palette.text }
         empty.font = .systemFont(ofSize: 15)
         empty.textColor = Palette.dim
         empty.textAlignment = .center
         empty.numberOfLines = 0
-        for v in [back, edit, clear, tabs, empty] { addSubview(v) }
+        for v in [back, edit, clear, hide, tabs, empty] { addSubview(v) }
         refresh()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func refresh() {
-        let any = !clips.all.isEmpty
-        if !any, editing { editing = false; return }
+        let any = !clips.shown.isEmpty
+        // With the pictures hidden there must be a way to bring them back, even when nothing else is here.
+        let can = any || clips.hidesPictures
+        if !can, editing { editing = false; return }
         edit.setTitle(editing ? "تم" : "تعديل", for: .normal)
-        edit.isHidden = !any
-        clear.isHidden = !editing || clips.all.allSatisfy(\.pinned)
+        edit.isHidden = !can
+        clear.isHidden = !editing || clips.shown.allSatisfy(\.pinned)
+        hide.isHidden = !editing
+        var c = UIButton.Configuration.plain()
+        c.contentInsets = .zero
+        c.imagePadding = 5
+        c.image = UIImage(systemName: clips.hidesPictures ? "eye" : "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+        c.attributedTitle = AttributedString(clips.hidesPictures ? "إظهار الصور" : "إخفاء الصور", attributes: .init([.font: UIFont.systemFont(ofSize: 16)]))
+        c.baseForegroundColor = Palette.text
+        hide.configuration = c
+        empty.text = clips.hidesPictures ? "الصور مخفية. انسخ نصًا وتجده هنا." : "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
         tabs.isHidden = editing
         empty.isHidden = any
         // New cards under a finger that is dragging one would end the drag.
@@ -87,17 +104,19 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         back.frame = CGRect(x: m, y: bar, width: 56, height: h)
         edit.frame = CGRect(x: w - m - 64, y: bar, width: 64, height: h)
         Tab.place(tabs, in: w)
-        clear.frame = CGRect(x: 90, y: bar, width: w - 180, height: h)
+        let middle = CGRect(x: 66, y: bar, width: w - 66 - 72, height: h)
+        hide.frame = CGRect(x: middle.midX, y: bar, width: middle.width / 2, height: h)
+        clear.frame = CGRect(x: middle.minX, y: bar, width: middle.width / 2, height: h)
     }
 
     // MARK: Cards
 
-    func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { clips.all.count }
+    func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { clips.shown.count }
 
     func collectionView(_ c: UICollectionView, cellForItemAt i: IndexPath) -> UICollectionViewCell {
         let cell = c.dequeueReusableCell(withReuseIdentifier: "c", for: i)
-        guard let card = cell as? Card, clips.all.indices.contains(i.item) else { return cell }
-        let clip = clips.all[i.item]
+        guard let card = cell as? Card, clips.shown.indices.contains(i.item) else { return cell }
+        let clip = clips.shown[i.item]
         card.fill(clip, clips.picture(clip), editing: editing)
         card.onPin = { [weak self] in
             self?.clips.pin(clip)
@@ -111,15 +130,15 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     }
 
     func collectionView(_ c: UICollectionView, didSelectItemAt i: IndexPath) {
-        guard !editing, clips.all.indices.contains(i.item) else { return }
-        onUse?(clips.all[i.item])
+        guard !editing, clips.shown.indices.contains(i.item) else { return }
+        onUse?(clips.shown[i.item])
     }
 
     // MARK: Dragging
 
     func collectionView(_ c: UICollectionView, itemsForBeginning session: UIDragSession, at i: IndexPath) -> [UIDragItem] {
-        guard !editing, clips.all.indices.contains(i.item) else { return [] }
-        return [UIDragItem(itemProvider: Self.provider(clips.all[i.item]))]
+        guard !editing, clips.shown.indices.contains(i.item) else { return [] }
+        return [UIDragItem(itemProvider: Self.provider(clips.shown[i.item]))]
     }
 
     static func provider(_ clip: Clip) -> NSItemProvider {

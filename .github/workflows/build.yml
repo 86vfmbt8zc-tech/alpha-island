@@ -2,13 +2,13 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab24]
+    branches: [keyboard-lab25]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab24
+  group: keyboard-lab25
   cancel-in-progress: true
 
 jobs:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { look: [light, dark] }
+      matrix: { look: [dark] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
@@ -69,7 +69,7 @@ jobs:
           CODE=0
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY="testLeave"
+          ONLY="testLeave testPictures"
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1

@@ -402,6 +402,27 @@ final class LookTest: XCTestCase {
         for i in 4...6 { back("another app, at once back \(i)") { machine("away/0") } }
     }
 
+    /// Copied pictures can be put out of sight, and come back.
+    func testPictures() {
+        open()
+        reachOurs()
+        clearField()
+        func copy(_ c: UIColor) {
+            UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { x in c.setFill(); x.fill(CGRect(x: 0, y: 0, width: 300, height: 200)) }
+            sleep(5)
+        }
+        copy(.systemOrange); shot("u-offered")
+        more.tap(); sleep(1); walletButton.tap(); sleep(2); allowPaste(); sleep(2); shot("u-wallet")
+        at(401, row(3)).tap(); sleep(1); shot("u-edit")
+        at(292, row(3)).tap(); sleep(1); shot("u-hidden")
+        at(30, row(3)).tap(); sleep(1)
+        copy(.systemTeal); shot("u-not-offered")
+        walletButton.tap(); sleep(3); shot("u-still-hidden")
+        at(401, row(3)).tap(); sleep(1); shot("u-edit-hidden")
+        at(292, row(3)).tap(); sleep(2); shot("u-shown")
+        at(30, row(3)).tap(); sleep(1)
+    }
+
     /// The page with the ways the microphone writes, and what goes with Tunisian in Latin letters. Then words typed on the edges of the keys.
     func testHands() {
         open()
