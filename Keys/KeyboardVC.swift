@@ -12,6 +12,8 @@ final class KeyboardVC: UIInputViewController {
 
     /// A translation, a transcription or an undo in progress; one at a time.
     private var job: Task<Void, Never>?
+    /// Spoken and not written yet: no answer came, or the keyboard was left in between. Nobody wants to say it all again.
+    private static var said: (pcm: Data, interprets: Bool, at: Date, why: String)?
     /// Waits for a pause in the typing, then asks.
     private var waiting: Task<Void, Never>?
     /// The question under way: mistakes, and the translation when it is wanted. It is let finish while the typing goes on.
@@ -227,6 +229,11 @@ final class KeyboardVC: UIInputViewController {
         isUp = false
         watch?.invalidate()
         Pulse.down()
+        if recorder.isOn {
+            // What has been said so far is not lost with the glance at another app.
+            let pcm = recorder.stop()
+            if pcm.count > 10_000 { Self.said = (pcm, interprets, Date(), "لم يُكتب ما قلته") }
+        }
         recorder.cool()
         speaker.stop()
         waiting?.cancel()
@@ -457,6 +464,10 @@ final class KeyboardVC: UIInputViewController {
     private func idle() {
         if recorder.isOn || !quick.isEmpty { return }
         if let c = change { return show(.undo(c.note, caption: c.caption, speaks: c.tongue != nil && full)) }
+        if let s = Self.said, job == nil, canAsk, !isPrivate {
+            if Date().timeIntervalSince(s.at) < 180 { return show(.ask(s.why + "، اضغط للإعادة")) }
+            Self.said = nil
+        }
         // What was copied after the last key is what this moment is about.
         let empty = seen.isEmpty, pasted = paste
         if empty, let mine = own, pasted == nil || Date().timeIntervalSince(offeredAt) > 60 {
@@ -667,7 +678,7 @@ final class KeyboardVC: UIInputViewController {
         case .fix: takeFixes()
         case .undo(_, let caption, let speaks): if speaks, caption != nil { speak() } else { takeBack() }
         case .paste(_, _, _, _, let text, _): if text { usePasted() } else { keepPicture() }
-        case .ask: if !fixes.isEmpty { takeFixes() } else if teaching.key.isEmpty { pasteKey() } else { advanceToNextInputMode() }
+        case .ask: if Self.said != nil { writeSaid() } else if !fixes.isEmpty { takeFixes() } else if teaching.key.isEmpty { pasteKey() } else { advanceToNextInputMode() }
         case .listening: finishDictation()
         case .live:
             guard settled else { return }
@@ -832,6 +843,7 @@ final class KeyboardVC: UIInputViewController {
     /// leave a gap, because whatever runs on the main thread now would hold up the next touch.
     private func typed() {
         tail = nil
+        Self.said = nil
         change = nil
         failure = nil
         swiped = nil
@@ -1605,6 +1617,7 @@ final class KeyboardVC: UIInputViewController {
         guard AVAudioApplication.shared.recordPermission == .granted else { return flash("اسمح بالميكروفون من تطبيق «لوحة ألفا»") }
         waiting?.cancel()
         speaker.stop()
+        Self.said = nil
         fixes = []
         swiped = nil
         options = []
@@ -1625,12 +1638,20 @@ final class KeyboardVC: UIInputViewController {
         }
         // Less than a third of a second is a slip of the finger.
         guard pcm.count > 10_000 else { return flash("لم أسمع شيئًا") }
-        if interprets { return interpret(pcm) }
+        Self.said = (pcm, interprets, Date(), "لم يُكتب ما قلته")
+        writeSaid()
+    }
+
+    /// Whatever happens here, the strip says how it went, and what was said is there for another try.
+    private func writeSaid() {
+        guard job == nil, canAsk, let said = Self.said else { return }
+        if said.interprets { return interpret(said.pcm) }
         show(.busy("يكتب ما قلته"))
         job = Task {
             defer { job = nil }
             do {
-                var text = try await Brain.transcribe(Brain.wav(pcm), Store.hand, teaching)
+                var text = try await Brain.transcribe(Brain.wav(said.pcm), Store.hand, teaching)
+                Self.said = nil
                 // A field of one line would send the first line and lose the rest.
                 if textDocumentProxy.returnKeyType ?? .default != .default { text = text.replacingOccurrences(of: "\n", with: " ") }
                 guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
@@ -1639,9 +1660,12 @@ final class KeyboardVC: UIInputViewController {
                 job = nil
                 typed()
             } catch is CancellationError {
+                job = nil
                 idle()
             } catch {
-                flash((error as? AIError)?.arabic ?? "تعذّر تحويل الصوت")
+                job = nil
+                Self.said?.why = (error as? AIError)?.arabic ?? "تعذّر تحويل الصوت"
+                idle()
             }
         }
     }
@@ -1653,12 +1677,16 @@ final class KeyboardVC: UIInputViewController {
             defer { job = nil }
             do {
                 let r = try await Brain.interpret(Brain.wav(pcm), to: into, teaching)
+                Self.said = nil
                 guard !r.out.isEmpty else { return flash("لم أسمع كلامًا") }
                 write(r.out, instead: r.said, "كُتب ب\(into.into)")
             } catch is CancellationError {
+                job = nil
                 idle()
             } catch {
-                flash((error as? AIError)?.arabic ?? "تعذّر تحويل الصوت")
+                job = nil
+                Self.said?.why = (error as? AIError)?.arabic ?? "تعذّر تحويل الصوت"
+                idle()
             }
         }
     }

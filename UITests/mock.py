@@ -5,13 +5,14 @@ that it asks, reads the answer and writes it in the right place. It says nothing
 """
 import base64
 import json
+import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = "/tmp/kb-mock.txt"
 #: A text with this word fails until it has been asked about this many times; each question tries two models.
 BROKEN, FAILS = "عطل كبير", 2
-asked = 0
+asked = refused = 0
 SEA = {"German": "Ich gehe morgen ans Meer", "Italian": "Domani vado al mare", "English": "I'm going to the beach tomorrow"}
 
 #: Who is asked to speak → what was said and how he says it, with the signs that must not reach the text.
@@ -20,6 +21,8 @@ ROLES = {
     "a man of Quraysh": ("نحب نحكي معاك", "يا صاح! إنّ لي إليك حديثًا، فهل لك في ذلك؟"),
     "an Egyptian": ("نحب نحكي معاك", "عايز أتكلم معاك بكره!"),
     "a classical Arab poet": ("نحب نحكي معاك", "غدًا يا صديقي يطيبُ الكلامُ،\nويحلو إذا ما التقينا السلامُ."),
+    "the old storyteller": ("نحب نحكي معاك", "كان يا ما كان، يا سادة يا كرام!"),
+    "a great Arab orator": ("نحب نحكي معاك", "أيها الناس، غدًا نلتقي!"),
     "an Arab football commentator": ("نحب نحكي معاك.", ""),
 }
 
@@ -52,6 +55,34 @@ def answer(system: str, parts: list) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        """What a test cannot do from inside the simulator: look at the keyboard's process, and close it as iOS does."""
+        def launch(app):
+            subprocess.run(["xcrun", "simctl", "launch", "booted", app], capture_output=True)
+
+        if self.path == "/front":
+            launch("com.dh4hr1.lawha")
+            said = "in front"
+        elif self.path.startswith("/away/"):
+            how = self.path.split("/")[2:]
+            launch("com.dh4hr1.oldhost")
+            time.sleep(float(how[0]))
+            if "kill" in how:
+                subprocess.run(["pkill", "-9", "LawhaKeys"])
+            launch("com.dh4hr1.lawha")
+            said = "away and back"
+        elif self.path == "/kill":
+            done = subprocess.run(["pkill", "-9", "LawhaKeys"]).returncode == 0
+            said = "closed" if done else "nothing to close"
+        else:
+            out = subprocess.run(["ps", "-axo", "pid=,rss=,comm="], capture_output=True, text=True).stdout
+            said = ", ".join(f"process {l.split()[0]}, {int(l.split()[1]) // 1024} MB" for l in out.splitlines() if l.endswith("LawhaKeys")) or "no process"
+        said = said.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         system = body["systemInstruction"]["parts"][0]["text"]
@@ -64,17 +95,32 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+        # A model that is overrun says nothing at all.
+        if "the old storyteller" in system and "flash-lite" not in self.path:
+            time.sleep(50)
+        # And sometimes none of the four has a word to say.
+        if "a great Arab orator" in system:
+            global refused
+            refused += 1
+            if refused <= 4:
+                self.send_response(503)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if '"fixes"' in system:
             time.sleep(0.9)  # as long as the real one takes, so that the waiting can be seen
         out = answer(system, parts)
         with open(LOG, "a") as f:
             f.write(f"{self.path} key={self.headers.get('x-goog-api-key')} asked={[p.get('text', 'audio') for p in parts]} answered={out}\n")
         reply = json.dumps({"candidates": [{"content": {"parts": [{"text": out}]}}]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(reply)))
-        self.end_headers()
-        self.wfile.write(reply)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+        except OSError:
+            pass  # nobody waited for it
 
     def log_message(self, *args):
         pass
