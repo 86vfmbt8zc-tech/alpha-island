@@ -187,9 +187,16 @@ final class KeyboardVC: UIInputViewController {
             life("mode \(Self.mode), a younger one is up")
             if Self.mode == 1 { exit(0) }
             if Self.mode == 3 { y.dismissKeyboard() }
+            if Self.mode == 5 { extensionContext?.completeRequest(returningItems: nil) }
+            if Self.mode == 7 { y.extensionContext?.completeRequest(returningItems: nil) }
         case "host active": hostIsBack = true
         default: break
         }
+    }
+    /// The one left behind goes as soon as another one comes up.
+    private func arriving() {
+        guard Self.mode == 6 else { return }
+        for o in Self.tries.compactMap(\.vc) where o !== self && o.isUp && !o.hostIsBack { o.life("mode 6, left behind"); o.extensionContext?.completeRequest(returningItems: nil) }
     }
     private func leaving() {
         guard Self.mode == 2 else { return }
@@ -199,7 +206,7 @@ final class KeyboardVC: UIInputViewController {
     private func listenIn() {
         Self.tries.append(Weak(vc: self))
         if Self.tries.count == 1 {
-            for n in 0...4 {
+            for n in 0...7 {
                 CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
                     let n = Int((name!.rawValue as String).suffix(1))!
                     UserDefaults.standard.set(n, forKey: "lawha.mode")
@@ -235,7 +242,7 @@ final class KeyboardVC: UIInputViewController {
         default: exit(0)
         }
     }
-    override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); life("is appearing") }
+    override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); life("is appearing"); arriving() }
     override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); life("did disappear") }
     override func textWillChange(_ t: UITextInput?) { super.textWillChange(t); life("text will change") }
     override func selectionWillChange(_ t: UITextInput?) { super.selectionWillChange(t); life("selection will change") }

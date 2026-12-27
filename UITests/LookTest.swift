@@ -402,9 +402,9 @@ final class LookTest: XCTestCase {
             for _ in 0..<4 where !text.isEmpty { press(delete, 6); sleep(1) }
             note("     ours again: \(machine("ps")), text «\(text.prefix(9))»")
         }
-        for mode in [1, 2, 3, 4] {
+        for mode in [5, 6, 7] {
             note("mode \(mode): \(machine("mode/\(mode)"))")
-            for t in ["0/cold", "0/cold", "0.3/cold", "1/cold", "2/cold", "0.2", "0.2"] {
+            for t in ["0/cold", "0/cold", "0/cold", "0.3/cold", "0.2"] {
                 back("away \(t)") { machine("away/\(t)") }
                 if machine("typed/20") != "yes" || text.count > 0 || seen < 8 { machine("kill"); sleep(2); ours() }
             }
