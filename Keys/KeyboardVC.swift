@@ -189,7 +189,9 @@ final class KeyboardVC: UIInputViewController {
             if Self.mode == 3 { y.dismissKeyboard() }
             if Self.mode == 5 { extensionContext?.completeRequest(returningItems: nil) }
             if Self.mode == 7 { y.extensionContext?.completeRequest(returningItems: nil) }
-        case "host active": hostIsBack = true
+        case "host active":
+            hostIsBack = true
+            if Self.mode == 5, isUp, younger != nil { life("mode 5, active and a younger one is up"); extensionContext?.completeRequest(returningItems: nil) }
         default: break
         }
     }
@@ -199,6 +201,9 @@ final class KeyboardVC: UIInputViewController {
         for o in Self.tries.compactMap(\.vc) where o !== self && o.isUp && !o.hostIsBack { o.life("mode 6, left behind"); o.extensionContext?.completeRequest(returningItems: nil) }
     }
     private func leaving() {
+        if Self.mode == 5 {
+            for o in Self.tries.compactMap(\.vc) where o !== self && o.isUp && o.cameUp < cameUp && o.hostIsBack { o.life("mode 5, the younger one goes after I am back"); o.extensionContext?.completeRequest(returningItems: nil) }
+        }
         guard Self.mode == 2 else { return }
         for o in Self.tries.compactMap(\.vc) where o !== self && o.isUp && o.cameUp < cameUp && o.hostIsBack { o.life("mode 2, the younger one goes after I am back"); exit(0) }
     }
