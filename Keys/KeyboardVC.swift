@@ -173,10 +173,40 @@ final class KeyboardVC: UIInputViewController {
     }
     /// Ways out of a dead keyboard, tried from outside: notifyutil -p lawha.try.<n>
     private static var tries: [Weak] = []
+    private static var mode = 0
+    private var hostIsBack = true
+    /// Somebody who came up after me and is still there.
+    private var younger: KeyboardVC? { Self.tries.compactMap(\.vc).first { $0 !== self && $0.isUp && $0.cameUp > cameUp } }
+    private func mine(_ name: String) {
+        switch name {
+        case "host in background":
+            hostIsBack = false
+            if Self.mode == 4 { life("mode 4, out"); exit(0) }
+        case "host comes":
+            guard isUp, let y = younger else { return }
+            life("mode \(Self.mode), a younger one is up")
+            if Self.mode == 1 { exit(0) }
+            if Self.mode == 3 { y.dismissKeyboard() }
+        case "host active": hostIsBack = true
+        default: break
+        }
+    }
+    private func leaving() {
+        guard Self.mode == 2 else { return }
+        for o in Self.tries.compactMap(\.vc) where o !== self && o.isUp && o.cameUp < cameUp && o.hostIsBack { o.life("mode 2, the younger one goes after I am back"); exit(0) }
+    }
     private struct Weak { weak var vc: KeyboardVC? }
     private func listenIn() {
         Self.tries.append(Weak(vc: self))
         if Self.tries.count == 1 {
+            for n in 0...4 {
+                CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
+                    let n = Int((name!.rawValue as String).suffix(1))!
+                    UserDefaults.standard.set(n, forKey: "lawha.mode")
+                    DispatchQueue.main.async { MainActor.assumeIsolated { KeyboardVC.mode = n } }
+                }, "lawha.mode.\(n)" as CFString, nil, .deliverImmediately)
+            }
+            Self.mode = UserDefaults.standard.integer(forKey: "lawha.mode")
             for n in 1...5 {
                 CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
                     let n = Int((name!.rawValue as String).suffix(1))!
@@ -191,7 +221,7 @@ final class KeyboardVC: UIInputViewController {
                           (UIScene.didDisconnectNotification, "scene gone")] {
             tokens.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] note in
                 let whose = note.object as AnyObject?
-                MainActor.assumeIsolated { if let self { self.life(name + (whose === self.extensionContext ? " (mine)" : whose is UIScene ? (whose === self.view.window?.windowScene ? " (my scene)" : " (other scene)") : " (other)")) } }
+                MainActor.assumeIsolated { if let self { if whose === self.extensionContext { self.mine(name) }; self.life(name + (whose === self.extensionContext ? " (mine)" : whose is UIScene ? (whose === self.view.window?.windowScene ? " (my scene)" : " (other scene)") : " (other)")) } }
             })
         }
     }
@@ -286,6 +316,7 @@ final class KeyboardVC: UIInputViewController {
         super.viewWillDisappear(animated)
         #if DEBUG
         life("will disappear")
+        leaving()
         #endif
         isUp = false
         watch?.invalidate()

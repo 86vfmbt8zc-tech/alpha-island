@@ -387,25 +387,28 @@ final class LookTest: XCTestCase {
                 _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3)
                 press(key("م")); sleep(2)
                 note("     after a tap in the field: \(seen), «\(text)»"); shot("v-\(turn)-again")
-                for n in 1...5 where text.isEmpty {
-                    machine("try/\(n)"); sleep(3)
-                    shot("v-\(turn)-try\(n)")
-                    var line = "     way \(n): \(seen), «\(text)»"
-                    if text.isEmpty, n > 2 {
-                        press(key("م")); sleep(2)
-                        line += ", then a key «\(text)»"
-                        if text.isEmpty { _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3); press(key("م")); sleep(2); line += ", then the field and a key «\(text)»"; shot("v-\(turn)-try\(n)-field") }
-                    }
-                    note(line)
-                }
             }
             press(delete, 5); sleep(1)
             if !text.isEmpty { press(delete, 9); sleep(1) }
         }
-        for (i, t) in ["0", "0.3", "0.8", "1.3", "2", "3"].enumerated() { back("an app that has to start, back after \(t) (\(i))") { machine("away/\(t)/cold") } }
-        for i in 1...3 { back("another app, at once back \(i)") { machine("away/0.2") } }
-        back("home, at once back") { XCUIDevice.shared.press(.home); machine("front") }
-        for (i, t) in ["0", "0.3", "0.8", "1.3", "2"].enumerated() { back("again an app that has to start, back after \(t) (\(i))") { machine("away/\(t)/cold") } }
+        /// Round the keyboards until ours writes.
+        func ours() {
+            for _ in 0..<7 {
+                if seen < 8 { _ = TapFast([NSValue(cgPoint: CGPoint(x: 220, y: 400))], 0.1, 0.05); sleep(3) }
+                press(key("م")); sleep(2)
+                if machine("typed") == "yes", !text.isEmpty { break }
+                _ = TapFast([NSValue(cgPoint: CGPoint(x: 42, y: 916))], 0.1, 0.05); sleep(3)
+            }
+            for _ in 0..<4 where !text.isEmpty { press(delete, 6); sleep(1) }
+            note("     ours again: \(machine("ps")), text «\(text.prefix(9))»")
+        }
+        for mode in [1, 2, 3, 4] {
+            note("mode \(mode): \(machine("mode/\(mode)"))")
+            for t in ["0/cold", "0/cold", "0.3/cold", "1/cold", "2/cold", "0.2", "0.2"] {
+                back("away \(t)") { machine("away/\(t)") }
+                if machine("typed") != "yes" || text.count > 0 || seen < 8 { machine("kill"); sleep(2); ours() }
+            }
+        }
     }
 
     /// Copied pictures can be put out of sight, and come back.

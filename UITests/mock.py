@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOG = "/tmp/kb-mock.txt"
 #: A text with this word fails until it has been asked about this many times; each question tries two models.
 BROKEN, FAILS = "عطل كبير", 2
-asked = refused = 0
+asked = refused = typed = 0
 SEA = {"German": "Ich gehe morgen ans Meer", "Italian": "Domani vado al mare", "English": "I'm going to the beach tomorrow"}
 
 #: Who is asked to speak → what was said and how he says it, with the signs that must not reach the text.
@@ -63,6 +63,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/front":
             launch("com.dh4hr1.lawha")
             said = "in front"
+        elif self.path.startswith("/mode/"):
+            subprocess.run(["xcrun", "simctl", "spawn", "booted", "notifyutil", "-p", "lawha.mode." + self.path[-1]], capture_output=True)
+            said = "mode " + self.path[-1]
+        elif self.path == "/typed":
+            said = "yes" if time.time() - typed < 5 else "no"
         elif self.path.startswith("/try/"):
             subprocess.run(["xcrun", "simctl", "spawn", "booted", "notifyutil", "-p", "lawha.try." + self.path[-1]], capture_output=True)
             said = "tried"
@@ -91,6 +96,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/life":
+            global typed
+            if "typed".encode() in raw:
+                typed = time.time()
             with open("/tmp/kb-life.txt", "ab") as f:
                 f.write(raw + b"\n")
             self.send_response(204)
