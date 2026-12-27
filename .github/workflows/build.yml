@@ -2,13 +2,13 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard-lab31]
+    branches: [keyboard-lab33]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard-lab31
+  group: keyboard-lab33
   cancel-in-progress: true
 
 jobs:

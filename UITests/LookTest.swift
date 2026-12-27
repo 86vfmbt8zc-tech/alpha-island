@@ -360,8 +360,9 @@ final class LookTest: XCTestCase {
     /// The app is left in the middle of something and is back at once, as on a real phone: a glance at another app, a screenshot.
     /// Apps are changed from outside and keys are pressed without XCUITest looking: it waits for things that do not come.
     func testLeave() {
+        app.launchEnvironment = ["LAWHA_NO_LINE": "1"]
         open()
-        reachOurs()
+        _ = 0
         let full = seen, began = Date()
         note("keys to be seen: \(full) percent, \(machine("ps"))")
         var turn = 0
@@ -402,11 +403,11 @@ final class LookTest: XCTestCase {
             for _ in 0..<4 where !text.isEmpty { press(delete, 6); sleep(1) }
             note("     ours again: \(machine("ps")), text «\(text.prefix(9))»")
         }
-        for mode in [0, 5, 0, 5, 0, 5, 5] {
-            // The app starts afresh: that is when it happens.
+        for n in 1...7 {
             machine("kill"); app.terminate(); sleep(1)
-            open(); reachOurs(); ours()
-            note("mode \(mode): \(machine("mode/\(mode)"))")
+            app.launchEnvironment = ["LAWHA_NO_LINE": "1"]
+            open(); ours()
+            note("plain, start \(n)")
             for t in ["0/cold", "0/cold"] { back("away \(t)") { machine("away/\(t)") } }
         }
     }

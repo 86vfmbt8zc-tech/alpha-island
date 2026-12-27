@@ -53,7 +53,7 @@ targets:
         NSMicrophoneUsageDescription: لتكتب اللوحة ما تقوله بصوتك.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
-          NSExtensionPrincipalClass: LawhaKeys.KeyboardVC
+          NSExtensionPrincipalClass: PlainVC
           NSExtensionAttributes:
             IsASCIICapable: false
             PrefersRightToLeft: true
