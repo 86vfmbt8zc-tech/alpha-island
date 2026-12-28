@@ -285,6 +285,24 @@ final class LookTest: XCTestCase {
         sleep(2)
     }
 
+    /// The strip while someone types without a pause, with the translation on and off. The keyboard notes every change an eye would see.
+    func testSteady() {
+        open()
+        reachOurs()
+        let text = "غدوة نمشي للبحر مع صحابي ونرجعو في الليل"
+        for part in ["on", "off"] {
+            clearField()
+            if part == "off" { live.tap(); sleep(3) }
+            note("steady \(part) begins")
+            _ = TapFast(text.map { NSValue(cgPoint: key(String($0)).screenPoint) }, 0.24, 0.07)
+            shot("w-\(part)-last")
+            sleep(4); shot("w-\(part)-rest")
+            note("steady \(part) ends: «\(self.text)»")
+            sleep(2)
+        }
+        live.tap(); sleep(1)
+    }
+
     /// The alphabet stays as it was left, whatever happens in between.
     func testKeeps() {
         open()

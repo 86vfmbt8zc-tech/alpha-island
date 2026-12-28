@@ -527,7 +527,27 @@ final class StripView: UIView {
                  spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع" : "الأدوات")
         if !tools { content() }
         setNeedsLayout()
+        #if DEBUG
+        note()
+        #endif
     }
+
+    #if DEBUG
+    /// What an eye sees between the two ends, for the tests: whatever changes here while someone types is a flicker.
+    private func note() {
+        var now = showsTools ? "tools" : ""
+        if !showsTools {
+            if !label.isHidden, let t = label.text { now += t + (label.alpha < 1 ? " (faint)" : "") }
+            for k in [first, second] where !k.isHidden { now += " [\(k.label.text ?? "")]" }
+            now += wordButtons.filter { !$0.isHidden }.map { " | \($0.title(for: .normal) ?? "")" }.joined()
+        }
+        if now.isEmpty { now = "blank" }
+        guard now != noted else { return }
+        noted = now
+        NSLog("lawha strip %.3f %@", CACurrentMediaTime(), now)
+    }
+    private var noted = ""
+    #endif
     private static let translateSymbol = UIImage(systemName: "translate") == nil ? "character.bubble" : "translate"
 
     private func content() {
