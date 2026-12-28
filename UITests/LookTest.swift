@@ -402,6 +402,23 @@ final class LookTest: XCTestCase {
         back("home, at once back") { XCUIDevice.shared.press(.home); machine("front") }
     }
 
+    /// Left while it writes what was said, and back three seconds later: is the keyboard that stands there still connected to the field?
+    func testLeftWriting() {
+        for i in 1...6 {
+            app.terminate(); open(); reachOurs(); clearField(); sleep(1)
+            for writes in [true, false] {
+                if writes { mic.press(forDuration: 0.9); sleep(1); at(269, 803).tap(); sleep(6); more.tap() }
+                sleep(1)
+                XCUIDevice.shared.press(.home); sleep(3); app.activate(); sleep(4); shot("x-\(i)-\(writes)")
+                key("م").tap(); sleep(2)
+                let now = text
+                note("\(now.hasSuffix("م") ? "ok  " : "FAIL") \(writes ? "left while it writes" : "simply left") \(i): «\(now)»")
+                if !now.hasSuffix("م") { break }
+                clearField()
+            }
+        }
+    }
+
     /// Copied pictures can be put out of sight, and come back.
     func testPictures() {
         open()
