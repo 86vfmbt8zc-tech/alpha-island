@@ -78,7 +78,7 @@ final class LookTest: XCTestCase {
         app.buttons["sound.typer"].swipeUp(); sleep(1); app.buttons["sound.velvet"].swipeUp(); sleep(1)
         for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
         app.buttons["theme.apple"].tap()
-        app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
+        app.buttons["عاين الداكن"].tap(); sleep(1); shot("preview-dark")
     }
 
     // MARK: The real keyboard
@@ -107,6 +107,8 @@ final class LookTest: XCTestCase {
     /// The first key beside the tools, and the second.
     private var side: XCUICoordinate { at(90, 585) }
     private var second: XCUICoordinate { at(176, 585) }
+    /// The key beside a translation, next to the switch of the alphabets.
+    private var beside: XCUICoordinate { at(176, 585) }
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
     /// The tabs under the pages, from the right: wallet, manner, fonts, looks, moves, sounds.
@@ -147,7 +149,13 @@ final class LookTest: XCTestCase {
             // Our keyboard may be busy with it: a long line takes a while, and leaving would cut it short.
             for _ in 0..<20 {
                 let now = text
-                if now.isEmpty { return }
+                if now.isEmpty {
+                    // It may have been read just before the globe was touched: then Apple's keyboard is up now.
+                    guard app.keyboards.keys["q"].exists || app.keyboards.keys["Q"].exists else { return }
+                    note("     Apple's keyboard is up, on to ours")
+                    at(42, 916).tap(); sleep(3)
+                    continue
+                }
                 sleep(2)
                 if now == text { break }
             }
@@ -586,7 +594,7 @@ final class LookTest: XCTestCase {
         type("نمشي للبحرر ")
         expect("a plain slip is put right by the space", "نمشي للبحر ")
         usleep(300_000); shot("2-mended"); sleep(1)
-        side.tap()
+        beside.tap()
         expect("the strip takes the correction back", "نمشي للبحرر ")
         delete.tap()
         expect("delete deletes", "نمشي للبحرر")
@@ -596,7 +604,7 @@ final class LookTest: XCTestCase {
         clearField()
         type("شوف الكتيبة")
         sleep(4); shot("2-live")
-        side.tap()
+        beside.tap()
         expect("correction beside the live translation", "شوف الكتابة")
         sleep(1); shot("3-fixed")
         clearField()
@@ -1020,6 +1028,43 @@ final class LookTest: XCTestCase {
         expect("alive after all the emoji", "س")
     }
 
+    // MARK: The switch of the alphabets beside the words
+
+    func testLanguage() {
+        open()
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        sleep(3); shot("l-tools")
+        // With the translation on.
+        type("سلام "); sleep(3); shot("l-live")
+        scriptButton.tap(); sleep(1); shot("l-live-latin")
+        for c in "hi" { latinKey(String(c)).tap() }
+        expect("one tap to Latin letters beside a translation", "سلام hi")
+        scriptButton.tap(); sleep(1); type("من")
+        expect("and one back", "سلام hiمن")
+        clearField()
+        // And off, as someone types.
+        live.tap(); sleep(1)
+        type("وين الاي"); usleep(700_000); shot("l-words")
+        scriptButton.tap(); usleep(700_000); shot("l-words-latin")
+        for c in "ok" { latinKey(String(c)).tap() }
+        usleep(700_000); shot("l-latin-words")
+        expect("one tap to Latin letters beside the words", "وين الايok")
+        // Quickly to and fro: an even number of taps changes nothing.
+        for _ in 0..<6 { scriptButton.tap() }
+        latinKey("a").tap()
+        expect("six quick taps", "وين الايoka")
+        scriptButton.tap(); sleep(1); clearField()
+        type("نم"); usleep(700_000)
+        at(210, 585).tap(); sleep(1); shot("l-second")
+        let word = text
+        note("\(word.hasPrefix("نم") && word.count > 2 ? "ok  " : "FAIL") the second word is taken: «\(word)»")
+        XCTAssertTrue(word.hasPrefix("نم") && word.count > 2, "the second word is taken")
+        clearField()
+        swipe(key("ف"), key("ي")); sleep(1); shot("l-swipe")
+        live.tap()
+    }
+
     // MARK: Finishing words, sums, shortcuts, messages, manners, speech and colours
 
     func testNew() {
@@ -1033,13 +1078,6 @@ final class LookTest: XCTestCase {
         guard text.isEmpty else { return XCTFail("not our keyboard") }
         sleep(4); shot("t-royal")
         hold(key("س"), "t-royal-hold")
-        clearField()
-
-        type("نم"); usleep(600_000); shot("t-words")
-        side.tap(); sleep(1)
-        let word = text
-        note("\(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3 ? "ok  " : "FAIL") a word is finished: «\(word)»")
-        XCTAssertTrue(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3, "a word is finished")
         clearField()
 
         digitKey(2).tap(); digitKey(5).tap()
@@ -1102,6 +1140,10 @@ final class LookTest: XCTestCase {
         clearField()
         live.tap(); sleep(1); shot("t-off")
         type("نم"); usleep(600_000); shot("t-off-words")
+        middle.tap(); sleep(1)
+        let word = text
+        note("\(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3 ? "ok  " : "FAIL") a word is finished: «\(word)»")
+        XCTAssertTrue(word.hasPrefix("نم") && word.hasSuffix(" ") && word.count > 3, "a word is finished")
         clearField()
         type("سلام"); sleep(3); shot("t-off-typed"); enter.tap()
         expect("with the translation off Enter is Enter", "سلام\n")

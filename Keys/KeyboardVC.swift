@@ -44,12 +44,12 @@ final class KeyboardVC: UIInputViewController {
         var sign = StripView.Word.Sign.none
         /// Only a guess at what comes next: anything found out goes before it.
         var guessed = false
+        /// More than a word that might follow: it stands beside a translation as well.
+        var firm = false
     }
     private var options: [Option] = []
     /// A letter has been typed and the words for it are being looked up. What the strip shows meanwhile stays, but does nothing.
     private var looking = false
-    /// What stands before the cursor is a word already: a single letter more is then no help.
-    private var ended = false
     /// A chosen word has brought its own space.
     private var spaced = false
     private var swipedAt = Date.distantPast
@@ -563,8 +563,8 @@ final class KeyboardVC: UIInputViewController {
         if let pasted, empty || offeredAt > lastTyped { return show(pasted) }
         // While the translation is on, the strip is its place, from the first word until the message is sent.
         if let live { return show(.live(live)) }
-        if let w = swiped, w.words.count > 1 { return show(.words(w.words)) }
-        // Without it, three words stand there as long as someone types. They change; nothing comes or goes.
+        if let w = swiped, w.words.count > 1 { return show(.words(Array(w.words.dropFirst().prefix(2)))) }
+        // Without it, two words stand there as long as someone types. They change; nothing comes or goes.
         let paused = Date().timeIntervalSince(lastTyped)
         if !empty, !isPrivate, paused < Self.patience {
             if !looking { show(slots.isEmpty ? .idle : .complete(slots.map { .init(text: $0.title, sign: $0.sign) })) }
@@ -585,7 +585,7 @@ final class KeyboardVC: UIInputViewController {
     /// So long after the last key someone has stopped typing, and the tools come back.
     private static let patience = 3.5
 
-    /// What the three places hold: first what puts something right, then the words.
+    /// What the two places hold: first what puts something right, then the words.
     private var slots: [Option] {
         var list: [Option] = []
         if let f = fixes.first {
@@ -593,7 +593,7 @@ final class KeyboardVC: UIInputViewController {
         } else if let m = mended, options.allSatisfy(\.guessed) {
             list = [Option(title: m.was, gone: 0, add: "", sign: .back)]
         }
-        return Array((list + options).prefix(3))
+        return Array((list + options).prefix(2))
     }
     private var several: String { "\(NumberFormatter.localizedString(from: fixes.count as NSNumber, number: .none)) كلمات" }
 
@@ -691,20 +691,14 @@ final class KeyboardVC: UIInputViewController {
             l.busy = now.count >= 3
             l.taps = l.busy
         }
-        let sure = options.first { !$0.guessed && $0.add != " " }
         if let f = fixes.first {
             l.side = .fix(fixes.count == 1 ? f.right : several)
         } else if let w = swiped, w.words.count > 1 {
             l.side = .word(w.words[1])
-        } else if let o = sure, !ended || o.gone == 0 || o.title.count > 1 + o.gone {
+        } else if let o = options.first(where: \.firm) {
             l.side = .word(o.title)
         } else if let m = mended {
             l.side = .back(m.was)
-        } else if let o = options.first(where: \.guessed) ?? options.first {
-            l.side = .word(o.title)
-        } else if looking, case .live(let old) = board.strip.show {
-            // The word beside it does not go before the next one has been found.
-            l.side = old.side
         }
         return l
     }
@@ -841,7 +835,7 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func pick(_ i: Int) {
-        guard case .complete(let list) = board.strip.show else { return choose(i) }
+        guard case .complete(let list) = board.strip.show else { return choose(i + 1) }
         guard !looking, list.indices.contains(i) else { return }
         switch list[i].sign {
         case .fix: takeFixes()
@@ -1042,7 +1036,7 @@ final class KeyboardVC: UIInputViewController {
                         guard after.isEmpty else { return }
                         self.guess += 1
                         self.looking = false
-                        self.options = [Option(title: right, gone: word.count + sign.count, add: right + sign)] + self.options.filter(\.guessed)
+                        self.options = [Option(title: right, gone: word.count + sign.count, add: right + sign, firm: true)] + self.options.filter(\.guessed)
                         return self.idle()
                     }
                     for _ in 0..<(word + sign + after).count { self.textDocumentProxy.deleteBackward() }
@@ -1090,7 +1084,6 @@ final class KeyboardVC: UIInputViewController {
     private func suggest() {
         guess += 1
         options = []
-        ended = false
         func found(_ list: [Option]) {
             (options, looking) = (list, false)
             if job == nil { idle() }
@@ -1100,8 +1093,8 @@ final class KeyboardVC: UIInputViewController {
             let own = isPrivate ? "" : String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { !$0.isWhitespace }.reversed())
             return found(own.isEmpty || swiped != nil ? [] : [Option(title: own, gone: 0, add: " ")])
         }
-        if let s = shortcut(at: before) { return found([Option(title: s.long, gone: s.short.count, add: s.long + " ")]) }
-        if before.last == "=", let r = Sum.result(atEndOf: before.dropLast()) { return found([Option(title: r, gone: 0, add: r)]) }
+        if let s = shortcut(at: before) { return found([Option(title: s.long, gone: s.short.count, add: s.long + " ", firm: true)]) }
+        if before.last == "=", let r = Sum.result(atEndOf: before.dropLast()) { return found([Option(title: r, gone: 0, add: r, firm: true)]) }
         let mine = Store.favourites(script)
         if word.isEmpty {
             guard !isAddress, !before.isEmpty else { return found([]) }
@@ -1119,14 +1112,12 @@ final class KeyboardVC: UIInputViewController {
         let now = guess
         Self.library.async {
             let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
-            let whole = reader.knows(word)
             let some = reader.complete(word).map { loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.guess == now, self.swiped == nil, self.change == nil else { return }
-                    self.ended = whole
                     self.looking = false
-                    self.options = some.map { Option(title: $0, gone: word.count, add: $0 + " ") } + (some.count < 3 ? [itself] : [])
+                    self.options = some.map { Option(title: $0, gone: word.count, add: $0 + " ") } + (some.count < 2 ? [itself] : [])
                     if self.job == nil { self.idle() }
                 }
             }

@@ -46,7 +46,7 @@ struct PreviewScreen: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(Color(.systemBackground))
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(dark ? "فاتح" : "داكن") { dark.toggle() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(dark ? "عاين الفاتح" : "عاين الداكن") { dark.toggle() }.disabled(shade != Shade.phone.rawValue) } }
         #if DEBUG
         .overlay(alignment: .topLeading) {
             // For the tests: moves stand still, and this shows them a moment later.

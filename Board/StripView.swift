@@ -143,8 +143,9 @@ final class StripKey: NearControl {
 ///
 /// It has six places of the same width, about eleven millimetres each, where a thumb needs nine (Parhi, Karlson and Bederson, 2006).
 /// What stands at the ends stays there whatever happens in between, so that the hand can learn it:
-/// on the right the translation, on the left the settings. Between them, the keys on the left do something
-/// and the words on the right say something. While someone types, nothing here comes and goes: only the words change.
+/// on the right the translation, on the left the settings, and beside them the switch between the alphabets, which is needed in the
+/// middle of a sentence. Between them, the keys on the left do something and the words on the right say something.
+/// While someone types, nothing here comes and goes: only the words change.
 final class StripView: UIView {
     /// The text as it reads in the other language while it is being typed.
     struct Live: Equatable {
@@ -163,12 +164,12 @@ final class StripView: UIView {
         case none
         /// Puts right what seems misspelled.
         case fix(String)
-        /// Finishes the word, or writes a sum or a shortcut out.
+        /// Writes a sum or a shortcut out, or what a slip or a swipe was probably meant to be.
         case word(String)
         /// Takes back a word that was put right without being asked.
         case back(String)
     }
-    /// One of the three places while someone types.
+    /// One of the two places while someone types.
     struct Word: Equatable {
         enum Sign: Int { case none, fix, back }
         var text: String
@@ -187,7 +188,7 @@ final class StripView: UIView {
         case undo(String, caption: String?, speaks: Bool)
         /// The microphone is open; with the language when that is what comes out.
         case listening(String?)
-        /// What a swipe may have meant; the first is already typed.
+        /// What a swipe may have meant instead of the word it has typed.
         case words([String])
         /// Something just copied: put it here, or say what it means. A picture can only be pasted by Apple's keyboard, where there is one.
         case paste(String, caption: String, image: UIImage?, explain: Bool, text: Bool, apple: Bool)
@@ -268,6 +269,8 @@ final class StripView: UIView {
         let kind = Self.kind(show)
         return kind == 0 || !isListening && (open || cover == .page && Self.waits.contains(kind))
     }
+    /// The switch between the alphabets keeps its place among the tools and beside the words alike.
+    private var switches: Bool { showsTools || Self.typing.contains(Self.kind(show)) }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -302,17 +305,14 @@ final class StripView: UIView {
             on(k) { [weak self] in self?.onTongue?(i) }
             tongueKeys.append(k)
         }
-        for i in 0..<3 {
-            let b = UIButton(type: .system)
+        for _ in 0..<2 {
+            let i = wordButtons.count, b = UIButton(type: .system)
             b.titleLabel?.adjustsFontSizeToFitWidth = true
             b.titleLabel?.minimumScaleFactor = 0.6
             b.accessibilityIdentifier = "word\(i)"
             on(b) { [weak self] in self?.onWord?(i) }
             wordButtons.append(b)
-            if i < 2 {
-                let d = UIView()
-                dividers.append(d)
-            }
+            dividers.append(UIView())
         }
         picture.contentMode = .scaleAspectFill
         picture.clipsToBounds = true
@@ -425,7 +425,7 @@ final class StripView: UIView {
     }
 
     func setScript(_ s: Script) {
-        scriptKey.set("الحروف", spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
+        scriptKey.set("اللغة", spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
         scriptKey.icon.image = Mark.letters(s)
     }
 
@@ -466,6 +466,8 @@ final class StripView: UIView {
     }
 
     private static let waits: Set<Int> = [8, 9, 10, 11, 12]
+    /// What stands there from letter to letter.
+    private static let typing: Set<Int> = [8, 10, 11, 12]
 
     /// Typing goes on: the words come back.
     func closeTools() {
@@ -486,7 +488,8 @@ final class StripView: UIView {
     private func refresh() {
         let tools = showsTools
         live.set("ترجمة", look: translates ? .strong : .soft, spoken: translates ? "الترجمة تعمل" : "الترجمة متوقفة")
-        for k in [mic, scriptKey, lang, voice] { k.isHidden = !tools }
+        for k in [mic, lang, voice] { k.isHidden = !tools }
+        scriptKey.isHidden = !switches
         for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, label] { v.isHidden = true }
         (live.isHidden, cancel.isHidden, wave.isHidden) = (isListening, !isListening, !isListening)
         middle.isHidden = tools
@@ -511,7 +514,7 @@ final class StripView: UIView {
         var now = showsTools ? "tools" : ""
         if !showsTools {
             if !label.isHidden, let t = label.text { now += t + (label.alpha < 1 ? " (faint)" : "") }
-            for k in [first, second] where !k.isHidden { now += " [\(k.label.text ?? "")]" }
+            for k in [first, second, scriptKey] where !k.isHidden { now += " [\(k.label.text ?? "")]" }
             now += wordButtons.filter { !$0.isHidden }.map { " | \($0.title(for: .normal) ?? "")" }.joined()
         }
         if now.isEmpty { now = "blank" }
@@ -573,7 +576,8 @@ final class StripView: UIView {
             middle.isEnabled = true
         case .live(let l):
             // The end is what is being written; the beginning is known.
-            label.text = l.text.count > 66 ? "…" + l.text.suffix(64).drop { !$0.isWhitespace } : l.text
+            let room = l.side == .none ? 66 : 46
+            label.text = l.text.count > room ? "…" + l.text.suffix(room - 2).drop { !$0.isWhitespace } : l.text
             label.numberOfLines = 2
             label.alpha = l.faint ? 0.7 : 1
             runner.runs = l.busy
@@ -635,7 +639,7 @@ final class StripView: UIView {
         }
     }
 
-    /// One long thing, such as an address, takes the whole room; words keep to their three places.
+    /// One long thing, such as an address, takes the whole room; words keep to their two places.
     private static func fillsAll(_ list: [Word]) -> Bool { list.count == 1 && list[0].text.count > 14 }
 
     private func lend(_ k: StripKey, _ title: String, icon: String? = nil, look: StripKey.Look = .soft, spoken: String? = nil) {
@@ -671,14 +675,17 @@ final class StripView: UIView {
         (first.frame, second.frame) = (cells(4), cells(3))
         for (i, k) in tongueKeys.enumerated() { k.frame = cells(1 + i) }
 
-        // The room for words does not depend on whether there is a key beside a translation: it must not jump.
+        // The switch of the alphabets stays where it is, and a key beside a translation stands next to it.
         var last = second.isHidden ? first.isHidden ? 4 : 3 : 2
-        if case .live = show { last = 3 }
+        if switches {
+            (scriptKey.frame, first.frame) = (cells(4), cells(3))
+            last = first.isHidden ? 3 : 2
+        }
         let room = cells(1, last)
         middle.frame = room
         plate.frame = band(room)
         // In a look with a pattern the word beside a translation needs the plain ground as well.
-        if case .live = show { plate.frame = band(cells(1, 4)) }
+        if case .live = show { plate.frame = band(cells(1, 3)) }
         label.frame = band(room).insetBy(dx: 4, dy: 0)
         runner.frame = CGRect(x: room.minX, y: top + h - 2, width: room.width, height: 2.5)
         if case .listening(let into) = show {
@@ -696,7 +703,7 @@ final class StripView: UIView {
         }
         if let list {
             // The likeliest on the right, where Arabic starts reading.
-            let part = room.width / (Self.fillsAll(list) ? 1 : 3)
+            let part = room.width / (Self.fillsAll(list) ? 1 : 2)
             for (i, b) in wordButtons.enumerated() where i < list.count {
                 b.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: 0, width: part, height: bounds.height)
             }
