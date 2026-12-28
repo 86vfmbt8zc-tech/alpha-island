@@ -732,6 +732,8 @@ final class LookTest: XCTestCase {
         at(385, 690).tap(); sleep(1); shot("e-any")
         at(385, 690).tap(); sleep(1); shot("e-any-again")
         more.tap(); sleep(1); shot("e-0")
+        // From here on the app has the same wish: it hands its settings over each time.
+        open(["-lawha.theme", "any", "-lawha.sound", "", "-lawha.motion", ""]); reachOurs()
         for i in 1...6 {
             app.navigationBars.buttons.firstMatch.tap(); sleep(2)
             app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap(); sleep(3)

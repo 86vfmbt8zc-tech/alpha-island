@@ -41,7 +41,8 @@ struct PreviewScreen: View {
                 .padding(.bottom, 20)
             }
             .scrollIndicators(.hidden)
-            keyboard
+            // The backdrop goes with the version that is worn, not with the app.
+            keyboard.environment(\.colorScheme, night ? .dark : .light)
         }
         .ignoresSafeArea(edges: .bottom)
         .background(Color(.systemBackground))
