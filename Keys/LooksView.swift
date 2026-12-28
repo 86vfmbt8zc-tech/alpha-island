@@ -1,16 +1,12 @@
 import UIKit
 
-/// Where the look of the keyboard, the moves of its keys and their sound are chosen, on the keyboard itself: a tap puts one on at once.
+/// Where the look of the keyboard, the moves of its keys or their sound are chosen, on the keyboard itself: a tap puts one on at once.
 final class LooksView: PageView {
     /// What the keyboard wears.
     struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String }
 
-    private enum Part: Int { case looks, moves, sounds }
-    /// Where the owner was last.
-    private static var part = Part.looks
-
-    private let tabs: UISegmentedControl
-    private let parts = UISegmentedControl(items: ["الأشكال", "الحركات", "الأصوات"])
+    /// Which of the three this page is.
+    private let part: Tab
     private let level = UISegmentedControl(items: Click.levels)
     private let looks = Scroller()
     private var cards: [Card] = [], moves: [UIButton] = [], sounds: [UIButton] = []
@@ -20,33 +16,27 @@ final class LooksView: PageView {
     var onShow: ((CGRect, String) -> Void)?
     private var began = false
 
-    init(script: Script, now: Wear, onTab: @escaping (Tab) -> Void, _ change: @escaping (Wear) -> Void) {
-        tabs = Tab.control(.looks, onTab)
-        (self.now, self.change) = (now, change)
+    init(_ part: Tab, script: Script, now: Wear, _ change: @escaping (Wear) -> Void) {
+        (self.part, self.now, self.change) = (part, now, change)
         super.init(script: script)
+        isTab = true
         looks.keepEdgesClear()
         looks.showsHorizontalScrollIndicator = false
         looks.alwaysBounceHorizontal = true
         looks.delaysContentTouches = false
         addSubview(looks)
-        for t in Theme.looks + Theme.all {
+        // Only what is seen is made: the page has to be there with the tap.
+        for t in part == .looks ? Theme.looks + Theme.all : [] {
             let c = Card(t)
             c.addAction(UIAction { [weak self] _ in self?.put { $0.theme = t.id } }, for: .touchUpInside)
             cards.append(c)
             looks.addSubview(c)
         }
-        for c in [parts, level] { c.semanticContentAttribute = .forceRightToLeft }
-        parts.selectedSegmentIndex = Self.part.rawValue
-        parts.accessibilityIdentifier = "parts"
-        parts.addAction(UIAction { [weak self] _ in
-            guard let self else { return }
-            Self.part = Part(rawValue: self.parts.selectedSegmentIndex) ?? .looks
-            self.turn()
-        }, for: .valueChanged)
+        level.semanticContentAttribute = .forceRightToLeft
         level.accessibilityIdentifier = "loud"
         level.accessibilityLabel = "قوة الصوت"
         level.addAction(UIAction { [weak self] _ in if let self { self.put { $0.loud = self.level.selectedSegmentIndex } } }, for: .valueChanged)
-        for v in [parts, level, tabs] { addSubview(v) }
+        addSubview(level)
         dress()
     }
 
@@ -71,38 +61,29 @@ final class LooksView: PageView {
         super.dress()
         for c in cards { c.dress(chosen: c.theme.id == now.theme) }
         for k in moves + sounds { k.removeFromSuperview() }
-        moves = ([(Move.any, "كل مرة حركة"), ("", "بلا حركة")] + Move.allCases.map { ($0.id, $0.name) }).map { id, name in
+        moves = part != .moves ? [] : ([(Move.any, "كل مرة حركة"), ("", "بلا حركة")] + Move.allCases.map { ($0.id, $0.name) }).map { id, name in
             let k = Self.key(name, 12.5, chosen: id == now.motion) { [weak self] in self?.move(id, name) }
             // Every name has to stand whole on a sixth of the width.
             k.configuration?.contentInsets = .zero
             k.accessibilityIdentifier = "move.\(id.isEmpty ? "none" : id)"
             return k
         }
-        sounds = Click.all.map { s in
+        sounds = part != .sounds ? [] : Click.all.map { s in
             let k = Self.key(s.name, 15, chosen: s.id == now.sound) { [weak self] in self?.put { $0.sound = s.id } }
             k.accessibilityIdentifier = "sound.\(s.id.isEmpty ? "apple" : s.id)"
             return k
         }
         for k in moves + sounds { addSubview(k) }
         level.selectedSegmentIndex = now.loud
-        turn()
+        looks.isHidden = part != .looks
+        level.isHidden = part != .sounds || now.sound.isEmpty
         setNeedsLayout()
-    }
-
-    /// Shows one of the three parts.
-    private func turn() {
-        looks.isHidden = Self.part != .looks
-        for k in moves { k.isHidden = Self.part != .moves }
-        for k in sounds { k.isHidden = Self.part != .sounds }
-        level.isHidden = Self.part != .sounds || now.sound.isEmpty
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, m = Metrics.margin
-        Tab.place(tabs, in: w)
-        parts.frame = CGRect(x: w / 2 - 150, y: 5, width: 300, height: 28)
-        let r = CGRect(x: m, y: 40, width: w - 2 * m, height: max(0, room.maxY - 40))
+        let r = CGRect(x: m, y: 4, width: w - 2 * m, height: max(0, room.maxY - 4))
         // Everything begins at the right.
         func place(_ v: UIView, _ row: Int, _ rows: Int, _ column: Int, _ columns: Int, _ gap: CGFloat, span: Int = 1) {
             let a = (r.width - CGFloat(columns - 1) * gap) / CGFloat(columns), h = (r.height - CGFloat(rows - 1) * gap) / CGFloat(rows), wide = a * CGFloat(span) + gap * CGFloat(span - 1)
@@ -117,7 +98,7 @@ final class LooksView: PageView {
         level.frame = level.frame.insetBy(dx: 0, dy: 3)
         // Two rows of looks. The last ones in sight are cut, which says that there are more.
         looks.frame = CGRect(x: 0, y: r.minY, width: w, height: r.height)
-        let tall = (r.height - 6) / 2, card = CGSize(width: min(w / 4.5 - 8, (tall - 17) * 1.4).rounded(), height: tall), columns = CGFloat((cards.count + 1) / 2)
+        let tall = (r.height - 6) / 2, card = CGSize(width: min(w / 4.25 - 8, (tall - 17) * 1.4).rounded(), height: tall), columns = CGFloat((cards.count + 1) / 2)
         let all = 2 * m + columns * card.width + (columns - 1) * 8
         for (i, c) in cards.enumerated() {
             c.frame = CGRect(x: all - m - CGFloat(i / 2 + 1) * card.width - CGFloat(i / 2) * 8, y: CGFloat(i % 2) * (tall + 6), width: card.width, height: tall)

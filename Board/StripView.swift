@@ -231,7 +231,8 @@ final class StripView: UIView {
     var onMic: (() -> Void)?
     /// Speech that comes out in the other language at once.
     var onVoice: (() -> Void)?
-    var onWallet: (() -> Void)?
+    /// The corner: the pages with everything that can be set, and the way back from any page.
+    var onMenu: (() -> Void)?
     var onScript: (() -> Void)?
     var onMiddle: (() -> Void)?
     var onWord: ((Int) -> Void)?
@@ -250,9 +251,8 @@ final class StripView: UIView {
     private let lang = StripKey("lang")
     private let voice = StripKey("voice")
     private let mic = StripKey("mic")
-    private let wallet = StripKey("wallet")
     private let scriptKey = StripKey("script")
-    /// Leads to the tools and back; while the microphone is open, it ends the recording.
+    /// One door in the corner, in and out: it opens the pages, and closes whatever covers the keys. While the microphone is open, it ends the recording.
     private let more = StripKey("more")
     private let first = StripKey("side")
     private let second = StripKey("second")
@@ -277,7 +277,20 @@ final class StripView: UIView {
     private var closing: Timer?
     private var translates = true
     private var isListening: Bool { if case .listening = show { true } else { false } }
-    private var showsTools: Bool { show == .idle || open && !isListening }
+    /// What covers the keys. Over the pages the strip shows the tools, so that everything there is can be reached from one place.
+    enum Cover { case none, emoji, page }
+    var cover = Cover.none {
+        didSet {
+            guard cover != oldValue else { return }
+            if cover != .none { open = false }
+            fade()
+            refresh()
+        }
+    }
+    private var showsTools: Bool {
+        let kind = Self.kind(show)
+        return kind == 0 || !isListening && (open || cover == .page && Self.waits.contains(kind))
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -289,14 +302,13 @@ final class StripView: UIView {
         on(lang) { [weak self] in self?.onLang?() }
         on(voice) { [weak self] in self?.onVoice?() }
         on(mic) { [weak self] in self?.onMic?() }
-        on(wallet) { [weak self] in self?.onWallet?() }
         on(scriptKey) { [weak self] in self?.onScript?() }
         on(middle) { [weak self] in self?.onMiddle?() }
         on(first) { [weak self] in self?.onFirst?() }
         on(second) { [weak self] in self?.onSecond?() }
         on(more) { [weak self] in
             guard let self else { return }
-            if self.isListening { self.onMic?() } else if case .tongues = self.show { self.onTongue?(nil) } else { self.turn() }
+            if self.isListening { self.onMic?() } else if case .tongues = self.show { self.onTongue?(nil) } else if self.open { self.turn() } else { self.onMenu?() }
         }
         middle.accessibilityIdentifier = "status"
         middle.isAccessibilityElement = true
@@ -306,7 +318,6 @@ final class StripView: UIView {
         voice.icon.image = Self.bubble
         mic.hasMore = true
         setHand(.spoken)
-        wallet.set(nil, icon: "clipboard", size: 16, spoken: "المحفظة")
 
         for i in 0..<4 {
             let k = StripKey("tongue\(i)")
@@ -339,7 +350,7 @@ final class StripView: UIView {
         plate.isUserInteractionEnabled = false
         plate.layer.cornerRadius = Metrics.corner
         plate.layer.cornerCurve = .continuous
-        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, wallet, scriptKey, voice, lang, live, more] { addSubview(v) }
+        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, scriptKey, voice, lang, live, more] { addSubview(v) }
 
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
         hold.minimumPressDuration = 0.32
@@ -375,7 +386,7 @@ final class StripView: UIView {
 
     /// A swipe along the strip brings the tools, and another one what stood there.
     @objc private func swiped() {
-        if show != .idle, !isListening { turn() }
+        if show != .idle, !isListening, cover == .none { turn() }
     }
 
     private func turn() {
@@ -430,7 +441,7 @@ final class StripView: UIView {
     /// Takes the colours of the theme.
     func recolour() {
         dressWords()
-        for k in [live, lang, voice, mic, wallet, scriptKey, more, first, second] + tongueKeys { k.dress() }
+        for k in [live, lang, voice, mic, scriptKey, more, first, second] + tongueKeys { k.dress() }
         refresh()
     }
 
@@ -514,17 +525,16 @@ final class StripView: UIView {
     private func refresh() {
         let tools = showsTools
         live.set(nil, icon: Self.translateSymbol, size: 15.5, look: translates ? .strong : .soft, spoken: translates ? "الترجمة تعمل" : "الترجمة متوقفة")
-        for k in [mic, wallet, scriptKey, lang, voice] { k.isHidden = !tools }
+        for k in [mic, scriptKey, lang, voice] { k.isHidden = !tools }
         for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, wave, label] { v.isHidden = true }
-        more.isHidden = show == .idle
         middle.isHidden = tools
         plate.isHidden = tools || plate.backgroundColor == nil || show == .quiet
         if case .tongues = show { plate.isHidden = true }
         runner.runs = false
-        var shut = open
+        var shut = open || cover != .none
         if case .tongues = show { shut = true }
-        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : Mark.name, size: isListening ? 15 : 14, look: isListening ? .stop : .soft,
-                 spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع" : "الأدوات")
+        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : Mark.name, size: isListening ? 15 : 14, look: isListening ? .stop : cover == .page ? .strong : .soft,
+                 spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع إلى الكتابة" : "الإعدادات")
         if !tools { content() }
         setNeedsLayout()
     }
@@ -647,9 +657,7 @@ final class StripView: UIView {
             lang.frame = columns(7, 9)
             voice.frame = columns(5, 7)
             mic.frame = columns(3, 5)
-            // With the way back in the corner, the last two share the room of one.
-            wallet.frame = more.isHidden ? columns(1, 3) : columns(2, 3)
-            scriptKey.frame = more.isHidden ? columns(0, 1) : columns(1, 2)
+            scriptKey.frame = columns(1, 3)
             return
         }
         first.frame = columns(1, 3)

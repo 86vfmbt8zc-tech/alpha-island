@@ -100,6 +100,7 @@ final class KeyboardView: UIView {
         page?.removeFromSuperview()
         page = view
         keys.isHidden = view != nil
+        strip.cover = view == nil ? .none : view is EmojiView ? .emoji : .page
         tone()
         if let view { insertSubview(view, belowSubview: sky) } else { keys.show(.letters) }
         motion.rest()

@@ -97,24 +97,21 @@ enum Scribe {
 /// The line being written, shown in every hand, in the place of the keys. A tap makes a picture of it; holding one drags it into the app.
 final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate {
     var onPick: ((Data) -> Void)?
-    var onLetters: (() -> Void)?
-    var onTab: ((Tab) -> Void)?
 
     private final class Flow: UICollectionViewFlowLayout {
         override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
     }
 
-    private let text: String
+    /// The line being written. It is known whole a moment after the page is there.
+    var text: String { didSet { if text != oldValue { grid.reloadData() } } }
     private var hands = Scribe.hands
     private let flow = Flow()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
-    private let back = UIButton(type: .system)
-    private lazy var tabs = Tab.control(.fonts) { [weak self] in self?.onTab?($0) }
     private let colour = UIButton(type: .custom)
     private static let lookKey = "lawha.look"
     private var look = min(max(0, UserDefaults.standard.integer(forKey: lookKey)), Scribe.looks.count - 1)
 
-    init(script: Script, text: String) {
+    init(text: String) {
         self.text = text
         super.init(frame: .zero)
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
@@ -131,12 +128,8 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         grid.dragInteractionEnabled = true
         addSubview(grid)
 
-        back.setTitle(Layout.lettersLabel(script), for: .normal)
-        back.titleLabel?.font = .systemFont(ofSize: 18)
-        back.tintColor = Palette.text
-        back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
         colour.addAction(UIAction { [weak self] _ in self?.nextLook() }, for: .touchUpInside)
-        for v in [back, tabs, colour] { addSubview(v) }
+        addSubview(colour)
         showLook()
         AppleFonts.fetch { [weak self] in
             self?.hands = Scribe.hands
@@ -156,28 +149,28 @@ final class FontsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     /// The button is a drop of the paper's colour with the ink inside.
     private func showLook() {
         let l = Scribe.looks[look]
-        colour.setImage(UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { c in
-            let r = CGRect(x: 1, y: 1, width: 26, height: 26)
+        let drop = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { c in
+            let r = CGRect(x: 1, y: 1, width: 18, height: 18)
             l.paper.setFill()
             c.cgContext.fillEllipse(in: r)
             UIColor.systemGray.setStroke()
             c.cgContext.strokeEllipse(in: r)
             l.ink.setFill()
-            c.cgContext.fillEllipse(in: r.insetBy(dx: 8, dy: 8))
-        }, for: .normal)
+            c.cgContext.fillEllipse(in: r.insetBy(dx: 5.5, dy: 5.5))
+        }
+        colour.configuration = MenuView.chip("اللون: \(l.name)", image: drop.withRenderingMode(.alwaysOriginal))
+        setNeedsLayout()
         colour.accessibilityLabel = "اللون: \(l.name)"
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, m = Metrics.margin
-        let bar = Metrics.row(3, w), h = Metrics.keyHeight(w)
-        grid.frame = CGRect(x: 0, y: 0, width: w, height: bar - 4)
-        flow.sectionInset = UIEdgeInsets(top: 4, left: m, bottom: 6, right: m)
+        let top = MenuView.head
+        grid.frame = CGRect(x: 0, y: top, width: w, height: max(0, bounds.height - top))
+        flow.sectionInset = UIEdgeInsets(top: 2, left: m, bottom: 6, right: m)
         flow.itemSize = CGSize(width: ((w - 2 * m - 6) / 2).rounded(.down), height: 64)
-        back.frame = CGRect(x: m, y: bar, width: 56, height: h)
-        colour.frame = CGRect(x: w - m - 56, y: bar, width: 56, height: h)
-        Tab.place(tabs, in: w)
+        MenuView.place(colour, right: true, in: w)
     }
 
     func collectionView(_ c: UICollectionView, numberOfItemsInSection s: Int) -> Int { hands.count }

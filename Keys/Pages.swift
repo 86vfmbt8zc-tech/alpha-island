@@ -11,8 +11,10 @@ class PageView: UIView, Dressed {
     var onLetters: (() -> Void)?
     fileprivate let back = UIButton(type: .system)
     fileprivate let scroll = Scroller()
+    /// A page of the menu has the tabs under it, and the way back is in the corner of the strip.
+    var isTab = false { didSet { back.isHidden = isTab } }
     /// The room above the bottom row.
-    var room: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.row(3, bounds.width) - 4) }
+    var room: CGRect { CGRect(x: 0, y: 0, width: bounds.width, height: isTab ? bounds.height : Metrics.row(3, bounds.width) - 4) }
 
     init(script: Script) {
         super.init(frame: .zero)
@@ -158,21 +160,150 @@ final class TonguesView: PageView {
     }
 }
 
-/// The pages behind the copy button.
-enum Tab: Int, CaseIterable {
-    case wallet, looks, fonts, style
+/// The pages of the menu, in the order in which they are used: first what goes into the text, then how the keyboard looks.
+enum Tab: String, CaseIterable {
+    case wallet, style, fonts, looks, moves, sounds
 
-    static func control(_ now: Tab, _ change: @escaping (Tab) -> Void) -> UISegmentedControl {
-        let c = UISegmentedControl(items: ["المحفظة", "المظهر", "الخطوط", "الأسلوب"])
-        c.semanticContentAttribute = .forceRightToLeft
-        c.selectedSegmentIndex = now.rawValue
-        c.accessibilityIdentifier = "tabs"
-        c.addAction(UIAction { [weak c] _ in if let c, let t = Tab(rawValue: c.selectedSegmentIndex) { change(t) } }, for: .valueChanged)
+    var name: String {
+        switch self {
+        case .wallet: "المحفظة"
+        case .style: "الأسلوب"
+        case .fonts: "الخطوط"
+        case .looks: "الأشكال"
+        case .moves: "الحركات"
+        case .sounds: "الأصوات"
+        }
+    }
+    fileprivate var symbol: String {
+        switch self {
+        case .wallet: "clipboard"
+        case .style: "wand.and.stars"
+        case .fonts: "textformat"
+        case .looks: "paintpalette"
+        case .moves: "sparkles"
+        case .sounds: "speaker.wave.2"
+        }
+    }
+}
+
+/// Everything that can be set and fetched, one tap from the keys and one tap from each other. The tabs stay where they are; only what is above them changes.
+final class MenuView: UIView, Dressed {
+    private(set) var content: UIView
+    private(set) var tab: Tab
+    private let make: (Tab) -> UIView
+    private let shelf = UIView()
+    private var keys: [TabKey] = []
+
+    init(_ tab: Tab, _ make: @escaping (Tab) -> UIView) {
+        (self.tab, self.make, content) = (tab, make, make(tab))
+        super.init(frame: .zero)
+        backgroundColor = UIColor(white: 0.5, alpha: 0.005)
+        shelf.isUserInteractionEnabled = false
+        shelf.layer.cornerRadius = 13
+        shelf.layer.cornerCurve = .continuous
+        addSubview(content)
+        addSubview(shelf)
+        for t in Tab.allCases {
+            let k = TabKey(t)
+            // On the way down, as the letters: nothing here can be done by mistake.
+            k.addAction(UIAction { [weak self] _ in self?.turn(to: t) }, for: .touchDown)
+            keys.append(k)
+            addSubview(k)
+        }
+        dress()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func turn(to t: Tab) {
+        guard t != tab else { return }
+        tab = t
+        content.removeFromSuperview()
+        content = make(t)
+        insertSubview(content, at: 0)
+        for k in keys { k.dress(chosen: k.tab == tab) }
+        setNeedsLayout()
+        layoutIfNeeded()
+        content.alpha = 0
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) { self.content.alpha = 1 }
+    }
+
+    func dress() {
+        shelf.backgroundColor = Palette.key
+        for k in keys { k.dress(chosen: k.tab == tab) }
+        (content as? Dressed)?.dress()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, m = Metrics.margin, top = Metrics.row(3, w) - 3
+        shelf.frame = CGRect(x: m, y: top, width: w - 2 * m, height: max(0, bounds.height - top - 1))
+        content.frame = CGRect(x: 0, y: 0, width: w, height: top - 3)
+        let one = shelf.frame.width / CGFloat(keys.count)
+        // The first at the right, where Arabic starts.
+        for (i, k) in keys.enumerated() { k.frame = CGRect(x: shelf.frame.maxX - CGFloat(i + 1) * one, y: top, width: one, height: shelf.frame.height) }
+    }
+
+    /// A symbol and its name: nobody has to guess.
+    private final class TabKey: UIControl {
+        let tab: Tab
+        private let ground = UIView(), icon = UIImageView(), name = UILabel()
+
+        init(_ t: Tab) {
+            tab = t
+            super.init(frame: .zero)
+            icon.image = UIImage(systemName: t.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.5, weight: .medium))
+            icon.contentMode = .center
+            name.text = t.name
+            name.font = .systemFont(ofSize: 11.5, weight: .medium)
+            name.textAlignment = .center
+            name.adjustsFontSizeToFitWidth = true
+            ground.layer.cornerRadius = 10.5
+            ground.layer.cornerCurve = .continuous
+            for v in [ground, icon, name] {
+                v.isUserInteractionEnabled = false
+                addSubview(v)
+            }
+            isAccessibilityElement = true
+            accessibilityLabel = t.name
+            accessibilityIdentifier = "tab.\(t.rawValue)"
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        func dress(chosen: Bool) {
+            ground.backgroundColor = chosen ? .systemBlue : .clear
+            icon.tintColor = chosen ? .white : Palette.ink
+            name.textColor = chosen ? .white : Palette.ink
+            accessibilityTraits = chosen ? [.button, .selected] : .button
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            ground.frame = bounds.insetBy(dx: 2.5, dy: 2.5)
+            icon.frame = CGRect(x: 0, y: 6, width: bounds.width, height: 23)
+            name.frame = CGRect(x: 4, y: bounds.height - 21, width: bounds.width - 8, height: 15)
+        }
+    }
+
+    /// A small key at the top of a page, for what can be done with all of it.
+    static func chip(_ title: String, symbol: String? = nil, image: UIImage? = nil, color: UIColor? = nil) -> UIButton.Configuration {
+        var c = UIButton.Configuration.plain()
+        c.attributedTitle = AttributedString(title, attributes: .init([.font: UIFont.systemFont(ofSize: 14, weight: .medium)]))
+        c.image = image ?? symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .medium)) }
+        c.imagePadding = 6
+        c.contentInsets = .init(top: 0, leading: 11, bottom: 0, trailing: 11)
+        c.baseForegroundColor = color ?? Palette.ink
+        c.background.backgroundColor = Palette.key
+        c.background.cornerRadius = 9
         return c
     }
 
-    static func place(_ c: UISegmentedControl, in w: CGFloat) {
-        c.frame = CGRect(x: w / 2 - 146, y: Metrics.row(3, w) + Metrics.keyHeight(w) / 2 - 16, width: 292, height: 32)
+    /// The row of these small keys, and what it takes from the page.
+    static let head: CGFloat = 36
+    static func place(_ b: UIButton, right: Bool, in w: CGFloat) {
+        let own = b.intrinsicContentSize.width.rounded(.up)
+        b.frame = CGRect(x: right ? w - Metrics.margin - own : Metrics.margin, y: 3, width: own, height: 30)
     }
 }
 
@@ -188,24 +319,21 @@ final class StyleView: PageView {
         Manner(name: "بلا أخطاء", wish: "correct every mistake and change nothing else."),
     ]
     private var keys: [UIButton] = []
-    private let tabs: UISegmentedControl
 
-    init(script: Script, onTab: @escaping (Tab) -> Void, _ choose: @escaping (Manner) -> Void) {
-        tabs = Tab.control(.style, onTab)
+    init(script: Script, _ choose: @escaping (Manner) -> Void) {
         super.init(script: script)
+        isTab = true
         for m in Self.all {
             let k = Self.key(m.name, 18) { choose(m) }
             keys.append(k)
             scroll.addSubview(k)
         }
-        addSubview(tabs)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        Tab.place(tabs, in: bounds.width)
         grid(keys, columns: 2, height: (room.height - 4 - 12) / 3 - 2)
     }
 }

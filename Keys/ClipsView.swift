@@ -3,8 +3,6 @@ import UIKit
 /// The wallet: cards of what was copied, in the place of the keys. A tap uses one; holding one lets it be dragged into the app.
 final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UICollectionViewDragDelegate {
     var onUse: ((Clip) -> Void)?
-    var onLetters: (() -> Void)?
-    var onTab: ((Tab) -> Void)?
 
     private final class Flow: UICollectionViewFlowLayout {
         override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
@@ -13,15 +11,16 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
     private let clips = Clips.shared
     private let flow = Flow()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
-    private let back = UIButton(type: .system)
-    private let edit = UIButton(type: .system)
-    private let clear = UIButton(type: .system)
-    private let hide = UIButton(type: .system)
-    private lazy var tabs = Tab.control(.wallet) { [weak self] in self?.onTab?($0) }
+    private let edit = UIButton(type: .custom)
+    private let clear = UIButton(type: .custom)
+    private let hide = UIButton(type: .custom)
+    /// Without «Full Access» iOS shows a keyboard nothing of what was copied.
+    private let works: Bool
     private let empty = UILabel()
     private var editing = false { didSet { refresh() } }
 
-    init(script: Script) {
+    init(works: Bool) {
+        self.works = works
         super.init(frame: .zero)
         clips.load()
         backgroundColor = UIColor(white: 0.5, alpha: 0.005)
@@ -39,16 +38,8 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
         grid.accessibilityIdentifier = "cards"
         addSubview(grid)
 
-        back.setTitle(Layout.lettersLabel(script), for: .normal)
-        back.titleLabel?.font = .systemFont(ofSize: 18)
-        back.accessibilityIdentifier = "letters"
-        back.addAction(UIAction { [weak self] _ in self?.onLetters?() }, for: .touchUpInside)
-        edit.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         edit.accessibilityIdentifier = "edit"
         edit.addAction(UIAction { [weak self] _ in self?.editing.toggle() }, for: .touchUpInside)
-        clear.setTitle("مسح غير المثبّت", for: .normal)
-        clear.titleLabel?.font = .systemFont(ofSize: 16)
-        clear.setTitleColor(.systemRed, for: .normal)
         clear.addAction(UIAction { [weak self] _ in
             self?.clips.clear()
             self?.editing = false
@@ -59,12 +50,11 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
             self.clips.hidesPictures.toggle()
             self.editing = false
         }, for: .touchUpInside)
-        for b in [back, edit, hide] { b.tintColor = Palette.text }
         empty.font = .systemFont(ofSize: 15)
         empty.textColor = Palette.dim
         empty.textAlignment = .center
         empty.numberOfLines = 0
-        for v in [back, edit, clear, hide, tabs, empty] { addSubview(v) }
+        for v in [edit, clear, hide, empty] { addSubview(v) }
         refresh()
     }
 
@@ -72,41 +62,32 @@ final class ClipsView: UIView, UICollectionViewDataSource, UICollectionViewDeleg
 
     func refresh() {
         let any = !clips.shown.isEmpty
-        // With the pictures hidden there must be a way to bring them back, even when nothing else is here.
-        let can = any || clips.hidesPictures
-        if !can, editing { editing = false; return }
-        edit.setTitle(editing ? "تم" : "تعديل", for: .normal)
-        edit.isHidden = !can
+        if !any, editing { editing = false; return }
+        edit.configuration = MenuView.chip(editing ? "تم" : "تعديل")
+        clear.configuration = MenuView.chip("مسح غير المثبّت", symbol: "trash", color: .systemRed)
+        hide.configuration = MenuView.chip(clips.hidesPictures ? "إظهار الصور" : "إخفاء الصور", symbol: clips.hidesPictures ? "eye" : "eye.slash")
+        edit.isHidden = !any
         clear.isHidden = !editing || clips.shown.allSatisfy(\.pinned)
-        hide.isHidden = !editing
-        var c = UIButton.Configuration.plain()
-        c.contentInsets = .zero
-        c.imagePadding = 5
-        c.image = UIImage(systemName: clips.hidesPictures ? "eye" : "eye.slash", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))
-        c.attributedTitle = AttributedString(clips.hidesPictures ? "إظهار الصور" : "إخفاء الصور", attributes: .init([.font: UIFont.systemFont(ofSize: 16)]))
-        c.baseForegroundColor = Palette.text
-        hide.configuration = c
-        empty.text = clips.hidesPictures ? "الصور مخفية. انسخ نصًا وتجده هنا." : "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
-        tabs.isHidden = editing
+        hide.isHidden = editing || !(clips.hidesPictures || clips.all.contains { $0.type != nil })
+        empty.text = !works ? "لتجد هنا ما تنسخه، افتح إعدادات الآيفون وفعّل «السماح بالوصول الكامل» للوحة."
+            : clips.hidesPictures ? "الصور مخفية. انسخ نصًا وتجده هنا." : "انسخ نصًا أو صورة من أي تطبيق، وتجدها هنا."
         empty.isHidden = any
         // New cards under a finger that is dragging one would end the drag.
         if !grid.hasActiveDrag { grid.reloadData() }
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width, m = Metrics.margin
-        let bar = Metrics.row(3, w), h = Metrics.keyHeight(w)
-        grid.frame = CGRect(x: 0, y: 0, width: w, height: bar - 4)
-        flow.sectionInset = UIEdgeInsets(top: 4, left: m, bottom: 6, right: m)
+        let top = edit.isHidden && hide.isHidden ? 0 : MenuView.head
+        grid.frame = CGRect(x: 0, y: top, width: w, height: max(0, bounds.height - top))
+        flow.sectionInset = UIEdgeInsets(top: top == 0 ? 4 : 2, left: m, bottom: 6, right: m)
         flow.itemSize = CGSize(width: ((w - 2 * m - 12) / 3).rounded(.down), height: 74)
-        empty.frame = grid.frame.insetBy(dx: 40, dy: 20)
-        back.frame = CGRect(x: m, y: bar, width: 56, height: h)
-        edit.frame = CGRect(x: w - m - 64, y: bar, width: 64, height: h)
-        Tab.place(tabs, in: w)
-        let middle = CGRect(x: 66, y: bar, width: w - 66 - 72, height: h)
-        hide.frame = CGRect(x: middle.midX, y: bar, width: middle.width / 2, height: h)
-        clear.frame = CGRect(x: middle.minX, y: bar, width: middle.width / 2, height: h)
+        empty.frame = grid.frame.insetBy(dx: 40, dy: 10)
+        MenuView.place(edit, right: false, in: w)
+        MenuView.place(clear, right: true, in: w)
+        MenuView.place(hide, right: true, in: w)
     }
 
     // MARK: Cards
