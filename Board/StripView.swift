@@ -5,63 +5,21 @@ class NearControl: UIControl {
     override func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -14, dy: -14).contains(p) }
 }
 
-/// The sign of the keyboard itself: an alpha in one stroke. It leads to the tools.
-enum Mark {
-    static let name = "alpha"
-    @MainActor static let alpha: UIImage = {
-        let k: CGFloat = 19.5 / 24
-        return UIGraphicsImageRenderer(size: CGSize(width: 24 * k, height: 24 * k)).image { c in
-            c.cgContext.scaleBy(x: k, y: k)
-            let p = UIBezierPath()
-            p.move(to: CGPoint(x: 19.6, y: 5.6))
-            p.addCurve(to: CGPoint(x: 9.6, y: 18.4), controlPoint1: CGPoint(x: 17.7, y: 12.2), controlPoint2: CGPoint(x: 14.6, y: 18.4))
-            p.addCurve(to: CGPoint(x: 4, y: 12), controlPoint1: CGPoint(x: 6.1, y: 18.4), controlPoint2: CGPoint(x: 4, y: 15.6))
-            p.addCurve(to: CGPoint(x: 9.6, y: 5.6), controlPoint1: CGPoint(x: 4, y: 8.4), controlPoint2: CGPoint(x: 6.1, y: 5.6))
-            p.addCurve(to: CGPoint(x: 20, y: 18.4), controlPoint1: CGPoint(x: 14.6, y: 5.6), controlPoint2: CGPoint(x: 15.9, y: 18.4))
-            p.lineWidth = 3.3
-            p.lineCapStyle = .round
-            p.lineJoinStyle = .round
-            UIColor.black.setStroke()
-            p.stroke()
-        }.withRenderingMode(.alwaysTemplate)
-    }()
-
-    /// Both alphabets side by side, the one in use lit. A template picture: it takes the ink of the theme and keeps how strongly each letter shows.
-    @MainActor static func letters(_ lit: Script) -> UIImage {
-        let size = CGSize(width: 29, height: 26)
-        return UIGraphicsImageRenderer(size: size).image { c in
-            let ctx = c.cgContext
-            for (letter, script, x) in [("A", Script.english, 7), ("ع", .arabic, 22.5)] as [(String, Script, CGFloat)] {
-                let on = script == lit
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string: letter, attributes: [
-                    .font: UIFont.systemFont(ofSize: 17.5, weight: on ? .semibold : .regular),
-                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): UIColor(white: 0, alpha: on ? 1 : 0.38).cgColor,
-                ]))
-                // By their ink, not by their line: ع hangs lower than A stands high.
-                let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-                ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                ctx.textPosition = CGPoint(x: x - ink.midX, y: size.height / 2 + ink.midY)
-                CTLineDraw(line, ctx)
-            }
-        }.withRenderingMode(.alwaysTemplate)
-    }
-}
-
-/// One button of the strip. It is shaped like the keys under it, answers over the whole height of the strip,
-/// and changes only what is new: the strip follows every letter, so nothing here may be dear.
+/// One button of the strip. A tool is a symbol with its name under it, so that nobody has to guess; the others are a word on a ground.
+/// It answers over the whole height of the strip and changes only what is new: the strip follows every letter, so nothing here may be dear.
 final class StripKey: NearControl {
-    enum Look { case soft, strong, stop }
+    enum Look { case soft, strong }
 
     private let ground = UIView()
     /// The picture of the button, in a look that has pictures.
     private let art = CALayer()
     let label = UILabel()
     let icon = UIImageView()
-    /// The symbol stands left of the words, as an arrow that opens something does.
-    var iconLeads = false
-    /// A small arrow left of everything: held, this button has more to choose from.
+    /// A tool: the name under the symbol, and a ground only where it says something.
+    let named: Bool
+    /// A small arrow beside the symbol: held, this button has more to choose from.
     private lazy var arrow: UIImageView = {
-        let v = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10.5, weight: .medium)))
+        let v = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 7.5, weight: .bold)))
         v.contentMode = .center
         addSubview(v)
         return v
@@ -69,17 +27,18 @@ final class StripKey: NearControl {
     var hasMore = false { didSet { arrow.isHidden = !hasMore; setNeedsLayout() } }
     private(set) var look = Look.soft
 
-    init(_ id: String) {
+    init(_ id: String, named: Bool = false) {
+        self.named = named
         super.init(frame: .zero)
         accessibilityIdentifier = id
         isAccessibilityElement = true
         accessibilityTraits = .button
         ground.isUserInteractionEnabled = false
-        ground.layer.cornerRadius = Metrics.corner
+        ground.layer.cornerRadius = named ? 12 : 10
         ground.layer.cornerCurve = .continuous
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.62
+        label.minimumScaleFactor = named ? 0.8 : 0.62
         label.lineBreakMode = .byTruncatingTail
         icon.contentMode = .center
         for v in [ground, label, icon] { addSubview(v) }
@@ -88,13 +47,12 @@ final class StripKey: NearControl {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, points: CGFloat = 15.5, spoken: String? = nil) {
+    func set(_ title: String?, icon name: String? = nil, size: CGFloat = 16, look: Look = .soft, spoken: String? = nil) {
         if label.text != title { label.text = title; setNeedsLayout() }
-        self.points = points
         let symbol = name.map { "\($0) \(size)" }
         if symbol != iconKey {
             iconKey = symbol
-            icon.image = name == Mark.name ? Mark.alpha : name.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
+            icon.image = name == Mark.name ? Mark.settings : name.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
             setNeedsLayout()
         }
         self.look = look
@@ -102,7 +60,7 @@ final class StripKey: NearControl {
         dress()
     }
     private var iconKey: String?
-    private var points: CGFloat = 15.5
+    private var points: CGFloat { named ? 11.5 : 15.5 }
     private var fontKey: String?
 
     /// Takes its colours from the theme and from whether a finger is on it.
@@ -113,31 +71,32 @@ final class StripKey: NearControl {
             label.font = Palette.font(points)
             setNeedsLayout()
         }
-        let skin = look == .stop ? nil : Palette.skin
+        let skin = Palette.skin
         let themed = Palette.theme.key != nil
-        let paper: UIColor, ink: UIColor
+        let paper: UIColor, ink: UIColor, bare = named && look == .soft && skin == nil
         switch look {
+        // A tool that has nothing to say lies on the ground of the keyboard itself.
+        case .soft where bare: (paper, ink) = (isHighlighted ? Palette.keyEmpty : .clear, Palette.text)
         case .soft where skin != nil: (paper, ink) = (.clear, skin!.ink(.tool, isHighlighted))
         case .strong where skin != nil: (paper, ink) = (.clear, skin!.ink(.act, isHighlighted))
         case .soft: (paper, ink) = (isHighlighted ? Palette.keyDown : Palette.keyEmpty, Palette.ink)
         case .strong: (paper, ink) = (themed ? Palette.ink : .systemBlue, themed ? Palette.solid : .white)
-        case .stop: (paper, ink) = (.systemRed, .white)
         }
         ground.backgroundColor = paper
         ground.alpha = isHighlighted && look != .soft ? 0.75 : 1
         lay()
-        let sunk = skin.map { CGAffineTransform(translationX: 0, y: $0.drop(look == .strong ? .act : .tool, isHighlighted)) } ?? .identity
+        let sunk = skin.map { CGAffineTransform(translationX: 0, y: $0.drop(look == .strong ? .act : .tool, isHighlighted) * ground.frame.height / 34) } ?? .identity
         for v in written where v.transform != sunk { v.transform = sunk }
-        label.textColor = ink
+        label.textColor = bare ? Palette.dim : ink
         icon.tintColor = ink
-        if hasMore { arrow.tintColor = ink }
+        if hasMore { arrow.tintColor = bare ? Palette.dim : ink }
     }
 
     /// What stands on the button.
     private var written: [UIView] { hasMore ? [label, icon, arrow] : [label, icon] }
 
     private func lay() {
-        guard look != .stop, let skin = Palette.skin else { return art.contents = nil }
+        guard let skin = Palette.skin else { return art.contents = nil }
         skin.lay(look == .strong ? .act : .tool, isHighlighted, art, over: ground.frame)
     }
 
@@ -145,10 +104,19 @@ final class StripKey: NearControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let band = CGRect(x: 0, y: Metrics.band.lowerBound, width: bounds.width, height: Metrics.band.upperBound - Metrics.band.lowerBound)
+        let all = CGRect(x: 0, y: Metrics.band.lowerBound, width: bounds.width, height: Metrics.band.upperBound - Metrics.band.lowerBound)
         // Places are set without the sinking of a pressed key.
         for v in written { v.transform = .identity }
         defer { dress() }
+        if named {
+            ground.frame = all
+            icon.frame = CGRect(x: 0, y: all.minY + 3, width: all.width, height: 24)
+            label.frame = CGRect(x: 2, y: all.maxY - 18, width: all.width - 4, height: 15)
+            // Beside the symbol, on the side where the reading goes on.
+            if hasMore { arrow.frame = CGRect(x: all.midX - (icon.image?.size.width ?? 0) / 2 - 13, y: icon.frame.minY + 1, width: 10, height: 24) }
+            return
+        }
+        let band = all.insetBy(dx: 0, dy: 4)
         ground.frame = band
         let has = label.text?.isEmpty == false, picture = icon.image?.size ?? .zero
         guard has else {
@@ -157,24 +125,20 @@ final class StripKey: NearControl {
             return
         }
         let gap: CGFloat = picture == .zero ? 0 : 6
-        let more: CGFloat = hasMore ? (arrow.image?.size.width ?? 0) + 5 : 0
-        let room = band.width - 10 - picture.width - gap - more
-        let own = min(room, ceil(label.intrinsicContentSize.width))
-        let first = band.midX - (own + gap + picture.width + more) / 2 + more
-        if hasMore { arrow.frame = CGRect(x: first - more, y: band.minY + 1, width: more - 5, height: band.height) }
+        let own = min(band.width - 10 - picture.width - gap, ceil(label.intrinsicContentSize.width))
+        let first = band.midX - (own + gap + picture.width) / 2
         // Arabic letters hang lower than they stand high: a point down brings them level with the symbols.
-        label.frame = CGRect(x: iconLeads ? first + picture.width + gap : first, y: band.minY + 1, width: own, height: band.height)
-        icon.frame = CGRect(x: iconLeads ? first : first + own + gap, y: band.minY + (iconLeads ? 1 : 0), width: picture.width, height: band.height)
+        label.frame = CGRect(x: first, y: band.minY + 1, width: own, height: band.height)
+        icon.frame = CGRect(x: first + own + gap, y: band.minY, width: picture.width, height: band.height)
     }
 }
 
 /// The one thing this keyboard adds to Apple's: a bar above the keys, in the place of the suggestions.
 ///
-/// It is a row of keys like the others and keeps to the columns of the digits: the ends stand over one digit, the rest over two.
-/// That gives each of the four in the middle about twelve millimetres, where a thumb needs nine (Parhi, Karlson and Bederson, 2006).
+/// It has six places of the same width, about eleven millimetres each, where a thumb needs nine (Parhi, Karlson and Bederson, 2006).
 /// What stands at the ends stays there whatever happens in between, so that the hand can learn it:
-/// on the right the translation, on the left the way to the tools. Between them, the keys on the left do something
-/// and the words on the right say something.
+/// on the right the translation, on the left the settings. Between them, the keys on the left do something
+/// and the words on the right say something. While someone types, nothing here comes and goes: only the words change.
 final class StripView: UIView {
     /// The text as it reads in the other language while it is being typed.
     struct Live: Equatable {
@@ -198,12 +162,16 @@ final class StripView: UIView {
         /// Takes back a word that was put right without being asked.
         case back(String)
     }
+    /// One of the three places while someone types.
+    struct Word: Equatable {
+        enum Sign: Int { case none, fix, back }
+        var text: String
+        var sign = Sign.none
+    }
 
     enum Show: Equatable {
         /// The tools.
         case idle
-        /// Nothing to say, but someone is typing: tools that came and went with every word would be a flicker.
-        case quiet
         case note(String)
         /// Something a tap here will do.
         case ask(String)
@@ -218,7 +186,7 @@ final class StripView: UIView {
         /// Something just copied: put it here, or say what it means. A picture can only be pasted by Apple's keyboard, where there is one.
         case paste(String, caption: String, image: UIImage?, explain: Bool, text: Bool, apple: Bool)
         /// Words that may finish the one being typed, or stand in its place; or what goes into a field like this one.
-        case complete([String])
+        case complete([Word])
         case live(Live)
         /// The languages used lately, while a finger is held on the language.
         case tongues([String], Int?)
@@ -229,6 +197,8 @@ final class StripView: UIView {
     /// Which language.
     var onLang: (() -> Void)?
     var onMic: (() -> Void)?
+    /// What is being said is thrown away.
+    var onCancel: (() -> Void)?
     /// Speech that comes out in the other language at once.
     var onVoice: (() -> Void)?
     /// The corner: the pages with everything that can be set, and the way back from any page.
@@ -247,13 +217,14 @@ final class StripView: UIView {
     private var hands = false
     var onTongue: ((Int?) -> Void)?
 
-    private let live = StripKey("live")
-    private let lang = StripKey("lang")
-    private let voice = StripKey("voice")
-    private let mic = StripKey("mic")
-    private let scriptKey = StripKey("script")
+    private let live = StripKey("live", named: true)
+    private let lang = StripKey("lang", named: true)
+    private let voice = StripKey("voice", named: true)
+    private let mic = StripKey("mic", named: true)
+    private let scriptKey = StripKey("script", named: true)
+    private let cancel = StripKey("cancel", named: true)
     /// One door in the corner, in and out: it opens the pages, and closes whatever covers the keys. While the microphone is open, it ends the recording.
-    private let more = StripKey("more")
+    private let more = StripKey("more", named: true)
     private let first = StripKey("side")
     private let second = StripKey("second")
     private var tongueKeys: [StripKey] = []
@@ -304,6 +275,7 @@ final class StripView: UIView {
         on(mic) { [weak self] in self?.onMic?() }
         on(scriptKey) { [weak self] in self?.onScript?() }
         on(middle) { [weak self] in self?.onMiddle?() }
+        on(cancel) { [weak self] in self?.onCancel?() }
         on(first) { [weak self] in self?.onFirst?() }
         on(second) { [weak self] in self?.onSecond?() }
         on(more) { [weak self] in
@@ -313,10 +285,10 @@ final class StripView: UIView {
         middle.accessibilityIdentifier = "status"
         middle.isAccessibilityElement = true
 
-        lang.iconLeads = true
-        voice.set(nil, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
-        voice.icon.image = Self.bubble
-        mic.hasMore = true
+        voice.set("ترجم صوتي", icon: "waveform", size: 18, spoken: "تكلّم بالعربية ويُكتب باللغة الأخرى")
+        cancel.set("إلغاء", icon: "xmark", size: 16, spoken: "ألغِ التسجيل")
+        live.icon.image = Mark.translation
+        (lang.hasMore, mic.hasMore) = (true, true)
         setHand(.spoken)
 
         for i in 0..<4 {
@@ -350,7 +322,7 @@ final class StripView: UIView {
         plate.isUserInteractionEnabled = false
         plate.layer.cornerRadius = Metrics.corner
         plate.layer.cornerCurve = .continuous
-        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, scriptKey, voice, lang, live, more] { addSubview(v) }
+        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, scriptKey, voice, lang, live, more, cancel] { addSubview(v) }
 
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
         hold.minimumPressDuration = 0.32
@@ -368,19 +340,6 @@ final class StripView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
-
-    /// A bubble with a voice in it. Apple has no such symbol, so it is put together from two.
-    private static let bubble: UIImage? = {
-        func symbol(_ n: String, _ size: CGFloat, _ w: UIImage.SymbolWeight) -> UIImage? {
-            UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: w))?.withTintColor(.black, renderingMode: .alwaysOriginal)
-        }
-        guard let out = symbol("bubble.left", 18, .medium), let voice = symbol("waveform", 9.5, .bold) else { return nil }
-        return UIGraphicsImageRenderer(size: out.size).image { _ in
-            out.draw(at: .zero)
-            // The tail hangs below, so the middle of the bubble lies a little above that of the picture.
-            voice.draw(at: CGPoint(x: (out.size.width - voice.size.width) / 2, y: out.size.height * 0.46 - voice.size.height / 2))
-        }.withRenderingMode(.alwaysTemplate)
-    }()
 
     // MARK: Gestures
 
@@ -441,16 +400,13 @@ final class StripView: UIView {
     /// Takes the colours of the theme.
     func recolour() {
         dressWords()
-        for k in [live, lang, voice, mic, scriptKey, more, first, second] + tongueKeys { k.dress() }
+        for k in [live, lang, voice, mic, scriptKey, more, cancel, first, second] + tongueKeys { k.dress() }
         refresh()
     }
 
     /// The words that lie on the strip itself.
     private func dressWords() {
-        for b in wordButtons {
-            b.tintColor = Palette.text
-            b.titleLabel?.font = Palette.font(18, .regular)
-        }
+        for b in wordButtons { b.titleLabel?.font = Palette.font(18, .regular) }
         for d in dividers { d.backgroundColor = Palette.line }
         caption.textColor = Palette.dim
         plate.backgroundColor = Palette.skin.flatMap { $0.style == .light ? $0.sheet.withAlphaComponent(0.78) : nil }
@@ -458,18 +414,18 @@ final class StripView: UIView {
 
     func setLang(_ name: String, on: Bool) {
         translates = on
-        lang.set(name, icon: "chevron.down", size: 10.5, spoken: "لغة الترجمة: \(name)")
+        lang.set(name, icon: "globe", size: 18, spoken: "لغة الترجمة: \(name)")
         refresh()
     }
 
     func setScript(_ s: Script) {
-        scriptKey.set(nil, spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
+        scriptKey.set("الحروف", spoken: s == .arabic ? "الكتابة بالإنجليزية" : "الكتابة بالعربية")
         scriptKey.icon.image = Mark.letters(s)
     }
 
-    /// The microphone names the way it writes.
+    /// The microphone names the way it writes, when it is not simply word for word.
     func setHand(_ h: Hand) {
-        mic.set(h.name, icon: "mic", size: 16, points: 13, spoken: "تكلّم ويُكتب ما تقوله، \(h.name). اضغط مطوّلًا للاختيار")
+        mic.set(h == .spoken ? "اكتب صوتي" : h.name, icon: "mic", size: 18, spoken: "تكلّم ويُكتب ما تقوله، \(h.name). اضغط مطوّلًا للاختيار")
     }
 
     func set(_ s: Show) {
@@ -489,7 +445,6 @@ final class StripView: UIView {
     private static func kind(_ s: Show) -> Int {
         switch s {
         case .idle: 0
-        case .quiet: 1
         case .note: 2
         case .ask: 3
         case .busy: 4
@@ -504,7 +459,7 @@ final class StripView: UIView {
         }
     }
 
-    private static let waits: Set<Int> = [1, 8, 9, 10, 11, 12]
+    private static let waits: Set<Int> = [8, 9, 10, 11, 12]
 
     /// Typing goes on: the words come back.
     func closeTools() {
@@ -524,21 +479,42 @@ final class StripView: UIView {
 
     private func refresh() {
         let tools = showsTools
-        live.set(nil, icon: Self.translateSymbol, size: 15.5, look: translates ? .strong : .soft, spoken: translates ? "الترجمة تعمل" : "الترجمة متوقفة")
+        live.set("ترجمة", look: translates ? .strong : .soft, spoken: translates ? "الترجمة تعمل" : "الترجمة متوقفة")
         for k in [mic, scriptKey, lang, voice] { k.isHidden = !tools }
-        for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, wave, label] { v.isHidden = true }
+        for v in wordButtons + dividers + tongueKeys + [first, second, picture, caption, label] { v.isHidden = true }
+        (live.isHidden, cancel.isHidden, wave.isHidden) = (isListening, !isListening, !isListening)
         middle.isHidden = tools
-        plate.isHidden = tools || plate.backgroundColor == nil || show == .quiet
+        plate.isHidden = tools || plate.backgroundColor == nil
         if case .tongues = show { plate.isHidden = true }
         runner.runs = false
         var shut = open || cover != .none
         if case .tongues = show { shut = true }
-        more.set(nil, icon: isListening ? "stop.fill" : shut ? "xmark" : Mark.name, size: isListening ? 15 : 14, look: isListening ? .stop : cover == .page ? .strong : .soft,
-                 spoken: isListening ? "أوقف التسجيل" : shut ? "رجوع إلى الكتابة" : "الإعدادات")
+        let (name, sign): (String, String) = isListening ? ("تم", "checkmark") : shut ? ("رجوع", "xmark") : ("الإعدادات", Mark.name)
+        more.set(name, icon: sign, size: isListening ? 18 : 16, look: isListening || cover == .page ? .strong : .soft,
+                 spoken: isListening ? "أوقف التسجيل واكتب ما قلته" : shut ? "رجوع إلى الكتابة" : name)
         if !tools { content() }
         setNeedsLayout()
+        #if DEBUG
+        note()
+        #endif
     }
-    private static let translateSymbol = UIImage(systemName: "translate") == nil ? "character.bubble" : "translate"
+
+    #if DEBUG
+    /// What an eye sees between the two ends, for the tests: whatever changes here while someone types is a flicker.
+    private func note() {
+        var now = showsTools ? "tools" : ""
+        if !showsTools {
+            if !label.isHidden, let t = label.text { now += t + (label.alpha < 1 ? " (faint)" : "") }
+            for k in [first, second] where !k.isHidden { now += " [\(k.label.text ?? "")]" }
+            now += wordButtons.filter { !$0.isHidden }.map { " | \($0.title(for: .normal) ?? "")" }.joined()
+        }
+        if now.isEmpty { now = "blank" }
+        guard now != noted else { return }
+        noted = now
+        NSLog("lawha strip %.3f %@", CACurrentMediaTime(), now)
+    }
+    private var noted = ""
+    #endif
 
     private func content() {
         label.isHidden = false
@@ -549,7 +525,7 @@ final class StripView: UIView {
         middle.isEnabled = false
         middle.accessibilityLabel = nil
         switch show {
-        case .idle, .quiet:
+        case .idle:
             label.isHidden = true
         case .note(let t):
             label.text = t
@@ -583,8 +559,9 @@ final class StripView: UIView {
             label.attributedText = line
             middle.isEnabled = true
         case .listening(let into):
-            wave.isHidden = false
             label.text = into
+            label.numberOfLines = 2
+            label.font = .systemFont(ofSize: 11.5, weight: .medium)
             label.isHidden = into == nil
             label.textColor = Palette.dim
             middle.isEnabled = true
@@ -592,7 +569,7 @@ final class StripView: UIView {
             // The end is what is being written; the beginning is known.
             label.text = l.text.count > 66 ? "…" + l.text.suffix(64).drop { !$0.isWhitespace } : l.text
             label.numberOfLines = 2
-            label.alpha = l.faint ? (Palette.skin == nil ? 0.5 : 0.7) : 1
+            label.alpha = l.faint ? 0.7 : 1
             runner.runs = l.busy
             middle.isEnabled = l.taps
             switch l.side {
@@ -601,13 +578,8 @@ final class StripView: UIView {
             case .word(let t): lend(first, t)
             case .back(let t): lend(first, t, icon: "arrow.uturn.backward", spoken: "أعد \(t)")
             }
-        case .words(let list), .complete(let list):
-            label.isHidden = true
-            for (i, b) in wordButtons.enumerated() where i < list.count {
-                if b.title(for: .normal) != list[i] { UIView.performWithoutAnimation { b.setTitle(list[i], for: .normal); b.layoutIfNeeded() } }
-                b.isHidden = false
-            }
-            for (i, d) in dividers.enumerated() { d.isHidden = i + 1 >= list.count }
+        case .words(let list): fill(list.map { Word(text: $0) })
+        case .complete(let list): fill(list)
         case .paste(let text, let under, let image, let explain, let isText, let apple):
             if explain { lend(first, "ترجم", look: .strong, spoken: "ترجم ما نسخته إلى العربية") }
             if isText { lend(explain ? second : first, "لصق", look: explain ? .soft : .strong, spoken: "ألصق ما نسخته") }
@@ -627,6 +599,38 @@ final class StripView: UIView {
         middle.accessibilityLabel = isListening ? "يسمعك" : label.text
     }
 
+    private func fill(_ list: [Word]) {
+        label.isHidden = true
+        for (i, b) in wordButtons.enumerated() where i < list.count {
+            let w = list[i], sign = Self.symbol(w.sign)
+            // A thin space keeps the sign off the word.
+            let title = sign == nil ? w.text : "\u{2009}" + w.text, kind = w.sign.rawValue
+            if b.title(for: .normal) != title || b.tag != kind {
+                UIView.performWithoutAnimation {
+                    b.setTitle(title, for: .normal)
+                    b.setImage(sign.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)) }, for: .normal)
+                    b.tag = kind
+                    b.layoutIfNeeded()
+                }
+            }
+            b.tintColor = w.sign == .fix && Palette.skin == nil ? .systemBlue : Palette.text
+            b.isHidden = false
+        }
+        // The places are marked even where one of them is empty: they do not move.
+        for d in dividers { d.isHidden = Self.fillsAll(list) }
+    }
+
+    private static func symbol(_ s: Word.Sign) -> String? {
+        switch s {
+        case .none: nil
+        case .fix: "checkmark"
+        case .back: "arrow.uturn.backward"
+        }
+    }
+
+    /// One long thing, such as an address, takes the whole room; words keep to their three places.
+    private static func fillsAll(_ list: [Word]) -> Bool { list.count == 1 && list[0].text.count > 14 }
+
     private func lend(_ k: StripKey, _ title: String, icon: String? = nil, look: StripKey.Look = .soft, spoken: String? = nil) {
         k.set(title, icon: icon, size: 12, look: look, spoken: spoken)
         k.isHidden = false
@@ -641,66 +645,63 @@ final class StripView: UIView {
 
     // MARK: Places
 
-    /// From one edge of the digits' columns to another, over the whole height.
-    private func columns(_ a: CGFloat, _ b: CGFloat) -> CGRect {
-        let step = (bounds.width - 2 * Metrics.margin + Metrics.gap) / 10
-        return CGRect(x: Metrics.margin + a * step, y: 0, width: (b - a) * step - Metrics.gap, height: bounds.height)
+    /// The places are counted from the right, where Arabic begins: 0 is the translation, 5 the settings.
+    private func cells(_ a: Int, _ b: Int? = nil) -> CGRect {
+        let one = (bounds.width - 12) / 6, right = bounds.width - 6 - CGFloat(a) * one, left = bounds.width - 6 - CGFloat((b ?? a) + 1) * one
+        return CGRect(x: left + 2, y: 0, width: right - left - 4, height: bounds.height)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let top = Metrics.band.lowerBound, h = Metrics.band.upperBound - top
+        func band(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: top, width: r.width, height: h) }
         // The outermost keys answer up to the edge of the screen.
-        live.frame = columns(9, 10)
-        more.frame = columns(0, 1)
+        (live.frame, cancel.frame, more.frame) = (cells(0), cells(0), cells(5))
         if showsTools {
-            lang.frame = columns(7, 9)
-            voice.frame = columns(5, 7)
-            mic.frame = columns(3, 5)
-            scriptKey.frame = columns(1, 3)
+            (lang.frame, voice.frame, mic.frame, scriptKey.frame) = (cells(1), cells(2), cells(3), cells(4))
             return
         }
-        first.frame = columns(1, 3)
-        second.frame = columns(3, 5)
-        for (i, k) in tongueKeys.enumerated() { k.frame = columns(CGFloat(7 - 2 * i), CGFloat(9 - 2 * i)) }
+        (first.frame, second.frame) = (cells(4), cells(3))
+        for (i, k) in tongueKeys.enumerated() { k.frame = cells(1 + i) }
 
         // The room for words does not depend on whether there is a key beside a translation: it must not jump.
-        var from: CGFloat = second.isHidden ? first.isHidden ? 1 : 3 : 5
-        if case .live = show { from = 3 }
-        let room = columns(from, 9)
+        var last = second.isHidden ? first.isHidden ? 4 : 3 : 2
+        if case .live = show { last = 3 }
+        let room = cells(1, last)
         middle.frame = room
-        plate.frame = CGRect(x: room.minX, y: top, width: room.width, height: h)
-        if isListening { plate.frame = CGRect(x: columns(1, 9).minX, y: top, width: columns(1, 9).width, height: h) }
-        label.frame = CGRect(x: room.minX + 4, y: top, width: room.width - 8, height: h)
-        runner.frame = CGRect(x: room.minX, y: top + h - 1.5, width: room.width, height: 2.5)
+        plate.frame = band(room)
+        label.frame = band(room).insetBy(dx: 4, dy: 0)
+        runner.frame = CGRect(x: room.minX, y: top + h - 2, width: room.width, height: 2.5)
         if case .listening(let into) = show {
-            wave.frame = columns(1, into == nil ? 9 : 6).insetBy(dx: 4, dy: 0)
-            wave.frame.origin.y = top + 5
-            wave.frame.size.height = h - 10
-            label.frame = CGRect(x: columns(6, 9).minX, y: top, width: columns(6, 9).width, height: h)
+            // The language stands where the lines come together, at their beginning.
+            let words: CGFloat = into == nil ? 0 : 54
+            label.frame = CGRect(x: room.maxX - words, y: top, width: words, height: h)
+            wave.frame = band(room)
+            wave.frame.size.width -= words
         }
-        let list: [String]? = switch show {
-        case .words(let l), .complete(let l): l
+        let list: [Word]? = switch show {
+        case .words(let l): l.map { Word(text: $0) }
+        case .complete(let l): l
         default: nil
         }
-        if let list, !list.isEmpty {
+        if let list {
             // The likeliest on the right, where Arabic starts reading.
-            let part = room.width / CGFloat(list.count)
+            let part = room.width / (Self.fillsAll(list) ? 1 : 3)
             for (i, b) in wordButtons.enumerated() where i < list.count {
                 b.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: 0, width: part, height: bounds.height)
             }
             for (i, d) in dividers.enumerated() {
-                d.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: top + 8, width: 1 / 3, height: h - 16)
+                d.frame = CGRect(x: room.maxX - CGFloat(i + 1) * part, y: top + 13, width: 1 / 3, height: h - 26)
             }
         }
         if !caption.isHidden {
             var words = label.frame
             if !picture.isHidden {
-                picture.frame = CGRect(x: words.maxX - h, y: top, width: h, height: h)
-                words.size.width -= h + 4
+                picture.frame = CGRect(x: words.maxX - 36, y: top + (h - 36) / 2, width: 36, height: 36)
+                words.size.width -= 42
             }
-            label.frame = CGRect(x: words.minX, y: top, width: words.width, height: 20)
-            caption.frame = CGRect(x: words.minX, y: top + 19, width: words.width, height: 14)
+            label.frame = CGRect(x: words.minX, y: top + 5, width: words.width, height: 20)
+            caption.frame = CGRect(x: words.minX, y: top + 25, width: words.width, height: 15)
         }
     }
 
@@ -723,7 +724,7 @@ extension StripView: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let at = touch.location(in: self)
         if isListening { return false }
-        if at.x > columns(9, 10).minX - 3 { return true }
+        if at.x > cells(0).minX - 3 { return true }
         return showsTools && (lang.frame.contains(at) || mic.frame.contains(at))
     }
 }
@@ -774,38 +775,5 @@ final class Runner: UIView {
         a.repeatCount = .infinity
         a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         bar.add(a, forKey: "run")
-    }
-}
-
-/// The last few seconds of the voice, newest on the left where the text grows.
-final class WaveView: UIView {
-    private var levels: [CGFloat] = []
-    private let step: CGFloat = 5
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isOpaque = false
-        contentMode = .redraw
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    func push(_ v: CGFloat) {
-        levels.append(min(1, sqrt(max(0, v)) * 2.2))
-        let room = Int(bounds.width / step)
-        if levels.count > room { levels.removeFirst(levels.count - room) }
-        setNeedsDisplay()
-    }
-
-    override var isHidden: Bool { didSet { if isHidden { levels = [] }; setNeedsDisplay() } }
-
-    override func draw(_ rect: CGRect) {
-        let room = Int(bounds.width / step)
-        for i in 0..<room {
-            let v = i < levels.count ? levels[levels.count - 1 - i] : 0
-            let h = max(3, v * bounds.height)
-            (v > 0 ? Palette.text : Palette.faint).setFill()
-            UIBezierPath(roundedRect: CGRect(x: CGFloat(i) * step + 1, y: bounds.midY - h / 2, width: 3, height: h), cornerRadius: 1.5).fill()
-        }
     }
 }

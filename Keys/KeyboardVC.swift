@@ -39,8 +39,15 @@ final class KeyboardVC: UIInputViewController {
     /// The text in the other language, asked for while it was being typed.
     private var draft: (text: String, tongue: Tongue, out: String)?
     /// What a tap on the strip may write in place of the last `gone` letters.
-    private struct Option { let title: String, gone: Int, add: String }
+    private struct Option {
+        let title: String, gone: Int, add: String
+        var sign = StripView.Word.Sign.none
+        /// Only a guess at what comes next: anything found out goes before it.
+        var guessed = false
+    }
     private var options: [Option] = []
+    /// A letter has been typed and the words for it are being looked up. What the strip shows meanwhile stays, but does nothing.
+    private var looking = false
     /// What stands before the cursor is a word already: a single letter more is then no help.
     private var ended = false
     /// A chosen word has brought its own space.
@@ -137,7 +144,8 @@ final class KeyboardVC: UIInputViewController {
         board.strip.onTongue = { [weak self] in self?.takeTongue($0) }
         board.strip.onMic = { [weak self] in self?.microphone() }
         board.strip.onMiddle = { [weak self] in self?.middle() }
-        board.strip.onWallet = { [weak self] in self?.wallet() }
+        board.strip.onMenu = { [weak self] in self?.menu() }
+        board.strip.onCancel = { [weak self] in self?.dropDictation() }
         board.strip.onScript = { [weak self] in self?.changeScript() }
         board.strip.onWord = { [weak self] in self?.pick($0) }
         board.strip.setLang(tongue.name, on: translates)
@@ -229,7 +237,7 @@ final class KeyboardVC: UIInputViewController {
         board.lightUp()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
-        (fixes, options, quick) = ([], [], [])
+        (fixes, options, quick, looking) = ([], [], [], false)
         followHost()
         board.keys.heal()
         idle()
@@ -371,7 +379,8 @@ final class KeyboardVC: UIInputViewController {
         guard job == nil, isUp, change?.to != "", seen.isEmpty else { return false }
         if draft != nil || change != nil { return true }
         switch board.strip.show {
-        case .live, .quiet, .words, .fix: return true
+        case .live, .words, .fix: return true
+        case .complete: return own == nil
         default: return false
         }
     }
@@ -381,8 +390,9 @@ final class KeyboardVC: UIInputViewController {
 
     private func forget() {
         (draft, change, failure, swiped, mended) = (nil, nil, nil, nil, nil)
-        (fixes, options) = ([], [])
+        (fixes, options, looking) = ([], [], false)
         guess += 1
+        unasked = nil
     }
 
     private func followHost() {
@@ -508,32 +518,47 @@ final class KeyboardVC: UIInputViewController {
         let empty = seen.isEmpty, pasted = paste
         if empty, let mine = own, pasted == nil || Date().timeIntervalSince(offeredAt) > 60 {
             options = mine.map { Option(title: $0, gone: 0, add: $0) }
-            return show(.complete(mine))
+            return show(.complete(mine.map { .init(text: $0) }))
         }
         if let pasted, empty || offeredAt > lastTyped { return show(pasted) }
-        // The other words of a swipe stay long enough to be chosen.
-        if let w = swiped, w.words.count > 1, live == nil || Date().timeIntervalSince(swipedAt) < 2.4 {
-            show(.words(w.words))
-            if live != nil { rest(2.5) }
-            return
-        }
         // While the translation is on, the strip is its place, from the first word until the message is sent.
         if let live { return show(.live(live)) }
+        if let w = swiped, w.words.count > 1 { return show(.words(w.words)) }
+        // Without it, three words stand there as long as someone types. They change; nothing comes or goes.
+        let paused = Date().timeIntervalSince(lastTyped)
+        if !empty, !isPrivate, paused < Self.patience {
+            if !looking { show(slots.isEmpty ? .idle : .complete(slots.map { .init(text: $0.title, sign: $0.sign) })) }
+            return rest(Self.patience - paused + 0.1)
+        }
         if let f = fixes.first {
             return show(fixes.count == 1 ? .fix(wrong: f.wrong, right: f.right) : .ask("صحّح: " + fixes.map(\.right).joined(separator: "، ")))
         }
-        if !options.isEmpty { return show(.complete(options.map(\.title))) }
+        // In the middle of a word its endings stay on offer.
+        if options.contains(where: { !$0.guessed }) { return show(.complete(slots.map { .init(text: $0.title, sign: $0.sign) })) }
         if let m = mended { return show(.undo("صُحّح \u{2068}\(m.was)\u{2069}", caption: nil, speaks: false)) }
         if !full { return show(.note("فعّل «السماح بالوصول الكامل»")) }
         if teaching.key.isEmpty, !isPrivate { return show(.ask("انسخ المفتاح ثم اضغط هنا")) }
         if empty, isLogin, hasApple { return show(.ask("كلمات السر والرموز في لوحة آبل")) }
-        // The tools come back in an empty field, or when the typing has paused.
-        if empty || Date().timeIntervalSince(lastTyped) > 2.5 { return show(.idle) }
-        show(.quiet)
-        rest(2.6)
+        show(.idle)
     }
 
+    /// So long after the last key someone has stopped typing, and the tools come back.
+    private static let patience = 3.5
+
+    /// What the three places hold: first what puts something right, then the words.
+    private var slots: [Option] {
+        var list: [Option] = []
+        if let f = fixes.first {
+            list = [Option(title: fixes.count == 1 ? f.right : several, gone: 0, add: "", sign: .fix)]
+        } else if let m = mended, options.allSatisfy(\.guessed) {
+            list = [Option(title: m.was, gone: 0, add: "", sign: .back)]
+        }
+        return Array((list + options).prefix(3))
+    }
+    private var several: String { "\(NumberFormatter.localizedString(from: fixes.count as NSNumber, number: .none)) كلمات" }
+
     private func rest(_ seconds: Double) {
+        resting?.cancel()
         resting = Task {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
             if !Task.isCancelled { idle() }
@@ -615,23 +640,31 @@ final class KeyboardVC: UIInputViewController {
         var l = StripView.Live(text: "يترجم إلى \(tongue.into)")
         if let failure {
             l.text = failure + "، اضغط للإعادة"
-        } else if let d = draft, d.tongue == tongue, d.text == now || now.hasPrefix(d.text.prefix(12)) {
+        } else if let d = draft, d.tongue == tongue, now.count >= 3 {
             // Written in that language already.
-            if d.out == d.text, d.text == now { return nil }
+            if d.out == d.text, d.text == now || now.hasPrefix(d.text.prefix(12)) { return nil }
+            // The last translation stands as it is until the next one is there: a light under it says that one is coming.
             l.text = d.out
-            l.faint = d.text != now
-            l.busy = l.faint
+            l.busy = d.text != now
         } else {
             l.faint = true
             l.busy = now.count >= 3
             l.taps = l.busy
         }
+        let sure = options.first { !$0.guessed && $0.add != " " }
         if let f = fixes.first {
-            l.side = .fix(fixes.count == 1 ? f.right : "\(NumberFormatter.localizedString(from: fixes.count as NSNumber, number: .none)) كلمات")
-        } else if let o = options.first, !ended || o.gone == 0 || o.title.count > 1 + o.gone {
+            l.side = .fix(fixes.count == 1 ? f.right : several)
+        } else if let w = swiped, w.words.count > 1 {
+            l.side = .word(w.words[1])
+        } else if let o = sure, !ended || o.gone == 0 || o.title.count > 1 + o.gone {
             l.side = .word(o.title)
         } else if let m = mended {
             l.side = .back(m.was)
+        } else if let o = options.first(where: \.guessed) {
+            l.side = .word(o.title)
+        } else if looking, case .live(let old) = board.strip.show {
+            // The word beside it does not go before the next one has been found.
+            l.side = old.side
         }
         return l
     }
@@ -739,7 +772,8 @@ final class KeyboardVC: UIInputViewController {
             guard settled else { return }
             switch l.side {
             case .fix: takeFixes()
-            case .word: if let o = options.first { take(o) }
+            case .word(let t):
+                if let i = swiped?.words.firstIndex(of: t) { choose(i) } else if !looking, let o = options.first(where: { $0.title == t }) { take(o) }
             case .back: unmend()
             case .none: break
             }
@@ -767,16 +801,24 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func pick(_ i: Int) {
-        guard case .complete = board.strip.show else { return choose(i) }
-        if options.indices.contains(i) { take(options[i]) }
+        guard case .complete(let list) = board.strip.show else { return choose(i) }
+        guard !looking, list.indices.contains(i) else { return }
+        switch list[i].sign {
+        case .fix: takeFixes()
+        case .back: unmend()
+        case .none: if let o = options.first(where: { $0.title == list[i].text }) { take(o) }
+        }
     }
 
     private func take(_ o: Option) {
+        // The word as it stands: finished as with the space bar.
+        if o.add == " " { rememberWord() }
         for _ in 0..<o.gone { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(o.add)
         if o.add.hasSuffix(" ") {
             spaced = true
-            if o.gone > 0, !isPrivate { Store.count(String(o.add.dropLast()), script) }
+            let word = o.add.trimmingCharacters(in: .whitespaces)
+            if !word.isEmpty, !word.contains(" "), o.gone > 0 || o.guessed, !isPrivate { rememberPair(word) }
         }
         typed()
     }
@@ -884,6 +926,7 @@ final class KeyboardVC: UIInputViewController {
         failure = nil
         swiped = nil
         options = []
+        looking = true
         quick = []
         guess += 1
         lastTyped = Date()
@@ -958,7 +1001,8 @@ final class KeyboardVC: UIInputViewController {
                     guard found.sure else {
                         guard after.isEmpty else { return }
                         self.guess += 1
-                        self.options = [Option(title: right, gone: word.count + sign.count, add: right + sign)]
+                        self.looking = false
+                        self.options = [Option(title: right, gone: word.count + sign.count, add: right + sign)] + self.options.filter(\.guessed)
                         return self.idle()
                     }
                     for _ in 0..<(word + sign + after).count { self.textDocumentProxy.deleteBackward() }
@@ -1007,28 +1051,42 @@ final class KeyboardVC: UIInputViewController {
         guess += 1
         options = []
         ended = false
-        func showNow() { if job == nil { idle() } }
-        guard let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else { return showNow() }
-        if let s = shortcut(at: before) {
-            options = [Option(title: s.long, gone: s.short.count, add: s.long + " ")]
-            return showNow()
+        func found(_ list: [Option]) {
+            (options, looking) = (list, false)
+            if job == nil { idle() }
         }
-        if before.last == "=" {
-            if let r = Sum.result(atEndOf: before.dropLast()) { options = [Option(title: r, gone: 0, add: r)] }
-            return showNow()
+        guard swiped == nil, let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else {
+            // A word such as n7eb is in no list: it can only be finished as it stands.
+            let own = isPrivate ? "" : String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { !$0.isWhitespace }.reversed())
+            return found(own.isEmpty || swiped != nil ? [] : [Option(title: own, gone: 0, add: " ")])
         }
-        guard word.count > 1, textDocumentProxy.documentContextAfterInput?.first?.isLetter != true, let reader = board.keys.swipe else { return showNow() }
-        let mine = guess
+        if let s = shortcut(at: before) { return found([Option(title: s.long, gone: s.short.count, add: s.long + " ")]) }
+        if before.last == "=", let r = Sum.result(atEndOf: before.dropLast()) { return found([Option(title: r, gone: 0, add: r)]) }
+        let mine = Store.favourites(script)
+        if word.isEmpty {
+            guard !isAddress, !before.isEmpty else { return found([]) }
+            let glued = before.last?.isWhitespace == false
+            let last = glued ? nil : String(before.reversed().drop { $0 == " " }.prefix { $0.isLetter || $0 == "'" }.reversed())
+            let next = Next.after(last?.isEmpty == false ? last : nil, script, own: last.map { Store.next(after: script == .english ? $0.lowercased() : $0, script) } ?? [], mine: mine)
+            return found(next.map { Option(title: $0, gone: 0, add: (glued ? " " : "") + $0 + " ", guessed: true) })
+        }
+        guard textDocumentProxy.documentContextAfterInput?.first?.isLetter != true else { return found([]) }
+        let itself = Option(title: word, gone: 0, add: " ")
+        guard word.count > 1, let reader = board.keys.swipe else {
+            let some = Next.beginning(word, script, mine: mine).map { word.first?.isUppercase == true ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
+            return found(some.isEmpty ? [itself] : some.map { Option(title: $0, gone: word.count, add: $0 + " ") })
+        }
+        let now = guess
         Self.library.async {
             let loud = word == word.uppercased() && word != word.lowercased(), capital = word.first?.isUppercase == true
             let whole = reader.knows(word)
-            let found = reader.complete(word).map { loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
+            let some = reader.complete(word).map { loud ? $0.uppercased() : capital ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.guess == mine, self.swiped == nil, self.change == nil else { return }
-                    guard !found.isEmpty || self.options.isEmpty else { return }
-                    self.options = found.map { Option(title: $0, gone: word.count, add: $0 + " ") }
+                    guard let self, self.guess == now, self.swiped == nil, self.change == nil else { return }
                     self.ended = whole
+                    self.looking = false
+                    self.options = some.map { Option(title: $0, gone: word.count, add: $0 + " ") } + (some.count < 3 ? [itself] : [])
                     if self.job == nil { self.idle() }
                 }
             }
@@ -1140,7 +1198,7 @@ final class KeyboardVC: UIInputViewController {
         textDocumentProxy.insertText(text)
         change = nil
         fixes = []
-        options = []
+        (options, looking) = ([], false)
         guess += 1
         lastTyped = Date()
         spaced = false
@@ -1174,7 +1232,16 @@ final class KeyboardVC: UIInputViewController {
         if script == .english, b.dropLast(word.count).last?.isNumber == true { return }
         let wanted: ClosedRange<UInt32> = script == .arabic ? 0x600...0x6FF : 0x41...0x24F
         guard (2...18).contains(word.count), word.unicodeScalars.allSatisfy({ wanted.contains($0.value) }) else { return }
-        Store.count(script == .english ? word.lowercased() : word, script)
+        rememberPair(word, before: String(b.dropLast(word.count)))
+    }
+
+    /// Counts a word, and that it came after the one before it.
+    private func rememberPair(_ word: String, before: String? = nil) {
+        func plain(_ w: String) -> String { script == .english ? w.lowercased() : w }
+        Store.count(plain(word), script)
+        guard let b = before ?? textDocumentProxy.documentContextBeforeInput.map({ String($0.dropLast(word.count + ($0.hasSuffix(" ") ? 1 : 0))) }), b.last == " " else { return }
+        let last = String(b.reversed().drop { $0 == " " }.prefix { $0.isLetter }.reversed())
+        if (2...18).contains(last.count) { Store.follow(plain(last), by: plain(word), script) }
     }
 
     // MARK: Pasting and the wallet
@@ -1195,7 +1262,7 @@ final class KeyboardVC: UIInputViewController {
         if now != offer {
             offer = now
             if now != nil { offeredAt = Date() }
-            (board.page as? ClipsView)?.refresh()
+            ((board.page as? MenuView)?.content as? ClipsView)?.refresh()
             if job == nil, !recorder.isOn { idle() }
         }
         // Only where iOS does not ask: a question nobody expects gets refused, and comes back with every copy.
@@ -1205,7 +1272,7 @@ final class KeyboardVC: UIInputViewController {
     private func readCopied(_ done: ((Clip?) -> Void)? = nil) {
         Clips.shared.read(secret: { [weak self] in self?.learnCopied($0) }) { [weak self] clip in
             guard let self else { return }
-            (self.board.page as? ClipsView)?.refresh()
+            ((self.board.page as? MenuView)?.content as? ClipsView)?.refresh()
             if let done { done(clip) } else { self.looked() }
         }
     }
@@ -1296,35 +1363,36 @@ final class KeyboardVC: UIInputViewController {
         }
     }
 
-    private func wallet() {
-        if board.page is ClipsView || board.page is FontsView || board.page is StyleView || board.page is LooksView { return board.cover(with: nil) }
-        guard full else { return idle() }
-        openClips()
-        if Clips.shared.hasUnread { readCopied() }
+    /// The corner of the strip: into the pages, where the last visit ended, and out of whatever covers the keys.
+    private func menu() {
+        guard board.page == nil else {
+            reading?.cancel()
+            return board.cover(with: nil)
+        }
+        #if DEBUG
+        let start = CACurrentMediaTime()
+        defer { DispatchQueue.main.async { NSLog("lawha looks: the pages are there after %.0f ms", (CACurrentMediaTime() - start) * 1000) } }
+        #endif
+        board.cover(with: MenuView(Store.tab) { [weak self] t in self?.content(t) ?? UIView() })
     }
 
-    private func openClips() {
-        let v = ClipsView(script: script)
-        v.onUse = { [weak self] in self?.use($0) }
-        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
-        v.onTab = { [weak self] in self?.open($0) }
-        board.cover(with: v)
-    }
-
-    private func open(_ t: Tab) {
+    /// What stands above the tabs.
+    private func content(_ t: Tab) -> UIView {
+        Store.tab = t
         switch t {
-        case .wallet: openClips()
-        case .fonts: openFonts()
-        case .looks: openLooks()
-        case .style:
-            let v = StyleView(script: script, onTab: { [weak self] in self?.open($0) }) { [weak self] in self?.restyle($0) }
-            v.onLetters = { [weak self] in self?.board.cover(with: nil) }
-            board.cover(with: v)
+        case .wallet:
+            let v = ClipsView(works: full)
+            v.onUse = { [weak self] in self?.use($0) }
+            if full, Clips.shared.hasUnread { DispatchQueue.main.async { [weak self] in self?.readCopied() } }
+            return v
+        case .style: return StyleView(script: script) { [weak self] in self?.restyle($0) }
+        case .fonts: return fonts()
+        case .looks, .moves, .sounds: return looks(t)
         }
     }
 
-    private func openLooks() {
-        let v = LooksView(script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion), onTab: { [weak self] in self?.open($0) }) { [weak self] w in
+    private func looks(_ t: Tab) -> UIView {
+        let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion)) { [weak self] w in
             guard let self else { return }
             let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud
             var t = self.teaching
@@ -1339,9 +1407,8 @@ final class KeyboardVC: UIInputViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false) } }
             }
         }
-        v.onLetters = { [weak self] in self?.board.cover(with: nil) }
         v.onShow = { [weak self, weak v] r, letter in if let self, let v { self.board.show(at: v.convert(r, to: self.board), letter: letter) } }
-        board.cover(with: v)
+        return v
     }
 
     /// Another move for this time.
@@ -1442,7 +1509,8 @@ final class KeyboardVC: UIInputViewController {
         guess += 1
         fixes = []
         swiped = nil
-        options = []
+        (options, looking) = ([], false)
+        unasked = nil
         draft = nil
         mended = nil
         failure = nil
@@ -1452,15 +1520,13 @@ final class KeyboardVC: UIInputViewController {
 
     // MARK: Writing in another hand
 
-    private func openFonts() {
-        Task {
-            let line = (await editor.wholeLine() ?? editor.before + editor.after).trimmingCharacters(in: .whitespaces)
-            let v = FontsView(script: script, text: line)
-            v.onPick = { [weak self] in self?.send($0, line) }
-            v.onLetters = { [weak self] in self?.board.cover(with: nil) }
-            v.onTab = { [weak self] in self?.open($0) }
-            board.cover(with: v)
-        }
+    /// The page is there at once with what the app shows of the line; the rest of a long one follows.
+    private func fonts() -> UIView {
+        let v = FontsView(text: (editor.before + editor.after).trimmingCharacters(in: .whitespaces))
+        v.onPick = { [weak self, weak v] in self?.send($0, v?.text ?? "") }
+        guard job == nil else { return v }
+        Task { [weak self, weak v] in if let line = await self?.editor.wholeLine() { v?.text = line.trimmingCharacters(in: .whitespaces) } }
+        return v
     }
 
     /// The picture takes the place of the line: the line goes, the picture waits on the pasteboard for «لصق».
@@ -1491,11 +1557,18 @@ final class KeyboardVC: UIInputViewController {
         waiting?.cancel()
         guard canAsk, !isPrivate, !recorder.isOn else { return }
         let ended = textDocumentProxy.documentContextBeforeInput?.last.map { !$0.isLetter } ?? true
+        let first = unasked ?? Date()
+        unasked = first
+        // Whoever types on without a pause sees it too: at the end of a word, when nothing has been asked for a while.
+        let late = ended && Date().timeIntervalSince(first) > 2.4
         waiting = Task {
-            try? await Task.sleep(nanoseconds: ended ? 350_000_000 : 600_000_000)
+            try? await Task.sleep(nanoseconds: late ? 20_000_000 : ended ? 350_000_000 : 600_000_000)
             if !Task.isCancelled { ask() }
         }
     }
+
+    /// Since when there has been something new that has not been asked about.
+    private var unasked: Date?
 
     /// One question at a time. The answer brings the mistakes and, when wanted, the translation.
     /// It is shown even when the text has grown meanwhile; then the next question follows at once.
@@ -1504,6 +1577,7 @@ final class KeyboardVC: UIInputViewController {
         let text = seen
         guard text.count >= 3, text.contains(where: \.isLetter), text != checked, !text.contains(Handshake.tail) else { return }
         checked = text
+        unasked = nil
         let into = translates ? tongue : nil
         asking = Task {
             var why: String?
@@ -1656,7 +1730,9 @@ final class KeyboardVC: UIInputViewController {
         Self.said = nil
         fixes = []
         swiped = nil
-        options = []
+        (options, looking) = ([], false)
+        // A page over the keys has done its work when someone begins to speak.
+        if board.page != nil { board.cover(with: nil) }
         show(.busy("يفتح الميكروفون"))
         recorder.start(in: board)
     }
@@ -1664,6 +1740,14 @@ final class KeyboardVC: UIInputViewController {
     private func microphoneFailed(_ why: String) {
         NSLog("lawha microphone: %@", why)
         flash("لم يعمل الميكروفون، أعد المحاولة")
+    }
+
+    /// What was said is not wanted: nothing is sent, nothing is kept.
+    private func dropDictation() {
+        guard recorder.isOn else { return }
+        _ = recorder.stop()
+        interprets = false
+        idle()
     }
 
     private func finishDictation() {
