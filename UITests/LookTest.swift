@@ -100,7 +100,7 @@ final class LookTest: XCTestCase {
     private func digitKey(_ d: Int) -> XCUICoordinate { at(20 / 3 + CGFloat((d + 9) % 10) * 43.267 + 18.6, 635) }
     /// The words on the right of the strip.
     private var middle: XCUICoordinate { at(306, 585) }
-    /// On the left while the strip has something to say: brings the tools.
+    /// On the left, always there: into the pages and out of them, and the end of a recording.
     private var more: XCUICoordinate { at(23, 585) }
     /// On the right, always there: translation on or off.
     private var live: XCUICoordinate { at(414, 585) }
@@ -109,16 +109,18 @@ final class LookTest: XCTestCase {
     private var second: XCUICoordinate { at(176, 585) }
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
-    private func tab(_ i: Int) -> XCUICoordinate { at(329.5 - CGFloat(i) * 73, row(3)) }
-    /// Looks, moves and sounds, on their page.
-    private func part(_ i: Int) -> XCUICoordinate { at(320 - CGFloat(i) * 100, 628) }
+    /// The tabs under the pages, from the right: wallet, manner, fonts, looks, moves, sounds.
+    private func tab(_ i: Int) -> XCUICoordinate { at(397.8 - CGFloat(i) * 71.1, row(3)) }
+    /// Through the corner of the strip to one of them. The same corner leads back.
+    private func pages(_ i: Int) { more.tap(); sleep(1); tab(i).tap(); sleep(1) }
+    /// The small keys on top of a page: the one on the left edits, the one on the right hides or colours.
+    private var editing: XCUICoordinate { at(35, 627) }
+    private var hiding: XCUICoordinate { at(385, 627) }
     private var mic: XCUICoordinate { at(176, 585) }
     private var voice: XCUICoordinate { at(263, 585) }
-    /// Where it is both at rest and beside the way back.
-    private var walletButton: XCUICoordinate { at(112, 585) }
-    private var scriptButton: XCUICoordinate { at(25, 585) }
-    /// The same once the tools have been asked for.
-    private var scriptOpen: XCUICoordinate { at(68, 585) }
+    private var scriptButton: XCUICoordinate { at(112, 585) }
+    /// The right end of the strip: throws away what is being said. In its place the translation stands otherwise.
+    private var cancel: XCUICoordinate { live }
     private var lang: XCUICoordinate { at(349, 585) }
     private var enter: XCUICoordinate { at(380, row(3)) }
     private var delete: XCUICoordinate { at(408, row(2)) }
@@ -227,12 +229,12 @@ final class LookTest: XCTestCase {
         t.tap(); sleep(3)
         for i in 0..<5 {
             shot("s-old\(i)")
-            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptOpen.tap(); sleep(1); latinKey("q").tap(); sleep(1)
+            key("س").tap(); sleep(1); more.tap(); sleep(1); scriptButton.tap(); sleep(1); latinKey("q").tap(); sleep(1)
             let v = t.value as? String ?? ""
             note("old design, round \(i): «\(v)»")
             // Only on ours does the button on the strip change the alphabet.
             if v == "سq" {
-                more.tap(); sleep(1); scriptOpen.tap(); sleep(1); shot("s-old-ours")
+                more.tap(); sleep(1); scriptButton.tap(); sleep(1); shot("s-old-ours")
                 return signIn(old)
             }
             t.tap(); while (t.value as? String ?? "").isEmpty == false { delete.tap(); usleep(200_000) }
@@ -285,6 +287,42 @@ final class LookTest: XCTestCase {
         sleep(2)
     }
 
+    /// The strip while someone types without a pause, with the translation on and off. The keyboard notes every change an eye would see.
+    func testSteady() {
+        open()
+        reachOurs()
+        let text = "غدوة نمشي للبحر مع صحابي ونرجعو في الليل"
+        for part in ["on", "off"] {
+            clearField()
+            if part == "off" { live.tap(); sleep(3) }
+            note("steady \(part) begins")
+            _ = TapFast(text.map { NSValue(cgPoint: key(String($0)).screenPoint) }, 0.24, 0.07)
+            shot("w-\(part)-last")
+            sleep(4); shot("w-\(part)-rest")
+            note("steady \(part) ends: «\(self.text)»")
+            sleep(2)
+        }
+        live.tap(); sleep(1)
+    }
+
+    /// Into every page and out again, at rest and in the middle of a message. The keyboard notes how long each takes.
+    func testPages() {
+        open()
+        reachOurs()
+        clearField(); sleep(2); shot("p-rest")
+        more.tap(); sleep(1); allowPaste()
+        for (i, n) in ["wallet", "style", "fonts", "looks", "moves", "sounds"].enumerated() { tab(i).tap(); usleep(700_000); shot("p-\(n)") }
+        // As fast as a thumb goes.
+        _ = TapFast((0..<18).map { NSValue(cgPoint: tab([0, 3, 5, 2, 4, 1][$0 % 6]).screenPoint) }, 0.16, 0.05); sleep(1); shot("p-quick")
+        more.tap(); sleep(1); shot("p-back")
+        _ = TapFast((0..<12).map { _ in NSValue(cgPoint: more.screenPoint) }, 0.18, 0.05); sleep(1); shot("p-in-out")
+        type("سلام"); expect("the letters are back at once", "سلام")
+        sleep(3); shot("p-typed")
+        more.tap(); sleep(1); shot("p-typed-pages")
+        scriptButton.tap(); sleep(1); shot("p-typed-script"); more.tap(); sleep(1); scriptButton.tap(); sleep(1)
+        clearField()
+    }
+
     /// The alphabet stays as it was left, whatever happens in between.
     func testKeeps() {
         open()
@@ -317,7 +355,7 @@ final class LookTest: XCTestCase {
         // A tap goes to the app in front, and asking another one brings that one up.
         front = old
         let there = old.textViews["old"].value as? String ?? ""
-        if !there.isEmpty { more.tap(); sleep(1); scriptOpen.tap() } else { scriptButton.tap() }
+        if !there.isEmpty { more.tap(); sleep(1); scriptButton.tap() } else { scriptButton.tap() }
         sleep(2); shot("w-changed-elsewhere")
         front = app
         app.activate(); sleep(4)
@@ -402,6 +440,23 @@ final class LookTest: XCTestCase {
         back("home, at once back") { XCUIDevice.shared.press(.home); machine("front") }
     }
 
+    /// Left while it writes what was said, and back three seconds later: is the keyboard that stands there still connected to the field?
+    func testLeftWriting() {
+        for i in 1...6 {
+            app.terminate(); open(); reachOurs(); clearField(); sleep(1)
+            for writes in [true, false] {
+                if writes { mic.press(forDuration: 0.9); sleep(1); at(269, 803).tap(); sleep(6); more.tap() }
+                sleep(1)
+                XCUIDevice.shared.press(.home); sleep(3); app.activate(); sleep(4); shot("x-\(i)-\(writes)")
+                key("م").tap(); sleep(2)
+                let now = text
+                note("\(now.hasSuffix("م") ? "ok  " : "FAIL") \(writes ? "left while it writes" : "simply left") \(i): «\(now)»")
+                if !now.hasSuffix("م") { break }
+                clearField()
+            }
+        }
+    }
+
     /// Copied pictures can be put out of sight, and come back.
     func testPictures() {
         open()
@@ -412,15 +467,14 @@ final class LookTest: XCTestCase {
             sleep(5)
         }
         copy(.systemOrange); shot("u-offered")
-        more.tap(); sleep(1); walletButton.tap(); sleep(2); allowPaste(); sleep(2); shot("u-wallet")
-        at(401, row(3)).tap(); sleep(1); shot("u-edit")
-        at(292, row(3)).tap(); sleep(1); shot("u-hidden")
-        at(30, row(3)).tap(); sleep(1)
+        pages(0); allowPaste(); sleep(2); shot("u-wallet")
+        editing.tap(); sleep(1); shot("u-edit"); editing.tap(); sleep(1)
+        hiding.tap(); sleep(1); shot("u-hidden")
+        more.tap(); sleep(1)
         copy(.systemTeal); shot("u-not-offered")
-        walletButton.tap(); sleep(3); shot("u-still-hidden")
-        at(401, row(3)).tap(); sleep(1); shot("u-edit-hidden")
-        at(292, row(3)).tap(); sleep(2); shot("u-shown")
-        at(30, row(3)).tap(); sleep(1)
+        more.tap(); sleep(3); shot("u-still-hidden")
+        hiding.tap(); sleep(2); shot("u-shown")
+        more.tap(); sleep(1)
         // Whoever comes next is not asked about it.
         UIPasteboard.general.items = []
     }
@@ -479,6 +533,9 @@ final class LookTest: XCTestCase {
         sleep(6); shot("h-egyptian-listening"); more.tap()
         expect("Egyptian with one slide", "عايز اتكلم معاك بكره", seconds: 20)
         clearField()
+        // Thrown away while he speaks: nothing is written.
+        mic.tap(); sleep(6); shot("h-wave"); cancel.tap(); sleep(3)
+        expect("a recording is thrown away", "", seconds: 2); shot("h-thrown")
         // Let go on the microphone, the page stays; the way back leaves everything as it was.
         mic.press(forDuration: 0.9); sleep(1); shot("h-ways-egyptian")
         at(30, row(3)).tap(); sleep(1); shot("h-ways-closed")
@@ -585,16 +642,16 @@ final class LookTest: XCTestCase {
         sleep(3)
         var asked = false
         func page() {
-            walletButton.tap(); sleep(2)
+            more.tap(); sleep(1)
             if !asked { allowPaste(); asked = true }
-            tab(1).tap(); sleep(1)
+            tab(3).tap(); sleep(1)
         }
-        func back() { at(30, row(3)).tap(); sleep(1) }
+        func back() { more.tap(); sleep(1) }
         // Two rows, the chosen look in the middle: the way leads from the mechanical one through the new ones.
         for (i, n) in ["night", "glass", "tw-mint", "tw-copper", "tw-wood", "tw-pearl", "tw-gold", "tw-red"].enumerated() {
             page()
             if i == 0 { shot("s-page") }
-            at(i % 2 == 0 ? 317 : 220, i % 2 == 0 ? 774 : 682).tap(); sleep(1)
+            at(i % 2 == 0 ? 324 : 220, i % 2 == 0 ? 765 : 656).tap(); sleep(1)
             if i % 3 == 1 { shot("s-\(n)-page") }
             back(); shot("s-\(n)")
             hold(key("م"), "s-\(n)-held")
@@ -607,24 +664,25 @@ final class LookTest: XCTestCase {
             scriptButton.tap(); sleep(1)
             if i % 3 == 1 {
                 at(85, row(3)).tap(); sleep(2); shot("s-\(n)-emoji"); back()
-                walletButton.tap(); sleep(2); shot("s-\(n)-wallet"); back()
+                pages(0); shot("s-\(n)-wallet"); back()
                 lang.tap(); sleep(2); shot("s-\(n)-tongues"); back()
                 mic.press(forDuration: 0.9); sleep(1); shot("s-\(n)-ways"); back()
+                mic.tap(); sleep(5); shot("s-\(n)-wave"); cancel.tap(); sleep(1)
             }
         }
         page()
-        part(1).tap(); sleep(1); shot("s-moves")
+        tab(4).tap(); sleep(1); shot("s-moves")
         // One of them, then another each time.
-        at(97, 722).tap(); usleep(250_000); shot("s-move-chosen")
+        at(112, 676).tap(); usleep(250_000); shot("s-move-chosen")
         sleep(3)
-        at(320, 664).tap(); sleep(1); shot("s-move-any")
+        at(320, 632).tap(); sleep(1); shot("s-move-any")
         for i in 0..<3 {
             back(); for c in "سلام" { key(String(c)).tap() }
             shot("s-any-\(i)"); clearField(); page()
         }
-        part(2).tap(); sleep(1); shot("s-sounds")
-        at(274, 668).tap(); sleep(2); shot("s-sound-typer")
-        at(80, 806).tap(); sleep(2); shot("s-loud")
+        tab(5).tap(); sleep(1); shot("s-sounds")
+        at(274, 637).tap(); sleep(2); shot("s-sound-typer")
+        at(80, 801).tap(); sleep(2); shot("s-loud")
         back()
         type("نكتب والصوت معايا "); expect("typed with sound", "نكتب والصوت معايا ")
         delete.press(forDuration: 3)
@@ -665,8 +723,8 @@ final class LookTest: XCTestCase {
             _ = field.waitForExistence(timeout: 20)
             sleep(2)
         }
-        walletButton.tap(); sleep(2); allowPaste()
-        tab(1).tap(); sleep(1); part(1).tap(); sleep(1); shot("n-moves")
+        more.tap(); sleep(2); allowPaste()
+        tab(4).tap(); sleep(1); shot("n-moves")
     }
 
     /// Writing with a move on, fast, on the real keyboard: nothing may be lost, and nothing may pile up.
@@ -708,17 +766,16 @@ final class LookTest: XCTestCase {
         reachOurs()
         guard text.isEmpty else { return XCTFail("not our keyboard") }
         sleep(3)
-        walletButton.tap(); sleep(2); allowPaste()
-        tab(1).tap(); sleep(1); part(0).tap(); sleep(1); shot("d-start")
+        more.tap(); sleep(2); allowPaste()
+        tab(3).tap(); sleep(1); shot("d-start")
         func drag(_ a: XCUICoordinate, _ b: XCUICoordinate) { a.press(forDuration: 0.03, thenDragTo: b, withVelocity: 900, thenHoldForDuration: 0.05); sleep(1) }
         drag(at(100, 690), at(400, 690)); shot("d-looks-left")
         for _ in 0..<4 { drag(at(380, 690), at(60, 690)) }
         shot("d-looks-right")
-        at(385, 682).tap(); sleep(2); shot("d-looks-first")
-        at(30, row(3)).tap(); sleep(1)
+        at(385, 656).tap(); sleep(2); shot("d-looks-first")
+        more.tap(); sleep(1)
         type("سلام")
-        walletButton.tap(); sleep(2)
-        tab(2).tap(); sleep(2); shot("d-fonts")
+        pages(2); sleep(1); shot("d-fonts")
         drag(at(220, 800), at(220, 640)); shot("d-fonts-moved")
     }
 
@@ -839,16 +896,16 @@ final class LookTest: XCTestCase {
         UIPasteboard.general.string = "https://dh4hr1.com"
         sleep(3)
         // Opening the wallet takes in what was just copied.
-        more.tap(); sleep(1); walletButton.tap(); sleep(2); allowPaste(); sleep(1); shot("o-wallet")
-        at(365, 650).tap()
+        pages(0); sleep(1); allowPaste(); sleep(1); shot("o-wallet")
+        at(365, 686).tap()
         expect("a card types its text", "https://dh4hr1.com")
         // The second card is the picture: held, then carried up into the field.
-        at(220, 650).press(forDuration: 1.2, thenDragTo: at(220, 330), withVelocity: .slow, thenHoldForDuration: 1.5)
+        at(220, 686).press(forDuration: 1.2, thenDragTo: at(220, 330), withVelocity: .slow, thenHoldForDuration: 1.5)
         sleep(3); shot("o-dragged")
         note("after dragging the picture: \(text.contains("\u{FFFC}") ? "ok   it landed" : "it did not land") «\(text)»")
-        at(400, row(3)).tap(); sleep(1); shot("o-edit")
-        at(400, row(3)).tap(); sleep(1)
-        at(30, row(3)).tap(); sleep(1); shot("o-back")
+        editing.tap(); sleep(1); shot("o-edit")
+        editing.tap(); sleep(1)
+        more.tap(); sleep(1); shot("o-back")
         clearField()
 
         // A line longer than what the app shows the keyboard at once.
@@ -873,11 +930,10 @@ final class LookTest: XCTestCase {
 
         // A sentence in another hand
         for c in ["س", "ل", "ا", "م"] { key(c).tap() }
-        sleep(3); more.tap(); sleep(1)
-        walletButton.tap(); sleep(2); allowPaste()
+        sleep(3); pages(0); sleep(1); allowPaste()
         tab(2).tap(); sleep(2); shot("r-fonts")
-        at(408, row(3)).tap(); sleep(1); at(408, row(3)).tap(); sleep(2); shot("r-fonts-gold")
-        at(330, 640).tap(); sleep(3); shot("r-picked")
+        hiding.tap(); sleep(1); hiding.tap(); sleep(2); shot("r-fonts-gold")
+        at(330, 679).tap(); sleep(3); shot("r-picked")
         expect("the line makes room for its picture", "")
         field.press(forDuration: 1.2); sleep(1); shot("r-menu")
         for n in ["Paste", "لصق"] where app.menuItems[n].exists { app.menuItems[n].tap(); break }
@@ -891,11 +947,10 @@ final class LookTest: XCTestCase {
         // A real sentence, and the fonts further down
         UIPasteboard.general.string = "نحبّك برشة، ونشوفك غدوة إن شاء الله"
         pasteFromStrip()
-        sleep(3); more.tap(); sleep(1)
-        walletButton.tap(); sleep(2); allowPaste()
+        sleep(3); pages(0); sleep(1); allowPaste()
         tab(2).tap(); sleep(2); shot("r-sentence")
         at(330, 760).press(forDuration: 0.05, thenDragTo: at(330, 590), withVelocity: .slow, thenHoldForDuration: 0.3); sleep(1); shot("r-sentence-more")
-        at(110, 640).tap(); sleep(3)
+        at(110, 690).tap(); sleep(3)
         field.press(forDuration: 1.2); sleep(1)
         for n in ["Paste", "لصق"] where app.menuItems[n].exists { app.menuItems[n].tap(); break }
         sleep(3); shot("r-sentence-pasted")
@@ -958,8 +1013,8 @@ final class LookTest: XCTestCase {
         at(30, row(3)).tap(); sleep(1)
 
         type("سلام"); sleep(3)
-        more.tap(); sleep(1); shot("t-tools"); walletButton.tap(); sleep(2); allowPaste(); shot("t-wallet")
-        tab(3).tap(); sleep(1); shot("t-style")
+        more.tap(); sleep(1); shot("t-tools"); tab(0).tap(); sleep(2); allowPaste(); shot("t-wallet")
+        tab(1).tap(); sleep(1); shot("t-style")
         at(329, 645).tap()
         expect("another manner", "تحية طيبة وبعد")
         sleep(1); shot("t-restyled")

@@ -210,6 +210,7 @@ struct PreviewScreen: View {
                 v.strip.setScript(v.keys.script)
             }
             v.strip.onLive = { on.toggle(); label() }
+            v.strip.onMenu = { [weak v] in v?.cover(with: nil) }
             v.strip.onLang = {
                 let first = Tongue.allCases.prefix(6)
                 tongue = first[((first.firstIndex(of: tongue) ?? 0) + 1) % first.count]

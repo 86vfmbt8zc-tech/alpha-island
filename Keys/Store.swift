@@ -40,6 +40,12 @@ enum Store {
         set { d.set(newValue.rawValue, forKey: "lawha.hand") }
     }
 
+    /// The page of the menu that was open last.
+    static var tab: Tab {
+        get { Tab(rawValue: d.string(forKey: "lawha.tab") ?? "") ?? .wallet }
+        set { d.set(newValue.rawValue, forKey: "lawha.tab") }
+    }
+
     /// The move of the last time the keyboard was open, so that the next one is another.
     static var lastMove: String {
         get { d.string(forKey: "lawha.move") ?? "" }
@@ -82,8 +88,41 @@ enum Store {
     /// The owner has said that this is how it is written.
     @MainActor static func trust(_ word: String, _ s: Script) { count(word, s, by: often) }
 
+    /// The words that person writes most, the most frequent first.
+    @MainActor static func favourites(_ s: Script) -> [String] {
+        if let f = best[s] { return f }
+        let f = words(s).sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(300).map(\.key)
+        best[s] = f
+        return f
+    }
+    @MainActor private static var best: [Script: [String]] = [:]
+
+    /// Which word followed which, on this phone only. A pair seen once may be chance and goes first when there are too many.
+    @MainActor private static var pairs: [Script: [String: Int]] = [:]
+    @MainActor private static func followers(_ s: Script) -> [String: Int] {
+        if let p = pairs[s] { return p }
+        let p = d.dictionary(forKey: "lawha.pairs.\(s.rawValue)") as? [String: Int] ?? [:]
+        pairs[s] = p
+        return p
+    }
+    @MainActor static func follow(_ word: String, by next: String, _ s: Script) {
+        var p = followers(s)
+        p["\(word) \(next)", default: 0] += 1
+        if p.count > 1500 { p = p.filter { $0.value > 1 } }
+        pairs[s] = p
+        changed.insert(s)
+    }
+    @MainActor static func next(after word: String, _ s: Script) -> [String] {
+        let lead = word + " "
+        return followers(s).filter { $0.value > 1 && $0.key.hasPrefix(lead) }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3).map { String($0.key.dropFirst(lead.count)) }
+    }
+
     @MainActor static func saveWords() {
-        for s in changed { d.set(counts[s], forKey: "lawha.words.\(s.rawValue)") }
+        for s in changed {
+            if let t = counts[s] { d.set(t, forKey: "lawha.words.\(s.rawValue)") }
+            if let p = pairs[s] { d.set(p, forKey: "lawha.pairs.\(s.rawValue)") }
+        }
         changed = []
+        best = [:]
     }
 }

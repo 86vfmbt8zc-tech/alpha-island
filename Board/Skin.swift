@@ -86,6 +86,9 @@ final class Skin {
         return Self.colour(c[down ? 1 : 0])
     }
 
+    /// Whether its keys are round caps on a rim, as on a typewriter.
+    var hasRim: Bool { (spec.parts[Kind.tool.rawValue]?.mid ?? 0) > 0 }
+
     /// How far the writing on a key lies below the middle of the key.
     func drop(_ k: Kind, _ down: Bool) -> CGFloat {
         guard let p = spec.parts[k.rawValue] else { return 0 }
