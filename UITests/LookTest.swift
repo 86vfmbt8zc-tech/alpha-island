@@ -673,9 +673,9 @@ final class LookTest: XCTestCase {
         page()
         tab(4).tap(); sleep(1); shot("s-moves")
         // One of them, then another each time.
-        at(112, 676).tap(); usleep(250_000); shot("s-move-chosen")
+        at(112, 665).tap(); usleep(250_000); shot("s-move-chosen")
         sleep(3)
-        at(320, 632).tap(); sleep(1); shot("s-move-any")
+        at(320, 629).tap(); sleep(1); shot("s-move-any")
         for i in 0..<3 {
             back(); for c in "سلام" { key(String(c)).tap() }
             shot("s-any-\(i)"); clearField(); page()
@@ -690,11 +690,63 @@ final class LookTest: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
     }
 
+    /// The silk that shows the voice, in the colours of each look.
+    func testSilk() {
+        for t in ["apple", "royal", "gilt", "emerald", "wine", "sea", "sand", "kairouan", "arches", "door", "leaf", "marble", "tw-royal", "tw-black", "tw-green", "tw-marble", "tw-mint", "tw-copper", "tw-gold", "mech"] {
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", t]
+            app.launch()
+            app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+            _ = field.waitForExistence(timeout: 20)
+            reachOurs(); sleep(2)
+            mic.tap(); sleep(5); shot("y-\(t)"); usleep(400_000); shot("y-\(t)-2")
+            cancel.tap(); sleep(1)
+        }
+    }
+
+    /// Every look in its other version, on the keyboard inside the app.
+    func testShade() {
+        for (i, theme) in ["glass", "night", "mech", "kairouan", "arches", "door", "leaf", "marble", "tw-black", "tw-green", "tw-royal", "tw-marble", "tw-red", "tw-gold", "tw-pearl", "tw-wood", "tw-copper", "tw-mint",
+                           "royal", "gilt", "coal", "emerald", "wine", "sea", "sand", "apple"].enumerated() {
+            let light = ["tw-marble", "tw-gold", "tw-mint", "leaf", "marble", "gilt", "sand"].contains(theme)
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.shade", light || theme == "apple" ? "2" : "1", "-lawha.sound", ""]
+            app.launch(); app.swipeUp(); sleep(1)
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'الشكل والحركة'")).firstMatch.tap()
+            _ = app.otherElements["preview"].waitForExistence(timeout: 20)
+            sleep(1); shot("d-\(theme)")
+            guard i % 6 == 0 else { continue }
+            for l in ["س", "ل"] { key(l).tap() }
+            shot("d-\(theme)-typed")
+        }
+    }
+
+    /// Light and dark on the keyboard itself, and another look each time it opens.
+    func testEach() {
+        open(["-lawha.theme", "tw-royal", "-lawha.sound", ""])
+        reachOurs()
+        clearField(); sleep(2); shot("e-start")
+        more.tap(); sleep(1); allowPaste()
+        tab(3).tap(); sleep(1); shot("e-page")
+        for (x, n) in [(73, "dark"), (220, "light"), (366, "phone")] { at(CGFloat(x), 629).tap(); sleep(2); shot("e-\(n)") }
+        for _ in 0..<4 { at(330, 740).press(forDuration: 0.02, thenDragTo: at(60, 740)); usleep(400_000) }
+        sleep(1); shot("e-first-cards")
+        at(385, 690).tap(); sleep(1); shot("e-any")
+        at(385, 690).tap(); sleep(1); shot("e-any-again")
+        more.tap(); sleep(1); shot("e-0")
+        // From here on the app has the same wish: it hands its settings over each time.
+        open(["-lawha.theme", "any", "-lawha.sound", "", "-lawha.motion", ""]); reachOurs()
+        for i in 1...6 {
+            app.navigationBars.buttons.firstMatch.tap(); sleep(2)
+            app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap(); sleep(3)
+            if !app.keyboards.firstMatch.exists { field.tap(); sleep(3) }
+            type("سلام"); shot("e-\(i)"); clearField()
+        }
+    }
+
     /// The moves at moments that stand still, on the keyboard inside the app.
     func testMoves() {
         for (theme, moves) in [("tw-royal", ["colours", "galaxy", "thread", "star", "fly"]), ("night", ["keys", "light", "fire", "sparks", "neon"]), ("tw-black", ["aurora", "bolt", "arm", "ink", "wave"]),
-                               ("glass", ["prism", "bubbles", "jelly"]), ("tw-green", ["jasmine", "foil", "smoke"]), ("apple", ["colours", "fly"])] {
-            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.sound", "", "-lawha.still", "110"]
+                               ("glass", ["prism", "bubbles", "jelly"]), ("tw-green", ["jasmine", "foil", "smoke"]), ("apple", ["colours", "fly", "arm", "silk", "butterfly", "water", "flame", "frost", "ink", "smoke", "foil", "star", "thread", "sparks", "jelly"])] {
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.sound", "", "-lawha.still", "45"]
             app.launch(); app.swipeUp(); sleep(1)
             app.buttons.matching(NSPredicate(format: "label CONTAINS 'الشكل والحركة'")).firstMatch.tap()
             _ = app.otherElements["preview"].waitForExistence(timeout: 20)
@@ -703,7 +755,7 @@ final class LookTest: XCTestCase {
                 let chip = app.buttons["move.\(m)"]
                 for _ in 0..<3 where !chip.exists || !chip.isHittable { at(220, 500).press(forDuration: 0.03, thenDragTo: at(220, 330)); usleep(600_000) }
                 chip.tap(); usleep(2_200_000)
-                for t in [110, 330, 640, 1050] { shot("m-\(theme)-\(m)-\(t)"); app.buttons["moment"].tap(); usleep(150_000) }
+                for t in [45, 110, 330, 640, 1050] { shot("m-\(theme)-\(m)-\(t)"); app.buttons["moment"].tap(); usleep(150_000) }
             }
         }
     }

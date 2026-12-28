@@ -7,6 +7,7 @@ struct Home: View {
     @AppStorage("lawha.name") private var name = ""
     @AppStorage("lawha.words") private var words = ""
     @AppStorage("lawha.theme") private var theme = Theme.apple.id
+    @AppStorage("lawha.shade") private var shade = 0
     @AppStorage("lawha.sound") private var sound = Click.apple.id
     @AppStorage("lawha.loud") private var loud = 1
     @AppStorage("lawha.motion") private var motion = Teaching.firstMove
@@ -29,7 +30,7 @@ struct Home: View {
                  shortcuts: shortcuts.map { .init(id: $0.id, short: $0.short.trimmingCharacters(in: .whitespaces), long: $0.long.trimmingCharacters(in: .whitespacesAndNewlines)) }
                      .filter { !$0.short.isEmpty && !$0.long.isEmpty },
                  theme: theme, haptic: haptic, corrects: corrects,
-                 mine: .init(mail: Self.trim(mail), phone: Self.trim(phone), address: Self.trim(address)), sound: sound, loud: loud, motion: motion)
+                 mine: .init(mail: Self.trim(mail), phone: Self.trim(phone), address: Self.trim(address)), sound: sound, loud: loud, motion: motion, shade: shade)
     }
     private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -48,6 +49,7 @@ struct Home: View {
         #endif
         guard let t = Vault.read(), !t.key.isEmpty else { return }
         if t.theme != theme { theme = t.theme }
+        if t.shade != shade { shade = t.shade }
         if t.sound != sound { sound = t.sound }
         if t.loud != loud { loud = t.loud }
         if t.motion != motion { motion = t.motion }
@@ -114,7 +116,7 @@ struct Home: View {
                 }
 
                 Section {
-                    NavigationLink { PreviewScreen(theme: $theme, sound: $sound, loud: $loud, motion: $motion) } label: { LabeledContent("الشكل والحركة والصوت", value: Theme.named(theme).name) }
+                    NavigationLink { PreviewScreen(theme: $theme, shade: $shade, sound: $sound, loud: $loud, motion: $motion) } label: { LabeledContent("الشكل والحركة والصوت", value: theme == Theme.any ? "كل مرة شكل" : Theme.named(theme).name) }
                     Toggle("التصحيح التلقائي", isOn: $corrects)
                     Toggle("اهتزاز خفيف مع كل حرف", isOn: $haptic)
                 } header: {
@@ -177,7 +179,7 @@ struct Home: View {
                     if name.isEmpty { name = t.name }
                     if words.isEmpty { words = t.words.joined(separator: "، ") }
                     if shortcuts.isEmpty { shortcuts = t.shortcuts }
-                    (theme, haptic, corrects, sound, loud, motion) = (t.theme, t.haptic, t.corrects, t.sound, t.loud, t.motion)
+                    (theme, haptic, corrects, sound, loud, motion, shade) = (t.theme, t.haptic, t.corrects, t.sound, t.loud, t.motion, t.shade)
                     (mail, phone, address) = (t.mine.mail, t.mine.phone, t.mine.address)
                 }
                 catchUp()

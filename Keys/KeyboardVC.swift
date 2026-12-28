@@ -233,6 +233,9 @@ final class KeyboardVC: UIInputViewController {
             draw()
             board.move = drawn
         }
+        // One that has just been built has its look already.
+        if teaching.theme == Theme.any, dressed.isEmpty || !isFresh, Date().timeIntervalSince(Self.wentAway) > Self.glance { undress() }
+        isFresh = false
         // The phone may have gone dark in the meantime.
         board.lightUp()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
@@ -268,6 +271,7 @@ final class KeyboardVC: UIInputViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        Self.wentAway = Date()
         for k in Self.living where k.vc !== self { k.vc?.handIn() }
         isUp = false
         watch?.invalidate()
@@ -396,8 +400,8 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func followHost() {
-        let style: UIUserInterfaceStyle = textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified
-        if board.overrideUserInterfaceStyle != style { board.overrideUserInterfaceStyle = style }
+        shine()
+        dress()
         learn()
         capitals()
     }
@@ -457,14 +461,32 @@ final class KeyboardVC: UIInputViewController {
         dress()
     }
 
+    /// Whether the phone, or the app that is being written in, is dark.
+    private var isPhoneDark: Bool { textDocumentProxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark }
+
+    /// Light or dark: as the phone is, or as the owner wants it always.
+    private func shine() {
+        let shade = Shade(rawValue: teaching.shade) ?? .phone, dark = shade.isDark(phone: isPhoneDark)
+        Palette.night = dark
+        board.keep(shade == .phone ? (textDocumentProxy.keyboardAppearance == .dark ? .dark : .unspecified) : dark ? .dark : .light, against: isPhoneDark)
+    }
+
+    override func traitCollectionDidChange(_ old: UITraitCollection?) {
+        super.traitCollectionDidChange(old)
+        guard isUp, old?.userInterfaceStyle != traitCollection.userInterfaceStyle else { return }
+        dress()
+    }
+
     /// The colours, and whether the keys can be felt.
     private func dress() {
+        shine()
         board.keys.haptic = teaching.haptic && full
         // iOS lets a keyboard be heard only with full access.
         Clicker.shared.load(full ? teaching.sound : "", loud: teaching.loud)
         if teaching.motion == Move.any, drawn.isEmpty { draw() }
         board.move = teaching.motion == Move.any ? drawn : teaching.motion
-        let theme = Theme.named(teaching.theme)
+        if teaching.theme == Theme.any, dressed.isEmpty { undress(quietly: true) }
+        let theme = Theme.named(teaching.theme == Theme.any ? dressed : teaching.theme).worn(dark: Palette.night)
         // iOS keeps several keyboards in one process, and the look belongs to all of them: each knows which one it has on itself.
         guard theme != Palette.theme || wears != theme.id else { return }
         Palette.theme = theme
@@ -472,6 +494,24 @@ final class KeyboardVC: UIInputViewController {
         board.recolour()
     }
     private var wears: String?
+
+    /// Another look for this time. The keyboard goes and comes in one breath when the owner only touches the next field, and keeps it then.
+    private func undress(quietly: Bool = false) {
+        let last = Store.lastLooks
+        if quietly, let now = last.first, Date().timeIntervalSince(Self.wentAway) < Self.glance {
+            dressed = now
+            return
+        }
+        dressed = Theme.another(than: last).id
+        Store.lastLooks = Array(([dressed] + last).prefix(8))
+        #if DEBUG
+        NSLog("lawha looks: it wears %@ now", dressed)
+        #endif
+        if !quietly { dress() }
+    }
+    private var dressed = "", isFresh = true
+    private static var wentAway = Date.distantPast
+    private static let glance = 0.7
 
     /// A copied key, or a copied settings line. A bare key is taken by itself only when there is none yet.
     private func learnCopied(_ text: String, asked: Bool = false) {
@@ -1398,11 +1438,14 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func looks(_ t: Tab) -> UIView {
-        let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion)) { [weak self] w in
+        let isLook = t == .looks
+        let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion, shade: teaching.shade)) { [weak self] w in
             guard let self else { return }
             let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud
             var t = self.teaching
-            (t.theme, t.sound, t.loud, t.motion) = (w.theme, w.sound, w.loud, w.motion)
+            // Another look at once, and with every tap on it.
+            if isLook, w.theme == Theme.any, w.shade == t.shade { self.dressed = "" }
+            (t.theme, t.sound, t.loud, t.motion, t.shade) = (w.theme, w.sound, w.loud, w.motion, w.shade)
             if t.motion == Move.any { self.draw() }
             self.take(t)
             // The app keeps its own copy: it looks here for what was chosen on the keyboard.

@@ -60,12 +60,22 @@ final class KeyboardView: UIView {
         lightUp()
     }
 
+    /// Light or dark, whatever the phone is.
+    func keep(_ style: UIUserInterfaceStyle, against phone: Bool) {
+        if overrideUserInterfaceStyle != style {
+            overrideUserInterfaceStyle = style
+            // The moves look at what this has made of the colours.
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.lightUp() } }
+        }
+        ground.cover = style != .unspecified && (style == .dark) != phone ? Palette.backdrop.resolvedColor(with: .init(userInterfaceStyle: style)) : nil
+    }
+
     /// Which move plays, see `Move`. Empty for none.
     var move = "" { didSet { if move != oldValue { lightUp() } } }
 
     func lightUp() {
         motion.move = move
-        motion.dress(dark: Palette.theme.key != nil || traitCollection.userInterfaceStyle == .dark)
+        motion.dress(dark: Palette.theme.key == nil ? traitCollection.userInterfaceStyle == .dark : Palette.theme.isDark)
         keys.catches = move.isEmpty ? nil : motion.look.dark == 1
         keys.onPress = move.isEmpty ? nil : { [weak self] in self?.motion.press($0) }
     }

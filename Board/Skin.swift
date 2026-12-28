@@ -62,6 +62,20 @@ final class Skin {
     }
 
     static func thumb(_ id: String) -> UIImage? { UIImage(contentsOfFile: home.appendingPathComponent("Looks/\(id)/thumb.webp").path) }
+    /// One keyboard that wears a different look in each quarter: another look each time.
+    static func medley(dark: Bool) -> UIImage? {
+        let four = ["tw-royal", "leaf", "tw-red", "glass"].compactMap { thumb(Theme.named($0).worn(dark: dark).id) }
+        guard let size = four.first?.size else { return nil }
+        return UIGraphicsImageRenderer(size: size).image { c in
+            let w = size.width / CGFloat(four.count)
+            for (i, p) in four.enumerated() {
+                c.cgContext.saveGState()
+                c.clip(to: CGRect(x: CGFloat(i) * w, y: 0, width: w, height: size.height))
+                p.draw(in: CGRect(origin: .zero, size: size))
+                c.cgContext.restoreGState()
+            }
+        }
+    }
 
     // MARK: Colours
 
@@ -232,12 +246,16 @@ final class Ground: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The backdrop of a keyboard that is kept light on a dark phone, or dark on a light one: iOS draws that of the phone.
+    var cover: UIColor? { didSet { if cover != oldValue { dress() } } }
+
     func dress() {
         let skin = Palette.skin
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.mask = skin == nil ? nil : outline
+        layer.mask = skin == nil && cover == nil ? nil : outline
         if skin == nil { sheet.isHidden = true }
+        backgroundColor = skin == nil ? cover : nil
         picture.contents = skin?.ground
         sheet.backgroundColor = skin?.sheet.cgColor
         CATransaction.commit()
@@ -246,18 +264,18 @@ final class Ground: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let skin = Palette.skin else { return }
+        let skin = Palette.skin, corners: (top: CGFloat, bottom: CGFloat) = skin?.corners ?? (top: 22, bottom: 12)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.frame = bounds
-        sheet.isHidden = page == nil
+        sheet.isHidden = page == nil || skin == nil
         // A look with a frame keeps it round the page.
-        let framed = skin.corners.bottom > 20, side: CGFloat = framed ? 7.5 : 0
+        let framed = corners.bottom > 20, side: CGFloat = framed ? 7.5 : 0
         sheet.frame = CGRect(x: side, y: page ?? 0, width: bounds.width - 2 * side, height: bounds.height - (page ?? 0) - (framed ? 5 : 0))
         sheet.cornerRadius = framed ? 17 : 0
         sheet.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         outline.frame = bounds
-        let r = bounds.insetBy(dx: 2.5, dy: 0), a = skin.corners.top, b = skin.corners.bottom
+        let r = bounds.insetBy(dx: 2.5, dy: 0), a = corners.top, b = corners.bottom
         let p = UIBezierPath()
         p.move(to: CGPoint(x: r.minX, y: r.minY + a))
         p.addArc(withCenter: CGPoint(x: r.minX + a, y: r.minY + a), radius: a, startAngle: .pi, endAngle: 1.5 * .pi, clockwise: true)
