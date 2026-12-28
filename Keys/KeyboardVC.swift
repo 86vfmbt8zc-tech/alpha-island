@@ -1365,6 +1365,8 @@ final class KeyboardVC: UIInputViewController {
 
     /// The corner of the strip: into the pages, where the last visit ended, and out of whatever covers the keys.
     private func menu() {
+        // While the microphone is being opened it is the way back too.
+        if recorder.isOn { return dropDictation() }
         guard board.page == nil else {
             reading?.cancel()
             return board.cover(with: nil)
