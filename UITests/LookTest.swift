@@ -78,7 +78,7 @@ final class LookTest: XCTestCase {
         app.buttons["sound.typer"].swipeUp(); sleep(1); app.buttons["sound.velvet"].swipeUp(); sleep(1)
         for t in ["royal", "gilt", "sand"] { app.buttons["theme.\(t)"].tap(); sleep(1); shot("theme-\(t)") }
         app.buttons["theme.apple"].tap()
-        app.buttons["داكن"].tap(); sleep(1); shot("preview-dark")
+        app.buttons["عاين الداكن"].tap(); sleep(1); shot("preview-dark")
     }
 
     // MARK: The real keyboard
@@ -147,7 +147,13 @@ final class LookTest: XCTestCase {
             // Our keyboard may be busy with it: a long line takes a while, and leaving would cut it short.
             for _ in 0..<20 {
                 let now = text
-                if now.isEmpty { return }
+                if now.isEmpty {
+                    // It may have been read just before the globe was touched: then Apple's keyboard is up now.
+                    guard app.keyboards.keys["q"].exists || app.keyboards.keys["Q"].exists else { return }
+                    note("     Apple's keyboard is up, on to ours")
+                    at(42, 916).tap(); sleep(3)
+                    continue
+                }
                 sleep(2)
                 if now == text { break }
             }
