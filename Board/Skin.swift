@@ -264,7 +264,7 @@ final class Ground: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let skin = Palette.skin, corners = skin?.corners ?? (22, 12)
+        let skin = Palette.skin, corners: (top: CGFloat, bottom: CGFloat) = skin?.corners ?? (top: 22, bottom: 12)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.frame = bounds
