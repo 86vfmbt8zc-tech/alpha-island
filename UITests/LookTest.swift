@@ -690,6 +690,19 @@ final class LookTest: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
     }
 
+    /// The silk that shows the voice, in the colours of each look.
+    func testSilk() {
+        for t in ["apple", "royal", "gilt", "emerald", "wine", "sea", "sand", "kairouan", "arches", "door", "leaf", "marble", "tw-royal", "tw-black", "tw-green", "tw-marble", "tw-mint", "tw-copper", "tw-gold", "mech"] {
+            app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", t]
+            app.launch()
+            app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+            _ = field.waitForExistence(timeout: 20)
+            reachOurs(); sleep(2)
+            mic.tap(); sleep(5); shot("y-\(t)"); usleep(400_000); shot("y-\(t)-2")
+            cancel.tap(); sleep(1)
+        }
+    }
+
     /// The moves at moments that stand still, on the keyboard inside the app.
     func testMoves() {
         for (theme, moves) in [("tw-royal", ["colours", "galaxy", "thread", "star", "fly"]), ("night", ["keys", "light", "fire", "sparks", "neon"]), ("tw-black", ["aurora", "bolt", "arm", "ink", "wave"]),
