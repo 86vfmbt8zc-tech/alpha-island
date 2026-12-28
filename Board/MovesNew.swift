@@ -9,6 +9,9 @@ private func decay(_ x: CGFloat) -> CGFloat { exp(x) }
 /// The moves that are made of things: steel, silk, wings, water, fire, ice, ink, smoke and gold leaf. Each thing is painted once,
 /// in the way the light falls on it, and then moves as its weight would have it.
 extension Motion {
+    /// Where things lie that cover a key: above it, and under its letter where the letters are not part of the keys.
+    private var front: Host { Palette.skin == nil ? .over : .mid }
+
     // MARK: Painting
 
     private func fill(_ x: CGContext, _ p: CGPath, _ s: [Stop], from a: CGPoint, to b: CGPoint) {
@@ -530,7 +533,7 @@ extension Motion {
             }
         }
         let r0 = rnd(0, 6)
-        run(picture(pool, 100, 100), in: .mid, 0, life, 40) { t in
+        run(picture(pool, 100, 100), in: front, 0, life, 40) { t in
             let settled: CGFloat = 0.62 * (1 + 0.03 * decay((150 - t) / 120) * sine(t / 26)), e: CGFloat = max(0.01, t < 150 ? back(t / 150) * 0.62 : settled)
             let wobble: CGFloat = 1 + 0.05 * sine(t / 40) * decay(-t / 180)
             return At(x: k.x, y: k.y, sx: e * wobble, sy: e, rot: r0, a: seen(t))
@@ -543,7 +546,7 @@ extension Motion {
         }
         for _ in 0..<14 {
             let a = rnd(0, 2 * .pi), d = rnd(26, 62), r = rnd(1.1, 4.2), l = rnd(110, 240)
-            run(picture(bead, 2, 2), in: .mid, 0, life, 30) { t in
+            run(picture(bead, 2, 2), in: front, 0, life, 30) { t in
                 let v: CGFloat = out(t / l), long: CGFloat = 1 + 1.8 * (1 - v), hop: CGFloat = t < l ? -9 * sine(.pi * t / l) : 0
                 return At(x: k.x + cosine(a) * d * v, y: k.y + sine(a) * d * v + hop, sx: r * long, sy: r / long.squareRoot(), rot: a, a: seen(t))
             }
@@ -565,7 +568,7 @@ extension Motion {
             return CGPoint(x: k.x + s * x + o * open, y: k.y - 7 - climb + tilt)
         }
         // The higher, the thinner.
-        for (a, b, much) in [(0, 0.34, 0.5), (0.31, 0.68, 0.32), (0.65, 1, 0.16)] as [(CGFloat, CGFloat, CGFloat)] {
+        for (a, b, much) in [(0, 0.34, 0.62), (0.31, 0.68, 0.42), (0.65, 1, 0.22)] as [(CGFloat, CGFloat, CGFloat)] {
             for half in 0..<2 {
                 let p = (0...frames).map { f -> CGPath in
                     let t = CGFloat(f) / CGFloat(frames) * life, m = CGMutablePath()
@@ -699,14 +702,14 @@ extension Motion {
         }
         for i in 0..<8 {
             let a: CGFloat = CGFloat(i) * .pi / 4, w = rnd(-0.0024, 0.0024), t0 = apart - 60
-            run(picture(piece, 24, 40), in: .mid, t0, t0 + 620, 18) { t in
+            run(picture(piece, 24, 40), in: front, t0, t0 + 620, 18) { t in
                 let v: CGFloat = (t - t0) / 620, o: CGFloat = (17 + 44 * out(v)) * full, turned: CGFloat = max(0.12, abs(cosine(v * 7 + CGFloat(i))))
                 return At(x: k.x + sine(a) * o, y: k.y - cosine(a) * o, sx: (1 - 0.5 * v) * 0.42 * turned * full, sy: 0.42 * (1 - 0.4 * v) * full, rot: a + w * t, a: power(1 - v, 0.8))
             }
         }
         /// How large it is, how turned and how visible.
         func open(_ t: CGFloat) -> CGFloat { t < 240 ? mix(0.16, 0.5, back(t / 240)) : 0.5 * (1 + 0.05 * inOut((t - apart) / 420)) }
-        run(picture(gold, 96, 96), in: .mid, 0, end, 34) { t in
+        run(picture(gold, 96, 96), in: front, 0, end, 34) { t in
             At(x: k.x, y: k.y, sx: open(t) * full, sy: open(t) * full, rot: -0.9 * (1 - out(t / 300)), a: clamp(t / 30) * (1 - inOut((t - apart) / 420)))
         }
         if !k.letter.isEmpty {
@@ -769,7 +772,7 @@ extension Motion {
             play(l, "strokeEnd", ends, 0, life)
             play(l, "strokeStart", starts, 0, life)
             play(l, "opacity", [NSNumber(value: 1.0), NSNumber(value: 1.0)], 0, life)
-            tree(.mid).addSublayer(l)
+            tree(front).addSublayer(l)
         }
         // The light that leads it.
         var far: [CGFloat] = [0]
