@@ -90,8 +90,9 @@ final class LooksView: PageView {
             v.frame = CGRect(x: r.maxX - CGFloat(column) * (a + gap) - wide, y: r.minY + CGFloat(row) * (h + gap), width: wide, height: h)
         }
         // All moves in sight: the two that are none of them on top, the others in rows of six.
+        let lines = 1 + (moves.count + 3) / 6
         for (i, k) in moves.enumerated() {
-            if i < 2 { place(k, 0, 5, i, 2, 5) } else { place(k, 1 + (i - 2) / 6, 5, (i - 2) % 6, 6, 5) }
+            if i < 2 { place(k, 0, lines, i, 2, 5) } else { place(k, 1 + (i - 2) / 6, lines, (i - 2) % 6, 6, 5) }
         }
         for (i, k) in sounds.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
         place(level, 3, 4, 1, 4, 6, span: 3)

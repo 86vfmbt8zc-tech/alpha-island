@@ -21,6 +21,9 @@ struct RGB: Hashable {
 
     /// Nearer to white, from 0 to 1.
     func white(_ k: CGFloat) -> RGB { RGB((r + (255 - r) * k).rounded(), (g + (255 - g) * k).rounded(), (b + (255 - b) * k).rounded()) }
+    /// Darker, from 1 to 0.
+    func shade(_ k: CGFloat) -> RGB { RGB(r * k, g * k, b * k) }
+    static func between(_ a: RGB, _ b: RGB, _ t: CGFloat) -> RGB { RGB(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t) }
     func cg(_ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a) }
 }
 
@@ -471,7 +474,7 @@ final class Motion {
     struct Letter { let image: CGImage?; let grains: [CGPoint] }
     private var glyphs: [String: Letter] = [:]
 
-    private func outline(_ s: String) -> CGPath {
+    func outline(_ s: String) -> CGPath {
         let font = Palette.skin?.font(36) ?? .systemFont(ofSize: 36, weight: .semibold)
         let p = Skin.outline(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font])))
         guard !p.isEmpty else { return p }

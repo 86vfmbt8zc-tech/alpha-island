@@ -673,9 +673,9 @@ final class LookTest: XCTestCase {
         page()
         tab(4).tap(); sleep(1); shot("s-moves")
         // One of them, then another each time.
-        at(112, 676).tap(); usleep(250_000); shot("s-move-chosen")
+        at(112, 665).tap(); usleep(250_000); shot("s-move-chosen")
         sleep(3)
-        at(320, 632).tap(); sleep(1); shot("s-move-any")
+        at(320, 629).tap(); sleep(1); shot("s-move-any")
         for i in 0..<3 {
             back(); for c in "سلام" { key(String(c)).tap() }
             shot("s-any-\(i)"); clearField(); page()
@@ -706,7 +706,7 @@ final class LookTest: XCTestCase {
     /// The moves at moments that stand still, on the keyboard inside the app.
     func testMoves() {
         for (theme, moves) in [("tw-royal", ["colours", "galaxy", "thread", "star", "fly"]), ("night", ["keys", "light", "fire", "sparks", "neon"]), ("tw-black", ["aurora", "bolt", "arm", "ink", "wave"]),
-                               ("glass", ["prism", "bubbles", "jelly"]), ("tw-green", ["jasmine", "foil", "smoke"]), ("apple", ["colours", "fly"])] {
+                               ("glass", ["prism", "bubbles", "jelly"]), ("tw-green", ["jasmine", "foil", "smoke"]), ("apple", ["colours", "fly", "arm", "silk", "butterfly", "water", "flame", "frost", "ink", "smoke", "foil"])] {
             app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", theme, "-lawha.sound", "", "-lawha.still", "110"]
             app.launch(); app.swipeUp(); sleep(1)
             app.buttons.matching(NSPredicate(format: "label CONTAINS 'الشكل والحركة'")).firstMatch.tap()
