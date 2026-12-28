@@ -4,11 +4,14 @@ import UIKit
 /// The keyboard's own view inside the app, on the backdrop the system gives it, with everything there is to choose from above it.
 struct PreviewScreen: View {
     @Binding var theme: String
+    @Binding var shade: Int
     @Binding var sound: String
     @Binding var loud: Int
     @Binding var motion: String
     @State private var dark = false
     @State private var text = ""
+    /// Which version of the looks is seen.
+    private var night: Bool { (Shade(rawValue: shade) ?? .phone).isDark(phone: dark) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +25,11 @@ struct PreviewScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     title("الشكل")
+                    Picker("فاتح أو داكن", selection: $shade) {
+                        ForEach(Shade.allCases, id: \.rawValue) { Text($0.name).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
                     looks
                     title("الحركة")
                     moves
@@ -73,10 +81,10 @@ struct PreviewScreen: View {
     private var looks: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 12) {
-                ForEach(Theme.looks) { t in
+                ForEach([Theme(id: Theme.any, name: "كل مرة شكل")] + Theme.looks) { t in
                     Button { theme = t.id } label: {
                         VStack(spacing: 6) {
-                            if let i = Skin.thumb(t.id) {
+                            if let i = t.id == Theme.any ? Skin.medley(dark: night) : Skin.thumb(t.worn(dark: night).id) {
                                 Image(uiImage: i).resizable().aspectRatio(1.38, contentMode: .fill)
                                     .frame(width: 138, height: 100)
                                     .clipShape(.rect(cornerRadius: 12, style: .continuous))
@@ -148,18 +156,19 @@ struct PreviewScreen: View {
 
     private var colours: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            ForEach(Theme.all) { t in
-                Button { theme = t.id } label: {
+            ForEach(Theme.all) { plain in
+                let t = plain.worn(dark: night)
+                Button { theme = plain.id } label: {
                     Text(t.name)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(t.key == nil ? .primary : Self.colour(t.ink))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(t.key.map(Self.colour) ?? Color(.secondarySystemBackground), in: .rect(cornerRadius: 12, style: .continuous))
-                        .overlay { if t.id == theme { RoundedRectangle(cornerRadius: 15, style: .continuous).inset(by: -4).stroke(.primary, lineWidth: 2) } }
+                        .overlay { if plain.id == theme { RoundedRectangle(cornerRadius: 15, style: .continuous).inset(by: -4).stroke(.primary, lineWidth: 2) } }
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("theme.\(t.id)")
-                .accessibilityAddTraits(t.id == theme ? .isSelected : [])
+                .accessibilityIdentifier("theme.\(plain.id)")
+                .accessibilityAddTraits(plain.id == theme ? .isSelected : [])
             }
         }
         .padding(.horizontal, 16)
@@ -167,7 +176,7 @@ struct PreviewScreen: View {
 
     private var keyboard: some View {
         VStack(spacing: 0) {
-            Board(dark: dark, theme: theme, motion: motion, text: $text)
+            Board(dark: night, theme: theme, motion: motion, text: $text)
                 .frame(height: Metrics.total(UIScreen.main.bounds.width))
                 .padding(.top, 16)
             HStack {
@@ -192,10 +201,14 @@ struct PreviewScreen: View {
 
         /// Each time this screen opens is another time.
         private static var drawn = Move.colours
+        private static var dressed = Theme.apple
+        private var look: Theme { (theme == Theme.any ? Self.dressed : Theme.named(theme)).worn(dark: dark) }
         private var move: String { motion == Move.any ? Self.drawn.rawValue : motion }
 
         func makeUIView(context: Context) -> KeyboardView {
-            Palette.theme = .named(theme)
+            Self.dressed = .another(than: [Self.dressed.id])
+            Palette.night = dark
+            Palette.theme = look
             let v = KeyboardView()
             Self.drawn = .another(than: Self.drawn.rawValue)
             v.move = move
@@ -231,8 +244,9 @@ struct PreviewScreen: View {
 
         func updateUIView(_ v: KeyboardView, context: Context) {
             v.overrideUserInterfaceStyle = dark ? .dark : .light
-            if Palette.theme.id != theme {
-                Palette.theme = .named(theme)
+            Palette.night = dark
+            if Palette.theme != look {
+                Palette.theme = look
                 v.recolour()
             }
             guard v.move != move else { return }

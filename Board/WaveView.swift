@@ -197,7 +197,7 @@ final class WaveView: UIView {
 /// The colours of the silk: those of the keyboard it lies on, light on a dark ground and deep on a light one.
 enum Silk {
     static func colours(_ look: String, dark: Bool) -> [UIColor] {
-        (pictured[look] ?? (dark ? onDark : onLight)[look] ?? (dark ? onDark : onLight)["apple"]!).map(colour)
+        (pictured[look] ?? others[look] ?? (dark ? onDark : onLight)[look.replacingOccurrences(of: "+", with: "")] ?? (dark ? onDark : onLight)["apple"]!).map(colour)
     }
 
     private static func colour(_ c: UInt32) -> UIColor {
@@ -217,6 +217,15 @@ enum Silk {
         "mech": [0xFFB27A, 0xFF7A2E, 0xECEAE4, 0xFFCF8A], "tw-green": [0xF3EAD2, 0x5FD39A, 0xDCA93F, 0x2FAE7A],
         "tw-red": [0xFFF0D8, 0xFF9C86, 0xFFD08A, 0xFF7468], "tw-copper": [0xFFF0E0, 0xFFC79A, 0xFFA765, 0xFFE0B8],
         "tw-mint": [0x143832, 0x1F6A5C, 0xD9512F, 0x0D4A41], "tw-wood": [0xFFF2D6, 0xE9C58A, 0x8FD0A0, 0xD9A05F],
+    ]
+    /// The other versions of the looks with pictures.
+    private static let indigo: [UInt32] = [0x16266F, 0x2A4BC8, 0xB07C20, 0x0F1A62]
+    private static let others: [String: [UInt32]] = [
+        "tw-black+": [0x2A2118, 0xB0231C, 0xC98F1F, 0x17140F], "tw-green+": [0x14382B, 0x1F8A5C, 0xB07C20, 0x0E5A3F], "tw-royal+": indigo, "tw-marble+": gold,
+        "tw-red+": [0x8C0F18, 0xD23A3F, 0xB3214F, 0x6A0A10], "tw-gold+": gold, "tw-pearl+": bronze, "tw-wood+": [0x5A3418, 0x2C7A55, 0xA8692E, 0x3A2111],
+        "tw-copper+": [0x8A4622, 0xD07A48, 0xB5653A, 0x5A2C14], "tw-mint+": [0xC8F2E7, 0x5FE3C4, 0x2FAE96, 0xFF9A78], "glass+": [0x2458C9, 0x6A4BE0, 0x0FA3B8, 0xC04AA8],
+        "night+": [0xE0750F, 0xF59A2E, 0xB3520A, 0xFFB347], "mech+": [0xE05A16, 0xFF7A2E, 0x59616C, 0xC94C0A], "kairouan+": indigo, "arches+": indigo,
+        "door+": [0x17337F, 0x2C5BCB, 0x5D8BF0, 0x12286A], "leaf+": gold, "marble+": gold,
     ]
     private static let onDark: [String: [UInt32]] = [
         "apple": [0x5AC8FA, 0x7D6BFF, 0xFF4FA3, 0xFF9F5A], "royal": [0xE8C77D, 0x5B7BFF, 0xFBE9B7, 0x3F66F0], "gilt": gold,

@@ -7,6 +7,8 @@ enum Palette {
         UIColor { UIColor(white: 1, alpha: $0.userInterfaceStyle == .dark ? dark : light) }
     }
 
+    /// Whether the dark versions of the looks are worn.
+    static var night = false
     /// The colours the owner has chosen.
     static var theme = Theme.apple {
         didSet { if theme != oldValue { skin = theme.pictured ? Skin(theme.id) : nil } }

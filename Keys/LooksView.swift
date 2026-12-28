@@ -3,11 +3,12 @@ import UIKit
 /// Where the look of the keyboard, the moves of its keys or their sound are chosen, on the keyboard itself: a tap puts one on at once.
 final class LooksView: PageView {
     /// What the keyboard wears.
-    struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String }
+    struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String, shade: Int }
 
     /// Which of the three this page is.
     private let part: Tab
     private let level = UISegmentedControl(items: Click.levels)
+    private let shade = UISegmentedControl(items: Shade.allCases.map(\.name))
     private let looks = Scroller()
     private var cards: [Card] = [], moves: [UIButton] = [], sounds: [UIButton] = []
     private var now: Wear
@@ -26,7 +27,7 @@ final class LooksView: PageView {
         looks.delaysContentTouches = false
         addSubview(looks)
         // Only what is seen is made: the page has to be there with the tap.
-        for t in part == .looks ? Theme.looks + Theme.all : [] {
+        for t in part == .looks ? [Theme(id: Theme.any, name: "كل مرة شكل")] + Theme.looks + Theme.all : [] {
             let c = Card(t)
             c.addAction(UIAction { [weak self] _ in self?.put { $0.theme = t.id } }, for: .touchUpInside)
             cards.append(c)
@@ -37,6 +38,11 @@ final class LooksView: PageView {
         level.accessibilityLabel = "قوة الصوت"
         level.addAction(UIAction { [weak self] _ in if let self { self.put { $0.loud = self.level.selectedSegmentIndex } } }, for: .valueChanged)
         addSubview(level)
+        shade.semanticContentAttribute = .forceRightToLeft
+        shade.accessibilityIdentifier = "shade"
+        shade.accessibilityLabel = "فاتح أو داكن"
+        shade.addAction(UIAction { [weak self] _ in if let self { self.put { $0.shade = self.shade.selectedSegmentIndex } } }, for: .valueChanged)
+        addSubview(shade)
         dress()
     }
 
@@ -75,6 +81,8 @@ final class LooksView: PageView {
         }
         for k in moves + sounds { addSubview(k) }
         level.selectedSegmentIndex = now.loud
+        shade.selectedSegmentIndex = now.shade
+        shade.isHidden = part != .looks
         looks.isHidden = part != .looks
         level.isHidden = part != .sounds || now.sound.isEmpty
         setNeedsLayout()
@@ -97,14 +105,15 @@ final class LooksView: PageView {
         for (i, k) in sounds.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
         place(level, 3, 4, 1, 4, 6, span: 3)
         level.frame = level.frame.insetBy(dx: 0, dy: 3)
-        // Two rows of looks. The last ones in sight are cut, which says that there are more.
-        looks.frame = CGRect(x: 0, y: r.minY, width: w, height: r.height)
-        let tall = (r.height - 6) / 2, card = CGSize(width: min(w / 4.25 - 8, (tall - 17) * 1.4).rounded(), height: tall), columns = CGFloat((cards.count + 1) / 2)
+        // Two rows of looks under light and dark. The last ones in sight are cut, which says that there are more.
+        shade.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: 30)
+        looks.frame = CGRect(x: 0, y: r.minY + 37, width: w, height: r.height - 37)
+        let tall = (r.height - 37 - 6) / 2, card = CGSize(width: min(w / 4.25 - 8, (tall - 17) * 1.4).rounded(), height: tall), columns = CGFloat((cards.count + 1) / 2)
         let all = 2 * m + columns * card.width + (columns - 1) * 8
         for (i, c) in cards.enumerated() {
             c.frame = CGRect(x: all - m - CGFloat(i / 2 + 1) * card.width - CGFloat(i / 2) * 8, y: CGFloat(i % 2) * (tall + 6), width: card.width, height: tall)
         }
-        looks.contentSize = CGSize(width: all, height: r.height)
+        looks.contentSize = CGSize(width: all, height: looks.frame.height)
         guard !began, w > 0 else { return }
         began = true
         // The chosen one is in sight from the start.
@@ -122,11 +131,12 @@ final class LooksView: PageView {
     private final class Card: UIControl {
         let theme: Theme
         private let picture = UIImageView(), name = UILabel()
+        /// Which version the picture shows.
+        private var shown: Bool?
 
         init(_ t: Theme) {
             theme = t
             super.init(frame: .zero)
-            picture.image = t.pictured ? Skin.thumb(t.id) : Self.drawing(t)
             picture.contentMode = .scaleAspectFill
             picture.clipsToBounds = true
             picture.layer.cornerRadius = 9
@@ -144,6 +154,11 @@ final class LooksView: PageView {
         required init?(coder: NSCoder) { fatalError("not used") }
 
         func dress(chosen: Bool) {
+            if shown != Palette.night {
+                shown = Palette.night
+                let t = theme.worn(dark: Palette.night)
+                picture.image = t.id == Theme.any ? Skin.medley(dark: Palette.night) : t.pictured ? Skin.thumb(t.id) : Self.drawing(t, dark: Palette.night)
+            }
             picture.layer.borderWidth = chosen ? 3 : 0
             picture.layer.borderColor = UIColor.systemBlue.cgColor
             name.textColor = chosen ? Palette.text : Palette.dim
@@ -160,13 +175,13 @@ final class LooksView: PageView {
         }
 
         /// The looks that only colour the keys need no picture: a few keys in their colour say it.
-        private static func drawing(_ t: Theme) -> UIImage {
+        private static func drawing(_ t: Theme, dark: Bool) -> UIImage {
             let size = CGSize(width: 110, height: 80)
             return UIGraphicsImageRenderer(size: size).image { c in
                 func colour(_ v: [Double]) -> UIColor { UIColor(red: v[0], green: v[1], blue: v[2], alpha: 1) }
-                UIColor(white: 0.84, alpha: 1).setFill()
+                UIColor(white: dark ? 0.12 : 0.84, alpha: 1).setFill()
                 c.fill(CGRect(origin: .zero, size: size))
-                let key = t.key.map(colour) ?? .white, ink = t.key == nil ? UIColor.black : colour(t.ink)
+                let key = t.key.map(colour) ?? (dark ? UIColor(white: 0.32, alpha: 1) : .white), ink = t.key == nil ? (dark ? .white : .black) : colour(t.ink)
                 for (r, line) in ["ضصثقفغع", "شسيبلات", "ءظطذدز"].enumerated() {
                     for (i, l) in line.enumerated() where i < 6 {
                         let k = CGRect(x: 6 + CGFloat(i) * 16.8, y: 6 + CGFloat(r) * 23.6, width: 14, height: 20)

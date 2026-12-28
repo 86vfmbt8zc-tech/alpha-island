@@ -52,6 +52,12 @@ enum Store {
         set { d.set(newValue, forKey: "lawha.move") }
     }
 
+    /// The looks that were worn last, the newest first.
+    static var lastLooks: [String] {
+        get { d.stringArray(forKey: "lawha.looks") ?? [] }
+        set { d.set(newValue, forKey: "lawha.looks") }
+    }
+
     static func script() -> Script { Script(rawValue: d.string(forKey: "lawha.script") ?? "") ?? .arabic }
     static func setScript(_ s: Script) {
         d.set(s.rawValue, forKey: "lawha.script")
