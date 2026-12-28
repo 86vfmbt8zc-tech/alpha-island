@@ -638,4 +638,282 @@ extension Motion {
             }
         }
     }
+
+    // MARK: A star of cut gold
+
+    /// Sixteen facets, each lit as it is turned to the light. It opens over the key with the letter on it, and falls into eight pieces.
+    func star(_ k: Key) {
+        let full: CGFloat = k.name == .enter ? 1.35 : 1, apart: CGFloat = 360, end: CGFloat = apart + 420
+        lamp(k, 72, 560, 0.9, RGB(255, 205, 110))
+        let gold = paint("cut", 192, 192) { x in
+            x.translateBy(x: 96, y: 96)
+            let v: [CGPoint] = (0..<16).map { i -> CGPoint in
+                let a: CGFloat = CGFloat(i) * .pi / 8 - .pi / 2, r: CGFloat = i % 2 == 1 ? 46.5 : 79
+                return CGPoint(x: cosine(a) * r, y: sine(a) * r)
+            }
+            let whole = Self.points(v)
+            whole.closeSubpath()
+            x.saveGState()
+            x.setShadow(offset: CGSize(width: 0, height: -5), blur: 10, color: CGColor(gray: 0, alpha: 0.55))
+            x.setFillColor(RGB("#a87420").cg())
+            x.addPath(whole)
+            x.fillPath()
+            x.restoreGState()
+            /// Gold, from its shadow to its light.
+            func tone(_ q: CGFloat) -> RGB {
+                let a = RGB(74, 46, 8), b = RGB(222, 166, 52), c = RGB(255, 250, 222), t = clamp(q)
+                return t < 0.5 ? RGB.between(a, b, t * 2) : RGB.between(b, c, t * 2 - 1)
+            }
+            for i in 0..<16 {
+                let a = v[i], b = v[(i + 1) % 16], half = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let nx: CGFloat = b.y - a.y, ny: CGFloat = a.x - b.x, long: CGFloat = max(1, hypot(nx, ny))
+                let lit: CGFloat = 0.5 - 0.5 * (nx / long * 0.5 + ny / long * 0.86)
+                let facet = Self.points([.zero, a, b])
+                facet.closeSubpath()
+                self.fill(x, facet, [(0, tone(lit * 0.9 + 0.12), 1), (1, tone(lit * 1.05 - 0.04), 1)], from: .zero, to: half)
+                x.setStrokeColor(RGB(255, 250, 225).cg(0.55))
+                x.setLineWidth(1)
+                x.move(to: .zero)
+                x.addLine(to: a)
+                x.strokePath()
+            }
+            // A flat place in the middle, where the letter stands.
+            let flat = Self.points((0..<8).map { i -> CGPoint in
+                let a: CGFloat = CGFloat(i) * .pi / 4 + .pi / 8
+                return CGPoint(x: cosine(a) * 41, y: sine(a) * 41)
+            })
+            flat.closeSubpath()
+            self.fill(x, flat, [(0, RGB("#fff6d0"), 1), (0.45, RGB("#eec25a"), 1), (1, RGB("#b67d1e"), 1)], from: CGPoint(x: -26, y: -32), to: CGPoint(x: 26, y: 32))
+            x.setStrokeColor(RGB(110, 70, 10).cg(0.55))
+            x.setLineWidth(1.4)
+            x.addPath(flat)
+            x.strokePath()
+        }
+        let piece = paint("kite", 48, 80) { x in
+            for (side, c) in [(CGFloat(4), "#fff3c4"), (44, "#b67d1e")] {
+                x.setFillColor(RGB(c).cg())
+                let p = Self.points([CGPoint(x: 24, y: 2), CGPoint(x: side, y: 50), CGPoint(x: 24, y: 78)])
+                x.addPath(p)
+                x.fillPath()
+            }
+        }
+        for i in 0..<8 {
+            let a: CGFloat = CGFloat(i) * .pi / 4, w = rnd(-0.0024, 0.0024), t0 = apart - 60
+            run(picture(piece, 24, 40), in: .mid, t0, t0 + 620, 18) { t in
+                let v: CGFloat = (t - t0) / 620, o: CGFloat = (17 + 44 * out(v)) * full, turned: CGFloat = max(0.12, abs(cosine(v * 7 + CGFloat(i))))
+                return At(x: k.x + sine(a) * o, y: k.y - cosine(a) * o, sx: (1 - 0.5 * v) * 0.42 * turned * full, sy: 0.42 * (1 - 0.4 * v) * full, rot: a + w * t, a: power(1 - v, 0.8))
+            }
+        }
+        /// How large it is, how turned and how visible.
+        func open(_ t: CGFloat) -> CGFloat { t < 240 ? mix(0.16, 0.5, back(t / 240)) : 0.5 * (1 + 0.05 * inOut((t - apart) / 420)) }
+        run(picture(gold, 96, 96), in: .mid, 0, end, 34) { t in
+            At(x: k.x, y: k.y, sx: open(t) * full, sy: open(t) * full, rot: -0.9 * (1 - out(t / 300)), a: clamp(t / 30) * (1 - inOut((t - apart) / 420)))
+        }
+        if !k.letter.isEmpty {
+            // As large as the flat place lets it be.
+            let b = outline(k.letter).boundingBoxOfPath, s: CGFloat = b.isNull || b.isEmpty ? 0.5 : min(24 / max(b.width, 1), 22 / max(b.height, 1), 0.72)
+            for (c, off) in [("#fff6d0", 0.7), ("#4a2c06", 0)] as [(String, CGFloat)] {
+                run(picture(plain(k.letter, c), 96, 96), in: .over, 0, apart + 300, 10) { t in At(x: k.x, y: k.y + off, sx: s, sy: s, a: clamp(t / 60) * (1 - inOut((t - apart) / 300))) }
+            }
+        }
+        let flare = paint("flare", 128, 128) { x in
+            x.translateBy(x: 64, y: 64)
+            let w = RGB(255, 255, 255), g = RGB(255, 240, 190)
+            for (a, long, thick) in [(0, 62, 2.4), (.pi / 2, 62, 2.4), (.pi / 4, 26, 1.6), (-.pi / 4, 26, 1.6)] as [(CGFloat, CGFloat, CGFloat)] {
+                x.saveGState()
+                x.rotate(by: a)
+                let p = CGPath(ellipseIn: CGRect(x: -long, y: -thick, width: 2 * long, height: 2 * thick), transform: nil)
+                self.fill(x, p, [(0, g, 0), (0.5, w, 1), (1, g, 0)], from: CGPoint(x: -long, y: 0), to: CGPoint(x: long, y: 0))
+                x.restoreGState()
+            }
+            self.round(x, [(0, w, 1), (1, g, 0)], .zero, 0, 20)
+        }
+        run(picture(flare, 64, 64), in: .over, 150, 470, 12) { t in
+            let q: CGFloat = (t - 150) / 320, s: CGFloat = max(0.01, 0.95 * sine(.pi * q))
+            return At(x: k.x - 13 * full, y: k.y - 15 * full, sx: s, sy: s, rot: q * 0.7)
+        }
+    }
+
+    // MARK: A golden cord
+
+    /// One twisted cord: it comes over from the last key, winds eight loops round this one, and is pulled away.
+    func thread(_ k: Key) {
+        lamp(k, 48, 520, 0.8, RGB(255, 205, 110))
+        let life: CGFloat = 1500
+        var way: [CGPoint] = [], from: CGFloat = -.pi / 2
+        if let l = last, CACurrentMediaTime() - l.at < 1.5, l.key.c != k.c {
+            let a = l.key.c
+            from = atan2(a.y - k.y, a.x - k.x)
+            let q = CGPoint(x: k.x + cosine(from) * 24, y: k.y + sine(from) * 24), lift: CGFloat = 14 + hypot(a.x - k.x, a.y - k.y) * 0.18
+            let c1 = CGPoint(x: mix(a.x, q.x, 0.3), y: mix(a.y, q.y, 0.3) - lift), c2 = CGPoint(x: mix(a.x, q.x, 0.75), y: mix(a.y, q.y, 0.75) - lift)
+            for i in 0..<16 {
+                let u: CGFloat = CGFloat(i) / 16, m: CGFloat = 1 - u
+                let f0: CGFloat = m * m * m, f1: CGFloat = 3 * m * m * u, f2: CGFloat = 3 * m * u * u, f3: CGFloat = u * u * u
+                way.append(CGPoint(x: f0 * a.x + f1 * c1.x + f2 * c2.x + f3 * q.x, y: f0 * a.y + f1 * c1.y + f2 * c2.y + f3 * q.y))
+            }
+        }
+        let cx = cosine(from), cy = sine(from), wide: CGFloat = k.w > 60 ? min(k.w / 44, 2.6) : 1
+        for i in 0...128 {
+            let a: CGFloat = CGFloat(i) / 128 * 2 * .pi, x: CGFloat = 17 * cosine(a) + 6.6 * cosine(-7 * a), y: CGFloat = 17 * sine(a) + 6.6 * sine(-7 * a)
+            way.append(CGPoint(x: k.x + (x * cx - y * cy) * wide, y: k.y + x * cy + y * cx))
+        }
+        let p = Self.points(way), n = 24, times = (0...n).map { CGFloat($0) / CGFloat(n) * life }
+        let ends = times.map { NSNumber(value: Double(inOut($0 / 560))) }, starts = times.map { NSNumber(value: Double(inOut(($0 - 760) / 740))) }
+        for (c, w, twist, off) in [(CGColor(gray: 0, alpha: 0.35), 3.4, false, CGPoint(x: 1, y: 2.2)), (RGB("#7a4f10").cg(), 2.9, false, .zero), (RGB("#e2ab3c").cg(), 2.1, false, .zero), (RGB("#fff3c2").cg(), 1.7, true, CGPoint(x: -0.2, y: -0.3))] as [(CGColor, CGFloat, Bool, CGPoint)] {
+            let l = shape(p, line: c, w)
+            if twist {
+                l.lineDashPattern = [NSNumber(value: 1.6), NSNumber(value: 2.1)]
+                l.lineCap = .butt
+            }
+            l.position = off
+            play(l, "strokeEnd", ends, 0, life)
+            play(l, "strokeStart", starts, 0, life)
+            play(l, "opacity", [NSNumber(value: 1.0), NSNumber(value: 1.0)], 0, life)
+            tree(.mid).addSublayer(l)
+        }
+        // The light that leads it.
+        var far: [CGFloat] = [0]
+        for i in 1..<way.count { far.append(far[i - 1] + hypot(way[i].x - way[i - 1].x, way[i].y - way[i - 1].y)) }
+        let all = far.last ?? 1
+        spot(glow(RGB(255, 250, 225)), in: .over, 0, 600, 40) { t in
+            let e: CGFloat = inOut(t / 560) * all, i = far.firstIndex { $0 >= e } ?? way.count - 1
+            return (way[i].x, way[i].y, 15, 0.95 * clamp((600 - t) / 60))
+        }
+    }
+
+    // MARK: Sparks
+
+    /// Iron on a grindstone: white where they are born, red where they die, long while they are fast, and thrown up again by the row below.
+    func sparks(_ k: Key) {
+        lamp(k, 84, 360, 1, RGB(255, 180, 80))
+        if k.name == .enter { wide(k) }
+        let g: CGFloat = 0.00062, floor: CGFloat = k.y + 27, x0 = k.x, y0 = k.y - 10
+        func streak(_ id: String, _ halo: RGB, _ warm: RGB, _ head: RGB) -> CGImage? {
+            paint(id, 96, 24) { x in
+                func drop(_ from: CGFloat, _ r: CGFloat, _ c: CGFloat) -> CGPath {
+                    let p = CGMutablePath()
+                    p.move(to: CGPoint(x: from, y: 12))
+                    p.addQuadCurve(to: CGPoint(x: 86, y: 12 - r), control: CGPoint(x: 70, y: 12 - r * c))
+                    p.addArc(center: CGPoint(x: 86, y: 12), radius: r, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+                    p.addQuadCurve(to: CGPoint(x: from, y: 12), control: CGPoint(x: 70, y: 12 + r * c))
+                    p.closeSubpath()
+                    return p
+                }
+                self.fill(x, drop(0, 8, 0.9), [(0, halo, 0), (0.55, halo, 0.2), (1, halo, 0.42)], from: CGPoint(x: 0, y: 12), to: CGPoint(x: 94, y: 12))
+                self.fill(x, drop(8, 5, 0.9), [(0, halo, 0), (0.45, halo, 0.6), (0.85, warm, 0.95), (1, warm, 1)], from: CGPoint(x: 8, y: 12), to: CGPoint(x: 92, y: 12))
+                self.fill(x, drop(24, 2.8, 0.9), [(0, warm, 0), (0.5, head, 0.8), (1, head, 1)], from: CGPoint(x: 24, y: 12), to: CGPoint(x: 90, y: 12))
+            }
+        }
+        // On a bright board a white spark is not seen: there it begins yellow and dies dark.
+        let hot = streak("hot", RGB(255, 130, 20), RGB(255, pale ? 160 : 205, pale ? 30 : 90), pale ? RGB(255, 214, 90) : RGB(255, 255, 255))
+        let cool = streak("cool", pale ? RGB(170, 50, 0) : RGB(225, 60, 8), RGB(pale ? 214 : 255, pale ? 74 : 110, pale ? 6 : 20), pale ? RGB(255, 120, 30) : RGB(255, 190, 110))
+        spot(glow(pale ? RGB(255, 190, 70) : RGB(255, 238, 190)), in: .over, 0, 170, 5) { t in (x0, y0 + 4, 38 * (1 - t / 260), 1 - t / 170) }
+        for i in 0..<24 {
+            let ember = i > 15, a = rnd(-.pi * 0.97, -.pi * 0.03), v = ember ? rnd(0.06, 0.19) : rnd(0.19, 0.43), l = ember ? rnd(700, 1200) : rnd(330, 700), w = ember ? rnd(5, 7) : rnd(6, 10)
+            let x1 = x0 + rnd(-0.28, 0.28) * k.w, vx: CGFloat = cosine(a) * v, vy: CGFloat = sine(a) * v * 1.05, ground = floor + rnd(-4, 5), ph = rnd(0, 6), tail: CGFloat = ember ? 26 : 52
+            let root: CGFloat = (vy * vy + 2 * g * (ground - y0)).squareRoot(), hit: CGFloat = (root - vy) / g, up: CGFloat = -(vy + g * hit) * 0.42, again: CGFloat = -2 * up / g
+            func at(_ b: CGFloat) -> CGPoint {
+                if b < hit { return CGPoint(x: x1 + vx * b, y: y0 + vy * b + 0.5 * g * b * b) }
+                let c: CGFloat = min(b - hit, again)
+                return CGPoint(x: x1 + vx * hit + vx * 0.6 * c, y: ground + up * c + 0.5 * g * c * c)
+            }
+            for (image, young) in [(hot, true), (cool, false)] {
+                let s = picture(image, 96, 24)
+                s.anchorPoint = CGPoint(x: 0.92, y: 0.5)
+                let t0: CGFloat = young ? 0 : l * 0.28, t1: CGFloat = young ? l * 0.68 : l
+                run(s, in: .over, t0, t1, 14) { t in
+                    let q: CGFloat = t / l, p = at(t), o = at(max(0, t - tail)), dx = p.x - o.x, dy = p.y - o.y, long: CGFloat = max(6, hypot(dx, dy) * 1.25)
+                    let seen: CGFloat = young ? 1 - clamp((q - 0.35) / 0.3) : clamp((q - 0.28) / 0.3), flicker: CGFloat = 0.8 + 0.2 * sine(t / 23 + ph)
+                    return At(x: p.x, y: p.y, sx: long / 96, sy: w / 24 * (1 - q * 0.45), rot: atan2(dy, dx), a: seen * power(1 - q, 0.55) * flicker)
+                }
+            }
+        }
+    }
+
+    // MARK: Jelly
+
+    /// The key as a piece of jelly with its letter in it: it squats, jumps, lands on the key and trembles, and pushes its neighbours aside.
+    func jelly(_ k: Key) {
+        let n = count % 5, side: CGFloat = count % 2 == 0 ? 1 : -1, sorts: [[String]] = [["#ff5f8f", "#c81552", "#ffd0de"], ["#48c8ff", "#0a6fd8", "#d6f3ff"], ["#8be04a", "#2f9a1a", "#ecffd8"], ["#ffb52e", "#e0660a", "#fff0c8"], ["#b77dff", "#6a2be0", "#efe2ff"]]
+        let c: [RGB] = sorts[n].map { RGB($0) }, w: CGFloat = (k.w + 2).rounded(), h: CGFloat = (k.h + 1).rounded(), jump: CGFloat = 70, land: CGFloat = 430, life: CGFloat = 1250
+        lamp(k, 56, 520, 0.8, c[0])
+        let pw: CGFloat = w + 20, ph: CGFloat = h + 22
+        let body = paint("jelly\(n) \(Int(w))", Int(pw * 3), Int(ph * 3)) { x in
+            x.scaleBy(x: 3, y: 3)
+            let r = CGRect(x: 10, y: 8, width: w, height: h), p = CGPath(roundedRect: r, cornerWidth: min(13, w / 2 - 1), cornerHeight: min(13, h / 2 - 1), transform: nil)
+            x.saveGState()
+            x.setShadow(offset: CGSize(width: 0, height: -10), blur: 15, color: CGColor(gray: 0, alpha: 0.4))
+            x.setFillColor(c[1].cg())
+            x.addPath(p)
+            x.fillPath()
+            x.restoreGState()
+            self.fill(x, p, [(0, c[0], 1), (0.55, c[1], 1), (1, c[0], 1)], from: CGPoint(x: 0, y: r.minY), to: CGPoint(x: 0, y: r.maxY))
+            x.saveGState()
+            x.addPath(p)
+            x.clip()
+            // Light gathers at the bottom of what it goes through, and along its edges.
+            x.saveGState()
+            x.translateBy(x: r.midX, y: r.maxY + 2)
+            x.scaleBy(x: max(1, w / 36), y: 1)
+            self.round(x, [(0, c[2], 1), (0.55, c[0], 0.6), (1, c[0], 0)], .zero, 1, 26)
+            x.restoreGState()
+            for (line, a) in [(6, 0.12), (3.6, 0.16), (1.8, 0.24)] as [(CGFloat, CGFloat)] {
+                x.setStrokeColor(c[2].cg(a))
+                x.setLineWidth(line)
+                x.addPath(p)
+                x.strokePath()
+            }
+            let shine = CGPath(roundedRect: CGRect(x: r.minX + 3.6, y: r.minY + 2.2, width: w - 7.2, height: 13), cornerWidth: 6.4, cornerHeight: 6.4, transform: nil), white = RGB(255, 255, 255)
+            self.fill(x, shine, [(0, white, 0.95), (1, white, 0.08)], from: CGPoint(x: 0, y: r.minY + 2), to: CGPoint(x: 0, y: r.minY + 16))
+            x.restoreGState()
+        }
+        /// How high it is and how stretched.
+        func pose(_ t: CGFloat) -> (up: CGFloat, long: CGFloat) {
+            if t < jump { return (0, -0.3 * sine(t / jump * .pi / 2)) }
+            if t < land {
+                let q: CGFloat = (t - jump) / (land - jump), start: CGFloat = 0.6 * max(0, 0.18 - q) / 0.18
+                return (30 * 4 * q * (1 - q), 0.34 * abs(1 - 2 * q) - 0.05 - start)
+            }
+            let b: CGFloat = t - land
+            return (0, -0.38 * decay(-b / 190) * cosine(b / 150 * 2 * .pi))
+        }
+        func piece(_ l: CALayer, foot: CGFloat, _ s: CGFloat = 1) {
+            // It stands on its foot.
+            l.anchorPoint = CGPoint(x: 0.5, y: foot)
+            run(l, in: .over, 0, life, 58) { t in
+                let p = pose(t), thin: CGFloat = 1 / (1 + p.long).squareRoot() / (1 + p.long * 0.18), lean: CGFloat = t > jump && t < land ? 0.07 * sine((t - jump) / 90) * side : 0
+                return At(x: k.x, y: k.y + h / 2 - p.up, sx: s * (k.w > 60 ? 1 + (thin - 1) * 0.3 : thin), sy: s * (1 + p.long), rot: k.w > 60 ? 0 : lean, a: clamp(t / 30) * (1 - inOut((t - 860) / 390)))
+            }
+        }
+        piece(picture(body, pw, ph), foot: (8 + h) / ph)
+        if !k.letter.isEmpty {
+            let s: CGFloat = 0.72
+            // The middle of the letter is the middle of the key: so its foot is half a key below that.
+            let deep = ["#7c0c32", "#063f7e", "#1c6110", "#8f3e04", "#3f1592"][n]
+            for (colour, off) in [(deep, 1.2), ("#ffffff", 0)] as [(String, CGFloat)] {
+                piece(picture(plain(k.letter, colour), 96, 96), foot: 0.5 + (h / 2 - off) / s / 96, s)
+            }
+        }
+        for o in keys?.places ?? [] {
+            let dx = o.x - k.x, dy = o.y - k.y, d = hypot(dx, dy)
+            guard d > 1, d < 120 else { continue }
+            let t0: CGFloat = land + d * 0.5, much: CGFloat = decay(-d / 52)
+            sway(o, t0, t0 + 620, 16) { t in
+                let f: CGFloat = much * spring(t - t0, 235, 150) * min(1, (t - t0) / 40)
+                return At(x: dx / d * 12 * f, y: dy / d * 9 * f, sx: 1 - abs(dx / d) * 0.14 * f, sy: 1 - abs(dy / d) * 0.1 * f)
+            }
+        }
+        let bead = paint("bit\(n)", 32, 32) { x in
+            x.addEllipse(in: CGRect(x: 3, y: 3, width: 26, height: 26))
+            x.clip()
+            self.round(x, [(0, c[2], 1), (0.4, c[0], 1), (1, c[1], 1)], CGPoint(x: 12, y: 11), 1, 16, on: true)
+        }
+        for _ in 0..<9 {
+            let a = rnd(-.pi * 0.95, -.pi * 0.05), v = rnd(0.05, 0.13), r = rnd(1.2, 2.8)
+            run(picture(bead, 2, 2), in: .over, land, land + 460, 10) { t in
+                let b: CGFloat = t - land
+                return At(x: k.x + cosine(a) * (12 + v * b), y: k.y + h / 2 - 2 + sine(a) * v * b + 0.0004 * b * b, sx: r, sy: r, a: 1 - b / 460)
+            }
+        }
+    }
 }

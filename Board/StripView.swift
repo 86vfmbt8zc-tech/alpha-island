@@ -116,8 +116,8 @@ final class StripKey: NearControl {
             // The keys of a typewriter stand on a rim, and only the face above it can be written on.
             let low = Palette.skin?.hasRim == true, size = icon.image?.size ?? .zero, k = low ? min(1, 17 / max(1, size.height)) : 1
             icon.contentMode = low ? .scaleAspectFit : .center
-            icon.frame = low ? CGRect(x: all.midX - size.width * k / 2, y: all.minY + 5, width: size.width * k, height: size.height * k) : CGRect(x: 0, y: all.minY + 3, width: all.width, height: 24)
-            label.frame = low ? CGRect(x: 6, y: all.minY + 21.5, width: all.width - 12, height: 12) : CGRect(x: 2, y: all.maxY - 18, width: all.width - 4, height: 15)
+            icon.frame = low ? CGRect(x: all.midX - size.width * k / 2, y: all.minY + 6.5, width: size.width * k, height: size.height * k) : CGRect(x: 0, y: all.minY + 3, width: all.width, height: 24)
+            label.frame = low ? CGRect(x: 6, y: all.minY + 23, width: all.width - 12, height: 12) : CGRect(x: 2, y: all.maxY - 18, width: all.width - 4, height: 15)
             // Beside the symbol, on the side where the reading goes on.
             if hasMore { arrow.frame = CGRect(x: all.midX - size.width * k / 2 - 13, y: icon.frame.midY - 11, width: 10, height: 24) }
             return

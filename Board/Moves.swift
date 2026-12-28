@@ -53,15 +53,15 @@ enum Move: String, CaseIterable, Identifiable {
         case .fire: 2050
         case .bolt: 760
         case .fly: 1900
-        case .thread: 1150
+        case .thread: 1500
         case .foil: 1900
-        case .star: 1050
+        case .star: 950
         case .jasmine: 2900
         case .bubbles: 2500
         case .sparks: 1250
         case .smoke: 2300
         case .wave: 1300
-        case .jelly: 900
+        case .jelly: 1250
         case .ink: 1500
         case .arm: 700
         case .silk: 1500
@@ -455,92 +455,6 @@ extension Motion {
         }
     }
 
-    /// Gold thread, drawn from one key to the next like a pen that is never lifted.
-    private func thread(_ k: Key) {
-        lamp(k, 46, 420, 0.75)
-        var land: CGFloat = 0
-        if let l = last, CACurrentMediaTime() - l.at < 1.5, l.key.c != k.c {
-            land = 120
-            let a = l.key.c, b = k.c, d = hypot(a.x - b.x, a.y - b.y), s = l.side, lift = 16 + d * 0.16
-            let way = [a, CGPoint(x: mix(a.x, b.x, 0.3) - s * (b.y - a.y) * 0.28, y: mix(a.y, b.y, 0.3) - lift), CGPoint(x: mix(a.x, b.x, 0.72) + s * (b.y - a.y) * 0.22, y: mix(a.y, b.y, 0.72) - lift * 0.9), b]
-            let p = CGMutablePath()
-            p.move(to: way[0])
-            p.addCurve(to: way[3], control1: way[1], control2: way[2])
-            let n = 24, life: CGFloat = 990, times = (0...n).map { CGFloat($0) / CGFloat(n) * life }
-            for (i, w) in ([(13, 0.14), (5.5, 0.45), (2, 1)] as [(CGFloat, CGFloat)]).enumerated() {
-                let l = shape(p, line: RGB(look.thread[i]).cg(), w.0)
-                play(l, "strokeEnd", times.map { NSNumber(value: Double(out($0 / 170))) }, 0, life)
-                play(l, "strokeStart", times.map { NSNumber(value: Double(inOut(($0 - 190) / 800))) }, 0, life)
-                play(l, "lineWidth", times.map { NSNumber(value: Double(w.0 * (1 - inOut(($0 - 190) / 800) * 0.4))) }, 0, life)
-                play(l, "opacity", times.map { NSNumber(value: Double(w.1 * (1 - inOut(($0 - 190) / 800) * 0.5))) }, 0, life)
-                tree(.mid).addSublayer(l)
-            }
-            spot(glow(light), in: .under, 0, 420, 10) { t in
-                let q = Self.bezier(way, out(t / 170))
-                return (q.x, q.y, 48, 0.8 * (1 - t / 420))
-            }
-        }
-        let circle = shape(CGPath(ellipseIn: CGRect(x: -13, y: -13, width: 26, height: 26), transform: nil), line: dust(1).cg(), 2)
-        run(circle, in: .mid, land, land + 560, 8) { t in
-            let q = (t - land) / 560, r = (13 + 19 * out(q)) / 13
-            return At(x: k.x, y: k.y, sx: r, sy: r, a: pow(1 - q, 1.2))
-        }
-        for _ in 0..<14 {
-            let a = rnd(0, 2 * .pi), v = rnd(0.02, 0.075) * 3, l = rnd(300, 640)
-            speck(rnd(0.6, 1.5), dust(0).cg(), in: .mid, land, land + l, 8) { t in
-                let b = t - land, d = 12 + v * b
-                return At(x: k.x + cos(a) * d, y: k.y + sin(a) * d + 0.00006 * b * b, a: 1 - b / l)
-            }
-        }
-    }
-
-    private static func star(_ r: CGFloat, inner: CGFloat = 0.766, points n: Int = 8) -> CGPath {
-        let p = CGMutablePath()
-        p.addLines(between: (0..<(2 * n)).map { i in
-            let a = CGFloat(i) * .pi / CGFloat(n), q = i % 2 == 1 ? r * inner : r
-            return CGPoint(x: sin(a) * q, y: -cos(a) * q)
-        })
-        p.closeSubpath()
-        return p
-    }
-
-    /// The eight-pointed star of Kairouan, drawn, opened and let go.
-    private func star(_ k: Key) {
-        let big: CGFloat = k.name == .enter ? 1.4 : 1, n = 14, life: CGFloat = 910, c0 = dust(0), c1 = dust(1)
-        lamp(k, 70, 520, 0.9)
-        func open(_ t: CGFloat) -> CGFloat { out((t - 150) / 760) }
-        func q(_ t: CGFloat) -> CGFloat { clamp((t - 150) / 760) }
-        let times = (0...n).map { CGFloat($0) / CGFloat(n) * life }
-        run(shape(Self.star(28 * big), line: nil, 0, fill: c1.cg()), in: .mid, 0, life, n) { t in
-            let s = (12 + 16 * open(t)) / 28
-            return At(x: k.x, y: k.y, sx: s, sy: s, rot: -open(t) * .pi / 8, a: pow(1 - q(t), 1.1) * 0.4)
-        }
-        for (w, a, c) in [(7, 0.22, c1), (3, 0.75, c1), (1.1, 1, c0)] as [(CGFloat, CGFloat, RGB)] {
-            let l = shape(Self.star(48 * big), line: c.cg(), w)
-            run(l, in: .mid, 0, life, n) { t in
-                let s = (17 + 31 * open(t)) / 48
-                return At(x: k.x, y: k.y, sx: s, sy: s, rot: (1 - out(t / 210)) * -0.5 + open(t) * .pi / 8, a: a * pow(1 - q(t), 1.15))
-            }
-            // The line keeps its own width while the star opens.
-            play(l, "lineWidth", times.map { t in NSNumber(value: Double(w * (1 - q(t) * 0.55) * 48 / (17 + 31 * open(t)))) }, 0, life)
-            play(l, "strokeEnd", times.map { t in NSNumber(value: Double(out(t / 210))) }, 0, life)
-        }
-        let far = shape(Self.star(60 * big), line: c0.cg(), 0.8)
-        run(far, in: .mid, 0, life, n) { t in
-            let s = (12 + 48 * open(t)) / 60
-            return At(x: k.x, y: k.y, sx: s, sy: s, rot: (1 - out(t / 210)) * 0.5 - open(t) * .pi / 8, a: (1 - q(t)) * 0.55 * out(t / 210))
-        }
-        for i in 0..<8 {
-            let t0 = 120 + CGFloat(i % 2) * 50, d = CGMutablePath(), z = 4.6 * big
-            d.addLines(between: [CGPoint(x: 0, y: -z * 1.7), CGPoint(x: z * 0.8, y: 0), CGPoint(x: 0, y: z * 1.7), CGPoint(x: -z * 0.8, y: 0)])
-            d.closeSubpath()
-            run(shape(d, line: nil, 0, fill: (i % 2 == 0 ? c1 : c0).cg()), in: .mid, t0, t0 + 640, 8) { t in
-                let v = (t - t0) / 640, a = CGFloat(i) * .pi / 4 + open(t) * 0.35, o = (15 + 44 * out(v)) * big, s = 1 - 0.565 * v
-                return At(x: k.x + sin(a) * o, y: k.y - cos(a) * o, sx: s, sy: s, rot: a + v * 1.6, a: pow(1 - v, 0.9))
-            }
-        }
-    }
-
     // MARK: Things in the air
 
     /// Jasmine: it opens on the key, lets go, and the wind carries it.
@@ -584,43 +498,10 @@ extension Motion {
         }
     }
 
-    /// Struck metal: a flash, quick sparks that cool as they fly, and embers that fall, touch the row below and hop.
-    private func sparks(_ k: Key) {
-        lamp(k, 78, 300, 1)
-        if k.name == .enter { wide(k) }
-        let G: CGFloat = 0.00062, floor = k.y + 30, x0 = k.x, y0 = k.y - 12
-        spot(glow(pale ? RGB(255, 190, 70) : RGB(255, 226, 160)), in: .over, 0, 130, 4) { t in (x0, y0 + 2, 58 * (0.9 + t / 430), 1 - t / 130) }
-        for (a, l) in [(0, 46), (.pi / 2, 32), (0.7, 20), (-0.7, 20)] as [(CGFloat, CGFloat)] {
-            let p = CGMutablePath()
-            p.addLines(between: [CGPoint(x: -l, y: 0), CGPoint(x: 0, y: 1.8), CGPoint(x: l, y: 0), CGPoint(x: 0, y: -1.8)])
-            p.closeSubpath()
-            run(shape(p, line: nil, 0, fill: RGB("#fffbe8").cg()), in: .over, 0, 130, 4) { t in At(x: x0, y: y0 + 2, sx: max(0.01, 1 - t / 130), sy: 1, rot: a, a: 1 - t / 130) }
-        }
-        let cool = pale ? ["#f0a21a", "#cf7a12", "#8a4a0c", "#8a4a0c"] : ["#fff8df", "#ffd66e", "#ff9a2e", "#d2480f"]
-        for i in 0..<32 {
-            let ember = i > 16, a = rnd(-.pi * 0.98, -.pi * 0.02), v = ember ? rnd(0.07, 0.2) : rnd(0.2, 0.46), x1 = x0 + rnd(-0.3, 0.3) * k.w, vx = cos(a) * v, vy = sin(a) * v
-            let hit = (-vy + sqrt(vy * vy + 2 * G * (floor - y0))) / G, l = ember ? rnd(700, 1200) : rnd(240, 520), w = ember ? rnd(1, 1.9) : rnd(1.2, 2.5), ph = rnd(0, 2 * .pi)
-            func at(_ b: CGFloat) -> CGPoint {
-                if b < hit { return CGPoint(x: x1 + vx * b, y: y0 + vy * b + 0.5 * G * b * b) }
-                let c = b - hit, up = -(vy + G * hit) * 0.4
-                return CGPoint(x: x1 + vx * hit + vx * 0.55 * c, y: min(floor, floor + up * c + 0.5 * G * c * c))
-            }
-            let s = CALayer(), n = 16, tail: CGFloat = ember ? 16 : 40
-            s.bounds = CGRect(x: 0, y: 0, width: 10, height: w)
-            s.cornerRadius = w / 2
-            run(s, in: .over, 0, l, n) { t in
-                let q = t / l, p = at(t), o = at(max(0, t - tail)), dx = p.x - o.x, dy = p.y - o.y
-                return At(x: (p.x + o.x) / 2, y: (p.y + o.y) / 2, sx: max(w, hypot(dx, dy)) / 10, sy: 1 - q * 0.5, rot: atan2(dy, dx), a: pow(1 - q, 0.7) * (ember ? 0.62 + 0.38 * sin(t / 31 + ph) : 1))
-            }
-            s.backgroundColor = RGB(cool[ember ? 1 : 0]).cg()
-            play(s, "backgroundColor", (ember ? [1, 2, 3, 3] : [0, 1, 2, 3]).map { RGB(cool[$0]).cg() }, 0, l)
-        }
-    }
-
     // MARK: The keys themselves
 
     /// Moves a key and its letter, on top of any other movement they are in. The place that is touched stays where it is.
-    private func sway(_ o: KeysView.Place, _ t0: CGFloat, _ t1: CGFloat, _ n: Int, _ f: (CGFloat) -> At) {
+    func sway(_ o: KeysView.Place, _ t0: CGFloat, _ t1: CGFloat, _ n: Int, _ f: (CGFloat) -> At) {
         let values = (0...n).map { i -> NSValue in
             let s = f(mix(t0, t1, CGFloat(i) / CGFloat(n)))
             return NSValue(caTransform3D: CATransform3DMakeAffineTransform(CGAffineTransform(a: s.sx, b: 0, c: 0, d: s.sy, tx: s.x, ty: s.y)))
@@ -649,27 +530,6 @@ extension Motion {
             sway(o, t0, t0 + 640, 12) { t in
                 let b = t - t0, h = much * exp(-b / 210) * sin(b / 330 * 2 * .pi)
                 return At(x: dx / d * 2.4 * h, y: -9 * h, sx: 1 + 0.2 * h, sy: 1 + 0.2 * h)
-            }
-        }
-    }
-
-    /// Soft rubber: the key flattens, stretches and settles, and pushes its neighbours.
-    private func jelly(_ k: Key) {
-        lamp(k, 54, 420, 0.8)
-        for o in keys?.places ?? [] {
-            let dx = o.x - k.x, dy = o.y - k.y, d = hypot(dx, dy)
-            guard d < 120 else { continue }
-            if d < 1 {
-                sway(o, 0, 760, 18) { t in
-                    let a = 1.05 * spring(t, 235, 165) * min(1, t / 30)
-                    return At(x: 0, y: 4 * a, sx: 1 + 0.3 * a, sy: 1 - 0.26 * a)
-                }
-            } else {
-                let t0 = d * 0.7, much = exp(-d / 52)
-                sway(o, t0, t0 + 700, 16) { t in
-                    let f = much * spring(t - t0, 235, 150) * min(1, (t - t0) / 40)
-                    return At(x: dx / d * 13 * f, y: dy / d * 10 * f, sx: 1 - abs(dx / d) * 0.16 * f, sy: 1 - abs(dy / d) * 0.12 * f)
-                }
             }
         }
     }

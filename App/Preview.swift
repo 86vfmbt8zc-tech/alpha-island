@@ -44,7 +44,7 @@ struct PreviewScreen: View {
             if Motion.still != nil {
                 Button("لحظة") {
                     let s = Motion.still ?? 0
-                    Motion.still = s < 200 ? 330 : s < 400 ? 640 : s < 700 ? 1050 : 110
+                    Motion.still = s < 80 ? 110 : s < 200 ? 330 : s < 400 ? 640 : s < 700 ? 1050 : 45
                 }
                 .accessibilityIdentifier("moment")
                 .font(.caption)
