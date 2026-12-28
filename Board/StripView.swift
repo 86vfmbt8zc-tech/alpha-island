@@ -60,7 +60,7 @@ final class StripKey: NearControl {
         dress()
     }
     private var iconKey: String?
-    private var points: CGFloat { named ? 11.5 : 15.5 }
+    private var points: CGFloat { !named ? 15.5 : Palette.skin?.hasRim == true ? 10 : 11.5 }
     private var fontKey: String?
 
     /// Takes its colours from the theme and from whether a finger is on it.
@@ -110,12 +110,16 @@ final class StripKey: NearControl {
         // Places are set without the sinking of a pressed key.
         for v in written { v.transform = .identity }
         defer { dress() }
+        if !named { icon.contentMode = .center }
         if named {
             ground.frame = all
-            icon.frame = CGRect(x: 0, y: all.minY + 3, width: all.width, height: 24)
-            label.frame = CGRect(x: 2, y: all.maxY - 18, width: all.width - 4, height: 15)
+            // The keys of a typewriter stand on a rim, and only the face above it can be written on.
+            let low = Palette.skin?.hasRim == true, size = icon.image?.size ?? .zero, k = low ? min(1, 17 / max(1, size.height)) : 1
+            icon.contentMode = low ? .scaleAspectFit : .center
+            icon.frame = low ? CGRect(x: all.midX - size.width * k / 2, y: all.minY + 2, width: size.width * k, height: size.height * k) : CGRect(x: 0, y: all.minY + 3, width: all.width, height: 24)
+            label.frame = low ? CGRect(x: 6, y: all.minY + 18.5, width: all.width - 12, height: 12) : CGRect(x: 2, y: all.maxY - 18, width: all.width - 4, height: 15)
             // Beside the symbol, on the side where the reading goes on.
-            if hasMore { arrow.frame = CGRect(x: all.midX - (icon.image?.size.width ?? 0) / 2 - 13, y: icon.frame.minY + 1, width: 10, height: 24) }
+            if hasMore { arrow.frame = CGRect(x: all.midX - size.width * k / 2 - 13, y: icon.frame.midY - 11, width: 10, height: 24) }
             return
         }
         let band = all.insetBy(dx: 0, dy: 4)
