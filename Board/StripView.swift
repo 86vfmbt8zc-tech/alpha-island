@@ -8,7 +8,7 @@ class NearControl: UIControl {
 /// One button of the strip. A tool is a symbol with its name under it, so that nobody has to guess; the others are a word on a ground.
 /// It answers over the whole height of the strip and changes only what is new: the strip follows every letter, so nothing here may be dear.
 final class StripKey: NearControl {
-    enum Look { case soft, strong }
+    enum Look { case soft, strong, flat }
 
     private let ground = UIView()
     /// The picture of the button, in a look that has pictures.
@@ -76,6 +76,8 @@ final class StripKey: NearControl {
         let paper: UIColor, ink: UIColor, bare = named && look == .soft && skin == nil
         switch look {
         // A tool that has nothing to say lies on the ground of the keyboard itself.
+        // Beside a translation a word changes with every letter: with a ground of its own that would be a box that blinks.
+        case .flat: (paper, ink) = (.clear, isHighlighted ? Palette.dim : Palette.text)
         case .soft where bare: (paper, ink) = (isHighlighted ? Palette.keyEmpty : .clear, Palette.text)
         case .soft where skin != nil: (paper, ink) = (.clear, skin!.ink(.tool, isHighlighted))
         case .strong where skin != nil: (paper, ink) = (.clear, skin!.ink(.act, isHighlighted))
@@ -83,9 +85,9 @@ final class StripKey: NearControl {
         case .strong: (paper, ink) = (themed ? Palette.ink : .systemBlue, themed ? Palette.solid : .white)
         }
         ground.backgroundColor = paper
-        ground.alpha = isHighlighted && look != .soft ? 0.75 : 1
+        ground.alpha = isHighlighted && look == .strong ? 0.75 : 1
         lay()
-        let sunk = skin.map { CGAffineTransform(translationX: 0, y: $0.drop(look == .strong ? .act : .tool, isHighlighted) * ground.frame.height / 34) } ?? .identity
+        let sunk = look == .flat ? .identity : skin.map { CGAffineTransform(translationX: 0, y: $0.drop(look == .strong ? .act : .tool, isHighlighted) * ground.frame.height / 34) } ?? .identity
         for v in written where v.transform != sunk { v.transform = sunk }
         label.textColor = bare ? Palette.dim : ink
         icon.tintColor = ink
@@ -96,7 +98,7 @@ final class StripKey: NearControl {
     private var written: [UIView] { hasMore ? [label, icon, arrow] : [label, icon] }
 
     private func lay() {
-        guard let skin = Palette.skin else { return art.contents = nil }
+        guard look != .flat, let skin = Palette.skin else { return art.contents = nil }
         skin.lay(look == .strong ? .act : .tool, isHighlighted, art, over: ground.frame)
     }
 
@@ -575,9 +577,10 @@ final class StripView: UIView {
             switch l.side {
             case .none: break
             case .fix(let t): lend(first, t, icon: "checkmark", look: .strong, spoken: "صحّح إلى \(t)")
-            case .word(let t): lend(first, t)
-            case .back(let t): lend(first, t, icon: "arrow.uturn.backward", spoken: "أعد \(t)")
+            case .word(let t): lend(first, t, look: .flat)
+            case .back(let t): lend(first, t, icon: "arrow.uturn.backward", look: .flat, spoken: "أعد \(t)")
             }
+            dividers[0].isHidden = false
         case .words(let list): fill(list.map { Word(text: $0) })
         case .complete(let list): fill(list)
         case .paste(let text, let under, let image, let explain, let isText, let apple):
@@ -670,6 +673,8 @@ final class StripView: UIView {
         let room = cells(1, last)
         middle.frame = room
         plate.frame = band(room)
+        // In a look with a pattern the word beside a translation needs the plain ground as well.
+        if case .live = show { plate.frame = band(cells(1, 4)) }
         label.frame = band(room).insetBy(dx: 4, dy: 0)
         runner.frame = CGRect(x: room.minX, y: top + h - 2, width: room.width, height: 2.5)
         if case .listening(let into) = show {
@@ -679,6 +684,7 @@ final class StripView: UIView {
             wave.frame = band(room)
             wave.frame.size.width -= words
         }
+        if case .live = show { dividers[0].frame = CGRect(x: room.minX - 2, y: top + 13, width: 1 / 3, height: h - 26) }
         let list: [Word]? = switch show {
         case .words(let l): l.map { Word(text: $0) }
         case .complete(let l): l

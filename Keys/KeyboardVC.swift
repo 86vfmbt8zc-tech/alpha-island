@@ -660,7 +660,7 @@ final class KeyboardVC: UIInputViewController {
             l.side = .word(o.title)
         } else if let m = mended {
             l.side = .back(m.was)
-        } else if let o = options.first(where: \.guessed) {
+        } else if let o = options.first(where: \.guessed) ?? options.first {
             l.side = .word(o.title)
         } else if looking, case .live(let old) = board.strip.show {
             // The word beside it does not go before the next one has been found.
@@ -1371,9 +1371,13 @@ final class KeyboardVC: UIInputViewController {
         }
         #if DEBUG
         let start = CACurrentMediaTime()
-        defer { DispatchQueue.main.async { NSLog("lawha looks: the pages are there after %.0f ms", (CACurrentMediaTime() - start) * 1000) } }
         #endif
-        board.cover(with: MenuView(Store.tab) { [weak self] t in self?.content(t) ?? UIView() })
+        let v = MenuView(Store.tab) { [weak self] t in self?.content(t) ?? UIView() }
+        #if DEBUG
+        let made = CACurrentMediaTime()
+        defer { DispatchQueue.main.async { NSLog("lawha looks: the pages are there after %.0f ms, %.0f of them for making «%@»", (CACurrentMediaTime() - start) * 1000, (made - start) * 1000, Store.tab.rawValue) } }
+        #endif
+        board.cover(with: v)
     }
 
     /// What stands above the tabs.
@@ -1559,8 +1563,8 @@ final class KeyboardVC: UIInputViewController {
         let ended = textDocumentProxy.documentContextBeforeInput?.last.map { !$0.isLetter } ?? true
         let first = unasked ?? Date()
         unasked = first
-        // Whoever types on without a pause sees it too: at the end of a word, when nothing has been asked for a while.
-        let late = ended && Date().timeIntervalSince(first) > 2.4
+        // Whoever types on without a pause sees it too: at the end of a word, soon the first time and then now and then.
+        let late = ended && Date().timeIntervalSince(first) > 1.2 && Date().timeIntervalSince(askedAt) > 3.5
         waiting = Task {
             try? await Task.sleep(nanoseconds: late ? 20_000_000 : ended ? 350_000_000 : 600_000_000)
             if !Task.isCancelled { ask() }
@@ -1569,6 +1573,7 @@ final class KeyboardVC: UIInputViewController {
 
     /// Since when there has been something new that has not been asked about.
     private var unasked: Date?
+    private var askedAt = Date.distantPast
 
     /// One question at a time. The answer brings the mistakes and, when wanted, the translation.
     /// It is shown even when the text has grown meanwhile; then the next question follows at once.
@@ -1577,7 +1582,7 @@ final class KeyboardVC: UIInputViewController {
         let text = seen
         guard text.count >= 3, text.contains(where: \.isLetter), text != checked, !text.contains(Handshake.tail) else { return }
         checked = text
-        unasked = nil
+        (unasked, askedAt) = (nil, Date())
         let into = translates ? tongue : nil
         asking = Task {
             var why: String?

@@ -319,7 +319,7 @@ final class LookTest: XCTestCase {
         type("سلام"); expect("the letters are back at once", "سلام")
         sleep(3); shot("p-typed")
         more.tap(); sleep(1); shot("p-typed-pages")
-        scriptButton.tap(); sleep(1); shot("p-typed-script"); scriptButton.tap(); sleep(1)
+        scriptButton.tap(); sleep(1); shot("p-typed-script"); more.tap(); sleep(1); scriptButton.tap(); sleep(1)
         clearField()
     }
 
