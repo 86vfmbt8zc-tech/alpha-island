@@ -162,14 +162,15 @@ final class WaveView: UIView {
         let room = (0...count).map { i -> CGFloat in
             let u = CGFloat(i) / CGFloat(count), late = abs(2 * u - 1) * 19, a = Int(late), b = min(a + 1, trail.count - 1)
             let l = trail[a] + (trail[b] - trail[a]) * (late - CGFloat(a))
-            return up * (0.2 + 0.8 * l) * pow(sin(.pi * min(max(u, 0), 1)), 1.05)
+            let fold: CGFloat = max(0, sin(CGFloat.pi * u))
+            return up * (0.2 + 0.8 * l) * fold
         }
         func thread(_ k: CGFloat) -> [CGPoint] {
             (0...count).map { i in
                 let u = CGFloat(i) / CGFloat(count)
-                let swing = sin(2 * .pi * (w.swings + w.more * k) * u + w.speed * time + w.apart * k + w.begins)
-                let turn = 0.42 + 0.58 * sin(k * .pi * 1.15 + time * w.turning + u * w.turn + w.begins)
-                return CGPoint(x: u * wide, y: mid + (room[i].isFinite ? room[i] : 0) * swing * turn)
+                let swing: CGFloat = sin(2 * CGFloat.pi * (w.swings + w.more * k) * u + w.speed * time + w.apart * k + w.begins)
+                let turn: CGFloat = 0.42 + 0.58 * sin(k * CGFloat.pi * 1.15 + time * w.turning + u * w.turn + w.begins)
+                return CGPoint(x: u * wide, y: mid + room[i] * swing * turn)
             }
         }
         let bands = r.bands.map { _ in CGMutablePath() }, rim = CGMutablePath(), gloss = CGMutablePath(), cloth = CGMutablePath()
