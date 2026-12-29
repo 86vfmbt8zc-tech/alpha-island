@@ -839,7 +839,7 @@ final class LookTest: XCTestCase {
             digitKey(3).press(forDuration: 1); key("ض").press(forDuration: 0.4); key("ج").press(forDuration: 0.4)
             clearField()
             mic.tap(); sleep(3); mic.tap(); usleep(700_000); shot("\(n)-writes"); sleep(1); shot("\(n)-written"); sleep(6); clearField()
-            if i == 0 { scriptButton.tap(); sleep(1); key("e").press(forDuration: 1.4); sleep(1); scriptButton.tap(); sleep(1) }
+            if i == 0 { scriptButton.tap(); sleep(1); at(111.8, row(0)).press(forDuration: 1.4); sleep(1); scriptButton.tap(); sleep(1) }
         }
     }
 
