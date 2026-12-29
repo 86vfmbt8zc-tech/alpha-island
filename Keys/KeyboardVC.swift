@@ -1009,6 +1009,8 @@ final class KeyboardVC: UIInputViewController {
             letGo()
         case .enter:
             enter()
+        case .newLine:
+            newLine()
         case .globe:
             advanceToNextInputMode()
         case .emoji:
@@ -1802,7 +1804,24 @@ final class KeyboardVC: UIInputViewController {
         translate(orEnter: true)
     }
 
-    private func translate(orEnter: Bool) {
+    /// Enter held down: on to the next line, also where Enter sends. What stands in this one is translated first when that is wanted,
+    /// because later only the line with the cursor in it is.
+    private func newLine() {
+        guard job == nil, !recorder.isOn else { return }
+        rememberWord()
+        if expand() != nil { change = nil }
+        spaced = false
+        // An app that sends at a line break does not know this one for one.
+        let line = textDocumentProxy.returnKeyType == .send ? "\u{2028}" : "\n"
+        guard canAsk, translates, !isPrivate, !isSearchOrAddress, !editor.before.isEmpty else {
+            textDocumentProxy.insertText(line)
+            return typed()
+        }
+        translate(orEnter: false, then: line)
+    }
+
+    /// `next` is written behind the translation.
+    private func translate(orEnter: Bool, then next: String? = nil) {
         guard job == nil, canAsk else { return }
         waiting?.cancel()
         job = Task {
@@ -1810,7 +1829,7 @@ final class KeyboardVC: UIInputViewController {
             guard let line = await editor.wholeLine() else { return flash("لم أقرأ النص كاملًا، أعد الضغط") }
             let text = line.trimmingCharacters(in: .whitespaces)
             func leave() {
-                if orEnter { textDocumentProxy.insertText("\n") }
+                if let end = next ?? (orEnter ? "\n" : nil) { textDocumentProxy.insertText(end) }
                 change = nil
                 startOver()
                 idle()
@@ -1826,12 +1845,17 @@ final class KeyboardVC: UIInputViewController {
                 }
                 if out == text {
                     leave()
-                    if !orEnter { draft = (text, tongue, out) }
+                    if !orEnter, next == nil { draft = (text, tongue, out) }
                     return idle()
                 }
                 guard await editor.stillShows(line) else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
-                change = Change(from: line, to: out, note: "تُرجم إلى \(tongue.into)", tongue: tongue)
+                if let next {
+                    textDocumentProxy.insertText(next)
+                    change = nil
+                } else {
+                    change = Change(from: line, to: out, note: "تُرجم إلى \(tongue.into)", tongue: tongue)
+                }
                 asking?.cancel()
                 asking = nil
                 startOver()
@@ -1839,6 +1863,7 @@ final class KeyboardVC: UIInputViewController {
             } catch is CancellationError {
                 idle()
             } catch {
+                if let next { textDocumentProxy.insertText(next) }
                 flash((error as? AIError)?.arabic ?? "تعذّرت الترجمة")
             }
         }

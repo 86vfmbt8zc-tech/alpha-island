@@ -33,6 +33,10 @@ enum Palette {
     /// Letters and symbols on the keys.
     static var ink: UIColor { theme.key == nil ? .label : UIColor(red: theme.ink[0], green: theme.ink[1], blue: theme.ink[2], alpha: 1) }
 
+    /// What has been chosen: Apple's blue, or the colours of the look the other way round.
+    static var accent: UIColor { theme.key == nil ? .systemBlue : ink }
+    static var onAccent: UIColor { theme.key == nil ? .white : solid }
+
     /// Words that lie beside the keys rather than on them.
     static var text: UIColor { skin?.text ?? .label }
     static var dim: UIColor { skin?.text.withAlphaComponent(0.7) ?? .secondaryLabel }

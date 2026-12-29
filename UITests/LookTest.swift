@@ -761,6 +761,33 @@ final class LookTest: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
     }
 
+    /// Enter held down is a new line, with and without the translation; the letters under a key wear the look, for the film.
+    func testHeld() {
+        open(["-lawha.theme", "marble"])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        type("نمشي للبحر غدوة"); sleep(3)
+        enter.press(forDuration: 1); type("سلام")
+        expect("held Enter translates and goes on below", "Ich gehe morgen ans Meer\nسلام")
+        clearField(); clearField(); live.tap(); sleep(1)
+        type("سلام"); enter.press(forDuration: 1); type("من")
+        expect("held Enter is one new line", "سلام\nمن")
+        enter.tap(); expect("and a tap is Enter", "سلام\nمن\n")
+        clearField(); clearField()
+        func show() {
+            key("ا").press(forDuration: 1.3); sleep(1)
+            digitKey(3).press(forDuration: 1.3); sleep(1)
+            at(301, row(3)).press(forDuration: 1.3); sleep(1)
+        }
+        show()
+        for (i, n) in ["night", "glass", "tw-mint", "tw-copper"].enumerated() {
+            more.tap(); sleep(1); if i == 0 { allowPaste() }; tab(3).tap(); sleep(1); shot("h-page\(i)")
+            at(i % 2 == 0 ? 324 : 220, i % 2 == 0 ? 765 : 656).tap(); sleep(1)
+            more.tap(); sleep(1); shot("h-\(n)"); show()
+        }
+        clearField(); live.tap()
+    }
+
     /// The silk that shows the voice, in the colours of each look.
     func testSilk() {
         for t in ["apple", "royal", "gilt", "emerald", "wine", "sea", "sand", "kairouan", "arches", "door", "leaf", "marble", "tw-royal", "tw-black", "tw-green", "tw-marble", "tw-mint", "tw-copper", "tw-gold", "mech"] {

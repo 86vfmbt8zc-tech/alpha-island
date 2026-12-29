@@ -4,6 +4,8 @@ import UIKit
 enum Act: Equatable {
     case insert(String)
     case space, delete, deleteWord, enter, globe, emoji
+    /// Enter held down: a new line, whatever Enter does here.
+    case newLine
     /// The space bar is held and moves the cursor: how far to the right, and when, by the clock of the touches.
     case grab, drag(CGFloat, TimeInterval), letGo
     /// A swipe over the letters, as the words it may be, likeliest first.
@@ -720,7 +722,15 @@ final class KeysView: UIView {
         case .digits: p.cell = nil; show(.digits)
         case .letters: p.cell = nil; show(.letters)
         case .symbols: p.cell = nil; show(.symbols)
-        case .emoji, .globe, .enter:
+        case .enter:
+            c.isDown = true
+            after(0.45, p) { [weak self] in
+                // Nothing more comes of this finger.
+                $0.mode = .repeating
+                self?.tapper?.impactOccurred(intensity: 1)
+                self?.act?(.newLine)
+            }
+        case .emoji, .globe:
             c.isDown = true
         }
     }
@@ -1025,7 +1035,7 @@ final class Trail: UIView {
         CATransaction.setDisableActions(true)
         line.removeAllAnimations()
         line.opacity = 1
-        line.strokeColor = UIColor.systemBlue.resolvedColor(with: traitCollection).withAlphaComponent(0.55).cgColor
+        line.strokeColor = Palette.accent.resolvedColor(with: traitCollection).withAlphaComponent(0.55).cgColor
         line.path = p.cgPath
         CATransaction.commit()
     }
