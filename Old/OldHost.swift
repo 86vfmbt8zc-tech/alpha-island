@@ -26,8 +26,9 @@ final class OldScene: UIResponder, UIWindowSceneDelegate {
         t.accessibilityIdentifier = "old"
         c.view.addSubview(t)
         // A sign-in, where the keyboard offers what the owner has given and what was copied.
-        for (i, f) in [("mail", UITextContentType.emailAddress), ("code", .oneTimeCode), ("name", .name)].enumerated() {
-            let x = UITextField(frame: CGRect(x: 16, y: 340 + i * 56, width: 400, height: 44))
+        // The last one does not say what it is for, like many on the web.
+        for (i, f) in ([("mail", UITextContentType.emailAddress), ("code", .oneTimeCode), ("name", .name), ("first", .givenName), ("free", nil)] as [(String, UITextContentType?)]).enumerated() {
+            let x = UITextField(frame: CGRect(x: 16, y: 330 + i * 42, width: 400, height: 36))
             x.borderStyle = .roundedRect
             x.placeholder = f.0
             x.accessibilityIdentifier = f.0

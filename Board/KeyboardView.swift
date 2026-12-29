@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 /// A page that has colours of the look and can change them where it stands.
@@ -14,7 +15,8 @@ final class KeyboardView: UIView {
     let keys = KeysView()
     /// What the keys do when they are pressed, besides sinking.
     let motion = Motion()
-    private let sky = UIView()
+    private let sky = UIView(), sand = Sand()
+    private var loupe: Loupe?
     /// What covers the keys: the emoji page, or the wallet the owner hands over.
     private(set) var page: UIView?
 
@@ -33,6 +35,7 @@ final class KeyboardView: UIView {
         keys.mid.layer.addSublayer(motion.mid)
         keys.glint.addSublayer(motion.glint)
         sky.layer.addSublayer(motion.over)
+        sky.addSubview(sand)
         (motion.keys, motion.board) = (keys, self)
         ground.dress()
         tone()
@@ -77,7 +80,40 @@ final class KeyboardView: UIView {
         motion.move = move
         motion.dress(dark: Palette.theme.key == nil ? traitCollection.userInterfaceStyle == .dark : Palette.theme.isDark)
         keys.catches = move.isEmpty ? nil : motion.look.dark == 1
-        keys.onPress = move.isEmpty ? nil : { [weak self] in self?.motion.press($0) }
+        // A deleted letter has a move of its own, see `crumble`.
+        keys.onPress = move.isEmpty ? nil : { [weak self] in if $0.name != .delete { self?.motion.press($0) } }
+        keys.sand = moves ? sand : nil
+    }
+
+    private var moves: Bool { !move.isEmpty && !UIAccessibility.isReduceMotionEnabled }
+
+    /// What has just been deleted falls to sand beside its key.
+    func crumble(_ s: String) {
+        guard moves, page == nil, !s.isEmpty, let d = keys.deleteKey else { return }
+        // The text comes first.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.window != nil else { return }
+                self.sand.crumble(s, at: CGPoint(x: d.midX - 58, y: d.midY + self.keys.frame.minY - 40))
+            }
+        }
+    }
+
+    /// The text round the cursor, large over the upper letters; nil when the cursor has found its place.
+    func magnify(_ line: CTLine?, at x: CGFloat = 0) {
+        guard let line else {
+            loupe?.leave()
+            loupe = nil
+            return
+        }
+        let l = loupe ?? Loupe()
+        if loupe == nil {
+            let top = keys.frame.minY + Metrics.row(0, bounds.width)
+            l.frame = CGRect(x: 14, y: top, width: bounds.width - 28, height: Metrics.pitch(bounds.width) + Metrics.keyHeight(bounds.width))
+            insertSubview(l, belowSubview: sky)
+            loupe = l
+        }
+        l.show(line, at: x)
     }
 
     /// Plays the move on the keys nearest the middle, one after the other.
@@ -114,6 +150,8 @@ final class KeyboardView: UIView {
         tone()
         if let view { insertSubview(view, belowSubview: sky) } else { keys.show(.letters) }
         motion.rest()
+        sand.rest()
+        magnify(nil)
         setNeedsLayout()
     }
 
@@ -141,6 +179,7 @@ final class KeyboardView: UIView {
         page?.frame = rest
         ground.frame = bounds
         sky.frame = bounds
+        sand.frame = bounds
         motion.place(bounds.size, keysAt: strip.frame.maxY)
         ground.page = page == nil ? nil : rest.minY + 3
     }

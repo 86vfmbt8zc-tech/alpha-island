@@ -109,8 +109,11 @@ final class Editor {
             }
         }
         proxy.insertText(text)
+        rewrote = Date()
         await settle(60)
     }
+    /// When a line was last replaced: the app may go on telling of the empty one for a while.
+    private(set) var rewrote = Date.distantPast
 
     /// The last place `word` stands on its own in `text`.
     static func find(_ word: String, in text: String) -> Range<String.Index>? {
