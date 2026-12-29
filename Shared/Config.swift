@@ -114,14 +114,18 @@ struct Teaching: Codable, Equatable {
     /// What a key does when it is pressed, see `Move`: empty for nothing, or another one each time.
     var motion = Teaching.firstMove
     static let firstMove = "colours"
-    var haptic = true
+    /// How the keys are felt, see `Touch`, and how strongly from 0 to 2.
+    var touch = Touch.own.id
+    var force = 1
     /// Put right by itself, when a word is finished, what is plainly a slip.
     var corrects = true
 
-    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, haptic: Bool = true, corrects: Bool = true, mine: Mine = Mine(), sound: String = Click.apple.id, loud: Int = 1, motion: String = Teaching.firstMove, shade: Int = 0) {
+    init(key: String = "", name: String = "", words: [String] = [], shortcuts: [Shortcut] = [], theme: String = Theme.apple.id, touch: String = Touch.own.id, force: Int = 1, corrects: Bool = true, mine: Mine = Mine(), sound: String = Click.apple.id, loud: Int = 1, motion: String = Teaching.firstMove, shade: Int = 0) {
         (self.mine, self.sound, self.loud, self.motion, self.shade) = (mine, sound, loud, motion, shade)
-        (self.key, self.name, self.words, self.shortcuts, self.theme, self.haptic, self.corrects) = (key, name, words, shortcuts, theme, haptic, corrects)
+        (self.key, self.name, self.words, self.shortcuts, self.theme, self.touch, self.force, self.corrects) = (key, name, words, shortcuts, theme, touch, force, corrects)
     }
+
+    private enum Before: String, CodingKey { case haptic }
 
     /// Settings written by an older version lack the newer fields.
     init(from decoder: Decoder) throws {
@@ -135,7 +139,10 @@ struct Teaching: Codable, Equatable {
         sound = try c.decodeIfPresent(String.self, forKey: .sound) ?? Click.apple.id
         loud = try c.decodeIfPresent(Int.self, forKey: .loud) ?? 1
         motion = try c.decodeIfPresent(String.self, forKey: .motion) ?? Teaching.firstMove
-        haptic = try c.decodeIfPresent(Bool.self, forKey: .haptic) ?? true
+        // Before there was a choice it was only on or off.
+        let was = try? decoder.container(keyedBy: Before.self).decodeIfPresent(Bool.self, forKey: .haptic)
+        touch = try c.decodeIfPresent(String.self, forKey: .touch) ?? (was == false ? "" : Touch.own.id)
+        force = try c.decodeIfPresent(Int.self, forKey: .force) ?? 1
         corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
         mine = try c.decodeIfPresent(Mine.self, forKey: .mine) ?? Mine()
     }
@@ -154,6 +161,19 @@ struct Click: Equatable, Identifiable {
     ]
     static func named(_ id: String) -> Click { all.first { $0.id == id } ?? apple }
     static let levels = ["خافت", "متوسط", "قوي"]
+}
+
+/// How a press is felt. What each is made of stands in `Feel`.
+struct Touch: Equatable, Identifiable {
+    let id: String, name: String
+
+    static let own = Touch(id: "own", name: "كالصوت")
+    static let all = [
+        Touch(id: "", name: "بلا اهتزاز"), own, Touch(id: "iphone", name: "كالآيفون"), Touch(id: "crisp", name: "نقرة"),
+        Touch(id: "typer", name: "آلة كاتبة"), Touch(id: "mech", name: "ميكانيكي"), Touch(id: "soft", name: "ناعم"), Touch(id: "deep", name: "عميق"),
+    ]
+    static func named(_ id: String) -> Touch { all.first { $0.id == id } ?? own }
+    static let levels = ["خفيف", "متوسط", "قوي"]
 }
 
 /// Every look is there twice, light and dark. It goes with the phone, or stays with one of them.

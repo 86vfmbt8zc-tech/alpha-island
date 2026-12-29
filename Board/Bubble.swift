@@ -139,13 +139,14 @@ final class Bubble: UIView {
 
     private static let m0: CGFloat = 4.67
 
-    func select(at p: CGPoint) {
-        guard let first = cells.first else { return }
+    /// Whether it is another one than before.
+    func select(at p: CGPoint) -> Bool {
+        guard let first = cells.first else { return false }
         let i = max(0, min(cells.count - 1, Int(((p.x - first.minX) / first.width).rounded(.down))))
-        if i != selected {
-            selected = i
-            setNeedsDisplay()
-        }
+        guard i != selected else { return false }
+        selected = i
+        setNeedsDisplay()
+        return true
     }
 
     private static func joined(key k: CGRect, head h: CGRect) -> UIBezierPath {

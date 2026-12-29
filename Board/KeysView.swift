@@ -390,10 +390,6 @@ final class KeysView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// A tap to feel under the finger; iOS allows it only with full access.
-    var haptic = false { didSet { tapper = haptic ? UIImpactFeedbackGenerator(style: .light) : nil } }
-    private var tapper: UIImpactFeedbackGenerator?
-
     /// Draws everything again in the colours of the theme.
     func recolour() { rebuild() }
 
@@ -699,14 +695,14 @@ final class KeysView: UIView {
             if sheet != nil, let one = presses.values.first(where: { $0.mode == .cursor }) {
                 if let k = stop(near: t.location(in: self)) {
                     one.steps += 1
-                    tapper?.impactOccurred(intensity: 0.7)
+                    Feel.shared.hit(.jump)
                     act?(.jump(k))
                 }
                 continue
             }
             // The next finger is down before the last one is up: finish the last one now, in order. A finger that rolled
             // off its key counts too: quick typing must not lose a letter or a space because of it.
-            for (old, p) in presses where p.mode == .tap || p.mode == .swipe { finish(old, p, at: old.location(in: self)) }
+            for (old, p) in presses where p.mode == .tap || p.mode == .swipe { finish(old, p, at: old.location(in: self), pressed: true) }
             guard let c = meant(t.location(in: self)) else { continue }
             refill()
             let p = Press(c)
@@ -752,8 +748,7 @@ final class KeysView: UIView {
         }
         click(c.cap)
         light(c)
-        tapper?.impactOccurred(intensity: 0.7)
-        tapper?.prepare()
+        Feel.shared.hit(Self.sense(c.cap))
         switch c.cap {
         case .letter:
             rise(p)
@@ -772,6 +767,7 @@ final class KeysView: UIView {
                 // From where the finger is by now, or the first step would be a jump.
                 $0.origin = $0.line.last ?? $0.origin
                 self?.empty(from: $0.origin)
+                Feel.shared.hit(.grab)
                 self?.act?(.grab)
             }
         case .shift:
@@ -788,7 +784,7 @@ final class KeysView: UIView {
             after(0.45, p) { [weak self] in
                 // Nothing more comes of this finger.
                 $0.mode = .repeating
-                self?.tapper?.impactOccurred(intensity: 1)
+                Feel.shared.hit(.held)
                 self?.act?(.newLine)
             }
         case .emoji, .globe:
@@ -826,6 +822,16 @@ final class KeysView: UIView {
     /// The letter nearest a point of the board.
     func letter(near p: CGPoint) -> Motion.Key? { nearest(CGPoint(x: p.x, y: p.y - frame.minY)).map(spot) }
 
+    private static func sense(_ cap: Cap) -> Feel.Sense {
+        switch cap {
+        case .letter, .marks: .letter
+        case .space: .space
+        case .delete: .delete
+        case .enter: .enter
+        default: .turn
+        }
+    }
+
     private func click(_ cap: Cap) {
         if let onClick { onClick(cap, true) } else { UIDevice.current.playInputClick() }
     }
@@ -853,6 +859,7 @@ final class KeysView: UIView {
         c.isDown = false
         p.mode = .more
         p.bubble = Bubble.over(c, in: self, more: more, script: script)
+        Feel.shared.hit(.opens)
     }
 
     private func keepDeleting(_ p: Press, count: Int) {
@@ -860,6 +867,7 @@ final class KeysView: UIView {
         if words { touched = [] } else { _ = touched.popLast() }
         act?(words ? .deleteWord : .delete)
         click(.delete)
+        Feel.shared.hit(words ? .word : .again)
         // Not at every step: they come ten times a second.
         if let c = p.cell, count % 3 == 2 { light(c) }
         after(words ? 0.3 : 0.1, p) { [weak self] in self?.keepDeleting($0, count: count + 1) }
@@ -1028,16 +1036,6 @@ final class KeysView: UIView {
         return near.min { $0.1 < $1.1 }?.0
     }
 
-    /// A step of the cursor, to be felt.
-    func tick() {
-        guard haptic, CACurrentMediaTime() - ticked > 0.03 else { return }
-        ticked = CACurrentMediaTime()
-        ticker.selectionChanged()
-        ticker.prepare()
-    }
-    private lazy var ticker = UISelectionFeedbackGenerator()
-    private var ticked: TimeInterval = 0
-
     /// The key where deleted letters fall apart.
     var deleteKey: CGRect? { rows.joined().first { $0.cap == .delete }?.frame }
 
@@ -1049,7 +1047,7 @@ final class KeysView: UIView {
         let at = t.location(in: self)
         switch p.mode {
         case .more:
-            if let b = p.bubble { b.select(at: convert(at, to: b)) }
+            if let b = p.bubble, b.select(at: convert(at, to: b)) { Feel.shared.hit(.pass) }
         case .cursor:
             let dx = at.x - p.origin.x, dy = at.y - p.origin.y
             // A finger that only rests there trembles.
@@ -1084,6 +1082,7 @@ final class KeysView: UIView {
             c.isDown = false
             p.cell = next
             p.slid = true
+            Feel.shared.hit(.pass)
             rise(p)
         }
     }
@@ -1121,14 +1120,17 @@ final class KeysView: UIView {
         p.cell?.isDown = false
         if p.mode == .cursor {
             fill()
+            Feel.shared.hit(.back)
             act?(.letGo)
         }
         if p.mode == .swipe { trail.fade() }
     }
 
-    private func finish(_ t: UITouch, _ p: Press, at point: CGPoint? = nil) {
+    /// `pressed`: the next key is going down in the same moment, and only that one is felt.
+    private func finish(_ t: UITouch, _ p: Press, at point: CGPoint? = nil, pressed: Bool = false) {
         let chosen = p.bubble?.chosen
         onClick?(p.first.cap, false)
+        if !pressed, p.mode == .tap || p.mode == .repeating { Feel.shared.hit(.up) }
         drop(t, p)
         guard let c = p.cell else { return }
         switch (p.mode, c.cap) {
@@ -1141,6 +1143,7 @@ final class KeysView: UIView {
             }
         case (.more, _):
             guard let chosen else { return }
+            if !pressed { Feel.shared.hit(.pick) }
             if p.typed, case .letter(let s) = p.first.cap {
                 if s != chosen {
                     takeBack(p)

@@ -277,7 +277,10 @@ final class StripView: UIView {
         // As on the keys: without a trace of colour the empty parts would not feel a touch.
         backgroundColor = UIColor(white: 0.5, alpha: 0.012)
 
-        func on(_ k: UIControl, _ act: @escaping () -> Void) { k.addAction(UIAction { _ in act() }, for: .touchUpInside) }
+        func on(_ k: UIControl, _ act: @escaping () -> Void) {
+            k.addAction(UIAction { _ in Feel.shared.hit(.turn) }, for: .touchDown)
+            k.addAction(UIAction { _ in act() }, for: .touchUpInside)
+        }
         on(live) { [weak self] in self?.onLive?() }
         on(lang) { [weak self] in self?.onLang?() }
         on(voice) { [weak self] in self?.onVoice?() }

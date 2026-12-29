@@ -486,7 +486,7 @@ final class KeyboardVC: UIInputViewController {
     /// The colours, and whether the keys can be felt.
     private func dress() {
         shine()
-        board.keys.haptic = teaching.haptic && full
+        Feel.shared.load(full ? teaching.touch : "", force: teaching.force, sound: teaching.sound)
         // iOS lets a keyboard be heard only with full access.
         Clicker.shared.load(full ? teaching.sound : "", loud: teaching.loud)
         if teaching.motion == Move.any, drawn.isEmpty { draw() }
@@ -1005,7 +1005,7 @@ final class KeyboardVC: UIInputViewController {
             let s = Steer(self, on: board.keys.sizes) { [weak self] from in
                 guard let self, let s = self.steer else { return }
                 self.board.keys.spread(s.sheet, at: s.k, from: from)
-                if from != nil { self.board.keys.tick() }
+                if from != nil { Feel.shared.hit(.step) }
             }
             steer = s
             if !s.isEmpty { board.keys.spread(s.sheet, at: s.k, from: nil) }
@@ -1550,27 +1550,32 @@ final class KeyboardVC: UIInputViewController {
             return v
         case .style: return StyleView(script: script) { [weak self] in self?.restyle($0) }
         case .fonts: return fonts()
-        case .looks, .moves, .sounds: return looks(t)
+        case .looks, .moves, .sounds, .touch: return looks(t)
         }
     }
 
     private func looks(_ t: Tab) -> UIView {
         let isLook = t == .looks
-        let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion, shade: teaching.shade)) { [weak self] w in
+        let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion, shade: teaching.shade, touch: teaching.touch, force: teaching.force)) { [weak self] w in
             guard let self else { return }
-            let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud
+            let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud, felt = w.touch != self.teaching.touch || w.force != self.teaching.force
             var t = self.teaching
             // Another look at once, and with every tap on it.
             if isLook, w.theme == Theme.any, w.shade == t.shade { self.dressed = "" }
-            (t.theme, t.sound, t.loud, t.motion, t.shade) = (w.theme, w.sound, w.loud, w.motion, w.shade)
+            (t.theme, t.sound, t.loud, t.motion, t.shade, t.touch, t.force) = (w.theme, w.sound, w.loud, w.motion, w.shade, w.touch, w.force)
             if t.motion == Move.any { self.draw() }
             self.take(t)
             // The app keeps its own copy: it looks here for what was chosen on the keyboard.
             if !t.key.isEmpty { Self.aside.async { Vault.write(t) } }
+            if felt {
+                Feel.shared.load(self.full ? w.touch : "", force: w.force, sound: w.sound)
+                Feel.shared.show()
+            }
             guard other else { return }
             Clicker.shared.load(self.full ? w.sound : "", loud: w.loud) {
                 Clicker.shared.play(.letter("ا"), down: true)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false) } }
+                Feel.shared.hit(.letter)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false); Feel.shared.hit(.up) } }
             }
         }
         v.onShow = { [weak self, weak v] r, letter in if let self, let v { self.board.show(at: v.convert(r, to: self.board), letter: letter) } }
@@ -1858,6 +1863,7 @@ final class KeyboardVC: UIInputViewController {
                 }
                 guard await editor.stillShows(line) else { return flash("تغيّر النص أثناء الترجمة، أعد الضغط") }
                 await editor.replaceLine(line, with: out)
+                Feel.shared.hit(.done)
                 if let next {
                     textDocumentProxy.insertText(next)
                     change = nil
@@ -1872,6 +1878,7 @@ final class KeyboardVC: UIInputViewController {
                 idle()
             } catch {
                 if let next { textDocumentProxy.insertText(next) }
+                Feel.shared.hit(.wrong)
                 flash((error as? AIError)?.arabic ?? "تعذّرت الترجمة")
             }
         }
@@ -1925,6 +1932,7 @@ final class KeyboardVC: UIInputViewController {
         // A page over the keys has done its work when someone begins to speak.
         if board.page != nil { board.cover(with: nil) }
         show(.busy("يفتح الميكروفون"))
+        Feel.shared.hit(.on)
         recorder.start(in: board)
     }
 
@@ -1937,12 +1945,14 @@ final class KeyboardVC: UIInputViewController {
     private func dropDictation() {
         guard recorder.isOn else { return }
         _ = recorder.stop()
+        Feel.shared.hit(.off)
         interprets = false
         idle()
     }
 
     private func finishDictation() {
         let pcm = recorder.stop()
+        Feel.shared.hit(.off)
         // The page behind the microphone is heavy, and most people speak once.
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
             MainActor.assumeIsolated { if let self, !self.recorder.isOn { self.recorder.cool() } }
@@ -1968,6 +1978,7 @@ final class KeyboardVC: UIInputViewController {
                 guard !text.isEmpty else { return flash("لم أسمع كلامًا") }
                 let glued = editor.before.last.map { !$0.isWhitespace } ?? false
                 textDocumentProxy.insertText((glued ? " " : "") + text)
+                Feel.shared.hit(.done)
                 job = nil
                 typed()
             } catch is CancellationError {
@@ -1976,6 +1987,7 @@ final class KeyboardVC: UIInputViewController {
             } catch {
                 job = nil
                 Self.said?.why = (error as? AIError)?.arabic ?? "تعذّر تحويل الصوت"
+                Feel.shared.hit(.wrong)
                 idle()
             }
         }
@@ -1990,6 +2002,7 @@ final class KeyboardVC: UIInputViewController {
                 let r = try await Brain.interpret(Brain.wav(pcm), to: into, teaching)
                 Self.said = nil
                 guard !r.out.isEmpty else { return flash("لم أسمع كلامًا") }
+                Feel.shared.hit(.done)
                 write(r.out, instead: r.said, "كُتب ب\(into.into)")
             } catch is CancellationError {
                 job = nil
@@ -1997,6 +2010,7 @@ final class KeyboardVC: UIInputViewController {
             } catch {
                 job = nil
                 Self.said?.why = (error as? AIError)?.arabic ?? "تعذّر تحويل الصوت"
+                Feel.shared.hit(.wrong)
                 idle()
             }
         }

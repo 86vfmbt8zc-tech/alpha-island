@@ -8,6 +8,8 @@ struct PreviewScreen: View {
     @Binding var sound: String
     @Binding var loud: Int
     @Binding var motion: String
+    @Binding var touch: String
+    @Binding var force: Int
     @State private var dark = false
     @State private var text = ""
     /// Which version of the looks is seen.
@@ -35,6 +37,8 @@ struct PreviewScreen: View {
                     moves
                     title("الصوت")
                     sounds
+                    title("الاهتزاز")
+                    touches
                     title("الألوان")
                     colours
                 }
@@ -61,18 +65,27 @@ struct PreviewScreen: View {
             }
         }
         #endif
-        .navigationTitle("الشكل والحركة والصوت")
+        .navigationTitle("الشكل والصوت والاهتزاز")
         .navigationBarTitleDisplayMode(.inline)
         .preferredColorScheme(dark ? .dark : .light)
-        .onAppear { Clicker.shared.load(sound, loud: loud) }
-        .onDisappear { Clicker.shared.load("", loud: loud) }
+        .onAppear { Clicker.shared.load(sound, loud: loud); Feel.shared.load(touch, force: force, sound: sound) }
+        .onDisappear { Clicker.shared.load("", loud: loud); Feel.shared.load("", force: force, sound: sound) }
+        .onChange(of: touch) { feel() }
+        .onChange(of: force) { feel() }
         .onChange(of: sound) { hear() }
         .onChange(of: loud) { hear() }
     }
 
+    private func feel() {
+        Feel.shared.load(touch, force: force, sound: sound)
+        Feel.shared.show()
+    }
+
     private func hear() {
+        Feel.shared.load(touch, force: force, sound: sound)
         Clicker.shared.load(sound, loud: loud) {
             Clicker.shared.play(.letter("ا"), down: true)
+            Feel.shared.hit(.letter)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false) } }
         }
     }
@@ -148,6 +161,34 @@ struct PreviewScreen: View {
             if !sound.isEmpty {
                 Picker("قوة الصوت", selection: $loud) {
                     ForEach(Click.levels.indices, id: \.self) { Text(Click.levels[$0]).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var touches: some View {
+        VStack(spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(Touch.all) { t in
+                    Button { touch = t.id } label: {
+                        Text(t.name)
+                            .font(.system(size: 15, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(t.id == touch ? Color(.systemBackground) : .primary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(t.id == touch ? Color.primary : Color(.secondarySystemBackground), in: .rect(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("touch.\(t.id.isEmpty ? "none" : t.id)")
+                    .accessibilityAddTraits(t.id == touch ? .isSelected : [])
+                }
+            }
+            if !touch.isEmpty {
+                Picker("قوة الاهتزاز", selection: $force) {
+                    ForEach(Touch.levels.indices, id: \.self) { Text(Touch.levels[$0]).tag($0) }
                 }
                 .pickerStyle(.segmented)
             }
