@@ -78,7 +78,7 @@ struct PreviewScreen: View {
 
     private func feel() {
         Feel.shared.load(touch, force: force, sound: sound)
-        Feel.shared.show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { MainActor.assumeIsolated { Feel.shared.hit(.letter) } }
     }
 
     private func hear() {

@@ -1,12 +1,13 @@
+import CoreHaptics
 import UIKit
 
-/// The keys as they are felt: each kind of key has a touch of its own, and some answer when the finger lifts.
-/// Made of the phone's own small taps, one after the other where one is not enough. iOS allows them only with full access.
+/// The keys as they are felt. Each touch is made of beats with a force and a sharpness of their own, as one would describe a material,
+/// and played by the phone's haptic engine in the same moment in which the finger lands. iOS allows it only with full access.
 @MainActor
 final class Feel {
     static let shared = Feel()
 
-    enum Sense {
+    enum Sense: CaseIterable {
         /// A key goes down.
         case letter, space, delete, enter, turn
         /// It comes up again.
@@ -21,139 +22,258 @@ final class Feel {
         case on, off, done, wrong
     }
 
-    /// What hits, how hard, and how long after the press.
-    private struct Tap {
-        let style: UIImpactFeedbackGenerator.FeedbackStyle
-        let force: CGFloat, after: Double
-        init(_ style: UIImpactFeedbackGenerator.FeedbackStyle, _ force: CGFloat, after: Double = 0) { (self.style, self.force, self.after) = (style, force, after) }
+    /// `sharp`: 0 is round and dull, 1 like a needle. `long`: it hums on for so many seconds; without it is a single tap.
+    struct Beat {
+        var force, sharp: Float
+        var at = 0.0, long = 0.0
+        init(_ force: Float, _ sharp: Float, at: Double = 0, long: Double = 0) { (self.force, self.sharp, self.at, self.long) = (force, sharp, at, long) }
     }
 
     private(set) var kind = "", force = 1
-    private var motors: [Int: UIImpactFeedbackGenerator] = [:]
-    private lazy var ticker = UISelectionFeedbackGenerator()
-    private lazy var news = UINotificationFeedbackGenerator()
-    private var stepped: TimeInterval = 0, turn = 0
+    private let engine = Engine()
+    private lazy var plain = Plain()
+    private var stepped: TimeInterval = 0
 
     var isOn: Bool { !kind.isEmpty }
 
     /// One of `Touch.all`; the one that goes with the sound becomes what suits that sound.
     func load(_ touch: String, force: Int, sound: String) {
-        let k = touch == Touch.own.id ? Self.suits(sound) : touch
+        let k = touch == Touch.own.id ? Self.suits(sound) : Touch.named(touch).id
         guard k != kind || force != self.force else { return }
         (kind, self.force) = (k, force)
-        motors = [:]
-        // The motor needs a moment to wake up: the first key should not be the one that waits.
-        if isOn { motor(.light).prepare() }
+        guard isOn else { return engine.rest() }
+        engine.learn(Dictionary(uniqueKeysWithValues: Sense.allCases.map { ($0, beats($0)) }))
     }
+
+    /// The keyboard is seen: the first key must not be the one that waits for the engine.
+    func wake() { if isOn { engine.wake() } }
+    func rest() { engine.rest() }
+
+    /// How it is played on this phone, for the report.
+    var state: String { !isOn ? "" : engine.isReady ? "دقيق" : engine.trouble.map { "عادي (\($0))" } ?? "عادي" }
 
     private static func suits(_ sound: String) -> String {
         switch sound {
         case "typer", "office": "typer"
-        case "blue", "brown": "mech"
-        case "red", "cream", "velvet", "soft": "soft"
-        case "black", "thock": "deep"
-        case "crystal", "click": "crisp"
-        default: "iphone"
+        case "blue", "brown": "switch"
+        case "red", "soft": "rubber"
+        case "cream", "velvet": "feather"
+        case "black", "thock": "wood"
+        case "crystal", "click": "glass"
+        default: "tap"
         }
-    }
-
-    private func motor(_ s: UIImpactFeedbackGenerator.FeedbackStyle) -> UIImpactFeedbackGenerator {
-        if let m = motors[s.rawValue] { return m }
-        let m = UIImpactFeedbackGenerator(style: s)
-        motors[s.rawValue] = m
-        return m
     }
 
     func hit(_ s: Sense) {
         guard isOn else { return }
+        if s == .pass || s == .step {
+            guard CACurrentMediaTime() - stepped > 0.03 else { return }
+            stepped = CACurrentMediaTime()
+        }
         #if DEBUG
         NSLog("lawha click: felt %@ %@", kind, String(describing: s))
         #endif
-        switch s {
-        case .pass, .step:
-            guard CACurrentMediaTime() - stepped > 0.03 else { return }
-            stepped = CACurrentMediaTime()
-            ticker.selectionChanged()
-            return ticker.prepare()
-        case .done: return news.notificationOccurred(.success)
-        case .wrong: return news.notificationOccurred(.error)
-        default: break
-        }
-        // What is left of the last key gives way to the next one.
-        if s != .up { turn += 1 }
-        let now = turn, much: CGFloat = [0.6, 0.85, 1.15][min(max(0, force), 2)]
-        for t in Self.taps(kind, s) {
-            let f = min(1, t.force * much), m = motor(t.style)
-            guard t.after > 0 else {
-                m.impactOccurred(intensity: f)
-                m.prepare()
-                continue
-            }
-            m.prepare()
-            DispatchQueue.main.asyncAfter(deadline: .now() + t.after) { [weak self] in
-                MainActor.assumeIsolated { if self?.turn == now { m.impactOccurred(intensity: f) } }
-            }
-        }
+        if engine.play(s) { return }
+        plain.play(s, beats(s))
     }
 
-    private static func taps(_ kind: String, _ s: Sense) -> [Tap] {
+    // MARK: What they are made of
+
+    private func beats(_ s: Sense) -> [Beat] {
+        let much: Float = [0.62, 1, 1.45][min(max(0, force), 2)]
+        return Self.made(kind, s).map { Beat(min(1, $0.force * much), $0.sharp, at: $0.at, long: $0.long) }
+    }
+
+    /// One letter in each of them. The other keys are the same material, only heavier or lighter.
+    private static let letters: [String: [Beat]] = [
+        "tap": [Beat(0.55, 0.5)],
+        "feather": [Beat(0.34, 0.62)],
+        "glass": [Beat(0.6, 1)],
+        "pebble": [Beat(0.72, 0.68)],
+        "wood": [Beat(0.8, 0.22)],
+        "rubber": [Beat(0.62, 0)],
+        // First the click, then the ground: twelve thousandths of a second apart they are one touch.
+        "switch": [Beat(0.36, 0.95), Beat(0.72, 0.36, at: 0.012)],
+        "typer": [Beat(0.88, 0.78), Beat(0.26, 0.5, at: 0.008, long: 0.022)],
+        "metal": [Beat(0.72, 1), Beat(0.2, 0.9, at: 0.006, long: 0.05)],
+        "bubble": [Beat(0.28, 0.1, long: 0.02), Beat(0.62, 0.55, at: 0.022)],
+    ]
+
+    private static func made(_ kind: String, _ s: Sense) -> [Beat] {
+        let one = letters[kind] ?? letters["tap"]!
+        func like(_ force: Float, _ sharp: Float = 0) -> [Beat] { one.map { Beat($0.force * force, min(1, max(0, $0.sharp + sharp)), at: $0.at, long: $0.long) } }
         switch s {
-        case .again: return [Tap(.light, 0.45)]
-        case .word: return [Tap(.medium, 0.75)]
-        case .held: return [Tap(.rigid, 0.6), Tap(.heavy, 1, after: 0.08)]
+        case .letter: return one
+        case .space: return like(1.12, -0.14)
+        case .delete: return like(0.92, 0.1)
+        // The carriage comes back.
+        case .enter: return like(1.25, -0.05) + (kind == "typer" ? [Beat(0.7, 0.3, at: 0.075)] : [])
+        case .turn: return like(0.75)
+        case .up: return kind == "typer" ? [Beat(0.22, 0.8)] : kind == "switch" ? [Beat(0.2, 0.9)] : []
+        case .again: return like(0.6)
+        case .word: return like(0.95)
+        case .held: return like(0.8) + [Beat(0.9, 0.3, at: 0.08)]
         // Something gives way, and there they are.
-        case .opens: return [Tap(.soft, 0.6), Tap(.rigid, 0.7, after: 0.07)]
-        case .pick: return [Tap(.rigid, 0.8)]
-        // As the letters: they drop, and the last grains hardly make themselves felt.
-        case .grab: return [Tap(.heavy, 0.75), Tap(.soft, 0.55, after: 0.09), Tap(.soft, 0.38, after: 0.18), Tap(.soft, 0.24, after: 0.28)]
-        case .back: return [Tap(.soft, 0.35), Tap(.soft, 0.6, after: 0.1)]
-        case .jump: return [Tap(.rigid, 0.6)]
-        case .on: return [Tap(.soft, 0.5), Tap(.rigid, 0.8, after: 0.1)]
-        case .off: return [Tap(.rigid, 0.7), Tap(.soft, 0.45, after: 0.1)]
-        default: break
+        case .opens: return [Beat(0.24, 0.25, long: 0.06), Beat(0.66, 0.7, at: 0.064)]
+        case .pass: return [Beat(0.36, 0.75)]
+        case .pick: return [Beat(0.72, 0.7)]
+        // The letters fall, and their grains patter on, ever fewer.
+        case .grab: return [Beat(0.75, 0.2)] + (0..<9).map { (i: Int) -> Beat in
+            let t = Double(i) / 9
+            return Beat(0.42 * Float(1 - t * 0.85), 0.35 + 0.5 * Float((i * 7) % 5) / 5, at: 0.05 + 0.3 * (t * 0.6 + t * t * 0.4))
         }
-        return switch (kind, s) {
-        // The type bar strikes, and falls back when the finger lets go. Enter brings the carriage back.
-        case ("typer", .letter): [Tap(.rigid, 0.85)]
-        case ("typer", .space): [Tap(.medium, 0.75)]
-        case ("typer", .delete): [Tap(.rigid, 0.7)]
-        case ("typer", .enter): [Tap(.rigid, 0.8), Tap(.heavy, 0.95, after: 0.09)]
-        case ("typer", .turn): [Tap(.medium, 0.85)]
-        case ("typer", .up): [Tap(.light, 0.35)]
-        // A switch: first the click, then the ground.
-        case ("mech", .letter), ("mech", .delete): [Tap(.rigid, 0.45), Tap(.medium, 0.55, after: 0.04)]
-        case ("mech", .space): [Tap(.medium, 0.5), Tap(.heavy, 0.6, after: 0.045)]
-        case ("mech", .enter): [Tap(.medium, 0.6), Tap(.heavy, 0.85, after: 0.05)]
-        case ("mech", .turn): [Tap(.rigid, 0.55)]
-        case ("mech", .up): [Tap(.light, 0.42)]
-        case ("soft", .letter): [Tap(.soft, 0.7)]
-        case ("soft", .space): [Tap(.soft, 0.9)]
-        case ("soft", .delete): [Tap(.soft, 0.6)]
-        case ("soft", .enter): [Tap(.soft, 1), Tap(.soft, 0.6, after: 0.1)]
-        case ("soft", .turn): [Tap(.soft, 0.55)]
-        case ("deep", .letter): [Tap(.heavy, 0.55)]
-        case ("deep", .space): [Tap(.heavy, 0.8)]
-        case ("deep", .delete): [Tap(.heavy, 0.5)]
-        case ("deep", .enter): [Tap(.heavy, 1)]
-        case ("deep", .turn): [Tap(.medium, 0.55)]
-        case ("crisp", .letter): [Tap(.rigid, 0.5)]
-        case ("crisp", .space): [Tap(.rigid, 0.7)]
-        case ("crisp", .delete): [Tap(.rigid, 0.6)]
-        case ("crisp", .enter): [Tap(.rigid, 0.95)]
-        case ("crisp", .turn): [Tap(.rigid, 0.4)]
-        case (_, .up): []
-        // As on the phone's own keys.
-        case (_, .space): [Tap(.light, 0.8)]
-        case (_, .enter): [Tap(.light, 1)]
-        default: [Tap(.light, 0.7)]
+        case .back: return (0..<5).map { (i: Int) -> Beat in Beat(0.14 + 0.06 * Float(i), 0.6, at: 0.028 * Double(i)) } + [Beat(0.5, 0.35, at: 0.16)]
+        case .step: return [Beat(0.3, 0.7)]
+        case .jump: return [Beat(0.55, 0.6)]
+        case .on: return [Beat(0.38, 0.3), Beat(0.74, 0.7, at: 0.09)]
+        case .off: return [Beat(0.62, 0.6), Beat(0.34, 0.2, at: 0.09)]
+        case .done: return [Beat(0.5, 0.5), Beat(0.82, 0.7, at: 0.11)]
+        case .wrong: return [Beat(0.7, 0.3), Beat(0.7, 0.3, at: 0.08), Beat(0.9, 0.15, at: 0.18)]
         }
     }
 
-    /// To choose by: a few letters, a space and Enter.
-    func show() {
-        let line: [(Sense, Double)] = [(.letter, 0), (.up, 0.09), (.letter, 0.2), (.up, 0.29), (.space, 0.42), (.enter, 0.66)]
-        for (s, at) in line {
-            DispatchQueue.main.asyncAfter(deadline: .now() + at) { MainActor.assumeIsolated { Feel.shared.hit(s) } }
+    // MARK: The engine
+
+    /// Core Haptics, haptics only: with sound it would want the audio session, which a keyboard does not get.
+    /// Starting it can take long, so it has a line of its own and nobody waits for it.
+    private final class Engine: @unchecked Sendable {
+        private let line = DispatchQueue(label: "lawha.feel", qos: .userInteractive), lock = NSLock()
+        private var engine: CHHapticEngine?
+        private var parts: [Sense: [Beat]] = [:], players: [Sense: CHHapticPatternPlayer] = [:]
+        private var wanted = false, tries = 0
+        // Read from the main thread.
+        private var ready = false, said: String?
+
+        var isReady: Bool { lock.withLock { ready } }
+        var trouble: String? { lock.withLock { said } }
+
+        private func set(_ r: Bool, _ why: String? = nil) {
+            lock.withLock { (ready, said) = (r, why ?? (r ? nil : said)) }
+            #if DEBUG
+            NSLog("lawha click: engine %@ %@", r ? "runs" : "rests", why ?? "")
+            #endif
+        }
+
+        func learn(_ p: [Sense: [Beat]]) {
+            line.async {
+                (self.parts, self.wanted) = (p, true)
+                self.players = [:]
+                if self.engine == nil { self.start() } else { self.prepare() }
+            }
+        }
+
+        func wake() {
+            line.async {
+                self.wanted = true
+                if !self.isReady { self.start() }
+            }
+        }
+
+        func rest() {
+            line.async {
+                self.wanted = false
+                self.set(false)
+                self.players = [:]
+                self.engine?.stop()
+                self.engine = nil
+            }
+        }
+
+        private func start() {
+            // Where it is refused it stays refused; three times is enough to know.
+            guard wanted, tries < 3 else { return }
+            if engine != nil { return prepare() }
+            guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
+                tries = 3
+                return set(false, "لا محرّك")
+            }
+            do {
+                let e = try CHHapticEngine()
+                e.playsHapticsOnly = true
+                e.isAutoShutdownEnabled = false
+                e.stoppedHandler = { [weak self] why in self?.line.async { self?.lost("توقف \(why.rawValue)") } }
+                e.resetHandler = { [weak self] in self?.line.async { self?.lost("أعيد") } }
+                try e.start()
+                engine = e
+                prepare()
+            } catch {
+                tries += 1
+                engine = nil
+                set(false, "\((error as NSError).code)")
+            }
+        }
+
+        private func lost(_ why: String) {
+            guard engine != nil else { return }
+            engine = nil
+            players = [:]
+            set(false, why)
+        }
+
+        private func prepare() {
+            guard let engine else { return }
+            do {
+                for (s, beats) in parts where !beats.isEmpty { players[s] = try engine.makePlayer(with: Self.pattern(beats)) }
+                set(true)
+            } catch {
+                tries += 1
+                self.engine = nil
+                set(false, "\((error as NSError).code)")
+            }
+        }
+
+        private static func pattern(_ beats: [Beat]) throws -> CHHapticPattern {
+            try CHHapticPattern(events: beats.map { b in
+                let p = [CHHapticEventParameter(parameterID: .hapticIntensity, value: b.force), CHHapticEventParameter(parameterID: .hapticSharpness, value: b.sharp)]
+                return b.long > 0 ? CHHapticEvent(eventType: .hapticContinuous, parameters: p, relativeTime: b.at, duration: b.long) : CHHapticEvent(eventType: .hapticTransient, parameters: p, relativeTime: b.at)
+            }, parameters: [])
+        }
+
+        /// Whether it is taken care of.
+        func play(_ s: Sense) -> Bool {
+            guard isReady else {
+                // It may have been stopped by a call or the microphone; the next key finds it running again.
+                wake()
+                return false
+            }
+            line.async {
+                guard let p = self.players[s] else { return }
+                do { try p.start(atTime: CHHapticTimeImmediate) } catch {
+                    self.tries += 1
+                    self.lost("\((error as NSError).code)")
+                }
+            }
+            return true
+        }
+    }
+
+    /// Without the engine: the phone's ready-made taps. They cannot follow each other closely, so of a touch only its strongest beat is played.
+    @MainActor
+    private final class Plain {
+        private var motors: [Int: UIImpactFeedbackGenerator] = [:]
+        private lazy var ticker = UISelectionFeedbackGenerator()
+        private lazy var news = UINotificationFeedbackGenerator()
+
+        private func tap(_ b: Beat) {
+            let style: UIImpactFeedbackGenerator.FeedbackStyle = b.sharp > 0.66 ? .rigid : b.sharp > 0.4 ? .light : b.sharp > 0.12 ? .heavy : .soft
+            let m = motors[style.rawValue] ?? UIImpactFeedbackGenerator(style: style)
+            motors[style.rawValue] = m
+            m.impactOccurred(intensity: CGFloat(min(1, b.force * 1.15)))
+            m.prepare()
+        }
+
+        func play(_ s: Sense, _ beats: [Beat]) {
+            switch s {
+            case .pass, .step:
+                ticker.selectionChanged()
+                return ticker.prepare()
+            case .done: return news.notificationOccurred(.success)
+            case .wrong: return news.notificationOccurred(.error)
+            default: break
+            }
+            if let b = beats.filter({ $0.at < 0.05 }).max(by: { $0.force < $1.force }) { tap(b) }
+            guard s != .grab, s != .back, let next = beats.first(where: { $0.at >= 0.06 }) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + next.at) { [weak self] in MainActor.assumeIsolated { self?.tap(next) } }
         }
     }
 }

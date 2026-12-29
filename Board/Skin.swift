@@ -142,6 +142,15 @@ final class Skin {
         put(CGRect(x: wide - c, y: 0, width: c, height: high), CGRect(x: all.maxX - e, y: all.minY, width: e, height: all.height))
     }
 
+    /// Whether a letter key hides what lies under it. Some looks have their keys in the ground, and others are of glass.
+    private(set) lazy var isSolid: Bool = {
+        guard let i = art["let0"], let one = i.cropping(to: CGRect(x: i.width / 2, y: i.height / 2, width: 1, height: 1)) else { return false }
+        var dot = [UInt8](repeating: 0, count: 4)
+        let c = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        c?.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return dot[3] > 240
+    }()
+
     /// The colours of its lamps.
     var light: Light? { spec.light }
 
@@ -275,6 +284,11 @@ final class Ground: UIView {
         sheet.cornerRadius = framed ? 17 : 0
         sheet.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
         outline.frame = bounds
+        outline.path = Self.outline(bounds, corners).cgPath
+        CATransaction.commit()
+    }
+
+    static func outline(_ bounds: CGRect, _ corners: (top: CGFloat, bottom: CGFloat)) -> UIBezierPath {
         let r = bounds.insetBy(dx: 2.5, dy: 0), a = corners.top, b = corners.bottom
         let p = UIBezierPath()
         p.move(to: CGPoint(x: r.minX, y: r.minY + a))
@@ -283,7 +297,6 @@ final class Ground: UIView {
         p.addArc(withCenter: CGPoint(x: r.maxX - b, y: r.maxY - b), radius: b, startAngle: 0, endAngle: 0.5 * .pi, clockwise: true)
         p.addArc(withCenter: CGPoint(x: r.minX + b, y: r.maxY - b), radius: b, startAngle: 0.5 * .pi, endAngle: .pi, clockwise: true)
         p.close()
-        outline.path = p.cgPath
-        CATransaction.commit()
+        return p
     }
 }

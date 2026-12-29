@@ -44,7 +44,7 @@ class PageView: UIView, Dressed {
     func dress() { back.tintColor = Palette.text }
 
     /// A flat key with words on it.
-    static func key(_ title: String, _ size: CGFloat = 16, chosen: Bool = false, _ act: @escaping () -> Void) -> UIButton {
+    static func key(_ title: String, _ size: CGFloat = 16, chosen: Bool = false, felt: Bool = true, _ act: @escaping () -> Void) -> UIButton {
         var c = UIButton.Configuration.plain()
         c.title = title
         c.baseForegroundColor = chosen ? Palette.onAccent : Palette.ink
@@ -58,7 +58,7 @@ class PageView: UIView, Dressed {
             return a
         }
         let b = UIButton(configuration: c, primaryAction: UIAction { _ in act() })
-        b.addAction(UIAction { _ in Feel.shared.hit(.turn) }, for: .touchDown)
+        if felt { b.addAction(UIAction { _ in Feel.shared.hit(.turn) }, for: .touchDown) }
         return b
     }
 

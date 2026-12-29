@@ -240,6 +240,7 @@ final class KeyboardVC: UIInputViewController {
         isFresh = false
         // The phone may have gone dark in the meantime.
         board.lightUp()
+        Feel.shared.wake()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         (change, failure, swiped, mended, offer) = (nil, nil, nil, nil, Clips.shared.offer)
         (fixes, options, quick, looking) = ([], [], [], false)
@@ -284,6 +285,8 @@ final class KeyboardVC: UIInputViewController {
             if pcm.count > 10_000 { Self.said = (pcm, interprets, Date(), "لم يُكتب ما قلته") }
         }
         recorder.cool()
+        // The next one may be up already.
+        if !Self.living.contains(where: { $0.vc !== self && $0.vc?.isUp == true }) { Feel.shared.rest() }
         speaker.stop()
         waiting?.cancel()
         asking?.cancel()
@@ -1558,7 +1561,7 @@ final class KeyboardVC: UIInputViewController {
         let isLook = t == .looks
         let v = LooksView(t, script: script, now: .init(theme: teaching.theme, sound: teaching.sound, loud: teaching.loud, motion: teaching.motion, shade: teaching.shade, touch: teaching.touch, force: teaching.force)) { [weak self] w in
             guard let self else { return }
-            let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud, felt = w.touch != self.teaching.touch || w.force != self.teaching.force
+            let other = w.sound != self.teaching.sound || w.loud != self.teaching.loud, forced = w.force != self.teaching.force, felt = forced || w.touch != self.teaching.touch
             var t = self.teaching
             // Another look at once, and with every tap on it.
             if isLook, w.theme == Theme.any, w.shade == t.shade { self.dressed = "" }
@@ -1569,7 +1572,8 @@ final class KeyboardVC: UIInputViewController {
             if !t.key.isEmpty { Self.aside.async { Vault.write(t) } }
             if felt {
                 Feel.shared.load(self.full ? w.touch : "", force: w.force, sound: w.sound)
-                Feel.shared.show()
+                // A key has been felt already when it is chosen; the strength has not.
+                if forced { DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { MainActor.assumeIsolated { Feel.shared.hit(.letter) } } }
             }
             guard other else { return }
             Clicker.shared.load(self.full ? w.sound : "", loud: w.loud) {
@@ -1577,6 +1581,11 @@ final class KeyboardVC: UIInputViewController {
                 Feel.shared.hit(.letter)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { MainActor.assumeIsolated { Clicker.shared.play(.letter("ا"), down: false); Feel.shared.hit(.up) } }
             }
+        }
+        v.onTry = { [weak self] id, down in
+            guard let self, self.full else { return }
+            if down { Feel.shared.load(id, force: self.teaching.force, sound: self.teaching.sound) }
+            Feel.shared.hit(down ? .letter : .up)
         }
         v.onShow = { [weak self, weak v] r, letter in if let self, let v { self.board.show(at: v.convert(r, to: self.board), letter: letter) } }
         return v

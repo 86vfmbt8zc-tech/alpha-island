@@ -808,7 +808,7 @@ final class LookTest: XCTestCase {
         guard text.isEmpty else { return XCTFail("not our keyboard") }
         type("سلام ")
         more.tap(); sleep(1); allowPaste(); tab(6).tap(); sleep(1); shot("v-page")
-        for t in ["typer", "mech", "soft", "deep", "crisp", "iphone"] {
+        for t in ["typer", "switch", "rubber", "metal"] {
             app.buttons["touch.\(t)"].firstMatch.tap(); sleep(1); shot("v-\(t)")
             more.tap(); sleep(1); type("نمشي "); delete.tap(); key("ا").press(forDuration: 1); enter.tap(); sleep(1)
             more.tap(); sleep(1); tab(6).tap(); sleep(1)
@@ -819,6 +819,28 @@ final class LookTest: XCTestCase {
         more.tap(); sleep(1); tab(6).tap(); sleep(1); app.buttons["touch.own"].firstMatch.tap(); sleep(1); more.tap(); sleep(1)
         at(230, row(3)).press(forDuration: 1.2); sleep(1); delete.press(forDuration: 4)
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("v-app")
+    }
+
+    /// The key that springs out of its place, the letters hidden under it, and the light that writes what was said: for the film.
+    func testPop() {
+        let list = look == "dark" ? [("tw-marble", "2"), ("tw-royal", "1"), ("marble", "1")] : [("door", "1"), ("glass", "2"), ("apple", "1"), ("tw-pearl", "1")]
+        for (i, (t, shade)) in list.enumerated() {
+            if i == 0 { open(["-lawha.theme", t, "-lawha.shade", shade]) } else {
+                app.launchArguments = ["-lawha.key", "test-key", "-lawha.theme", t, "-lawha.shade", shade]
+                app.launch()
+                app.buttons["تركيب المفتاح والتجربة"].firstMatch.tap()
+                _ = field.waitForExistence(timeout: 20)
+            }
+            reachOurs(); sleep(1); clearField()
+            let n = "o-\(t)"
+            for c in "سلام" { key(String(c)).press(forDuration: 0.16) }
+            expect("typed in \(t)", "سلام"); clearField()
+            key("ا").press(forDuration: 0.9, thenDragTo: at(250, 700), withVelocity: 90, thenHoldForDuration: 0.5); shot("\(n)-taken")
+            digitKey(3).press(forDuration: 1); key("ض").press(forDuration: 0.4); key("ج").press(forDuration: 0.4)
+            clearField()
+            mic.tap(); sleep(3); mic.tap(); usleep(700_000); shot("\(n)-writes"); sleep(1); shot("\(n)-written"); sleep(6); clearField()
+            if i == 0 { scriptButton.tap(); sleep(1); at(111.8, row(0)).press(forDuration: 1.4); sleep(1); scriptButton.tap(); sleep(1) }
+        }
     }
 
     /// The silk that shows the voice, in the colours of each look.

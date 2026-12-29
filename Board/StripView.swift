@@ -244,6 +244,7 @@ final class StripView: UIView {
     private let picture = UIImageView()
     private let wave = WaveView()
     private let runner = Runner()
+    private let quill = Quill()
     private var wordButtons: [UIButton] = []
     private var dividers: [UIView] = []
 
@@ -327,11 +328,11 @@ final class StripView: UIView {
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.75
         label.lineBreakMode = .byTruncatingTail
-        for v in [label, wave, picture, caption, runner] { v.isUserInteractionEnabled = false }
+        for v in [label, wave, picture, caption, runner, quill] { v.isUserInteractionEnabled = false }
         plate.isUserInteractionEnabled = false
         plate.layer.cornerRadius = Metrics.corner
         plate.layer.cornerCurve = .continuous
-        for v in [plate, middle, label, caption, picture, wave, runner] + wordButtons + dividers + tongueKeys + [first, second, mic, scriptKey, voice, lang, live, more, cancel] { addSubview(v) }
+        for v in [plate, middle, label, caption, picture, wave, runner, quill] + wordButtons + dividers + tongueKeys + [first, second, mic, scriptKey, voice, lang, live, more, cancel] { addSubview(v) }
 
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
         hold.minimumPressDuration = 0.32
@@ -446,7 +447,7 @@ final class StripView: UIView {
         }
         show = s
         // Between the tools and the words the strip fades; from word to word it must not.
-        if tools != showsTools { fade() }
+        if tools != showsTools || kind == 4 && wave.isHidden == false { fade() }
         refresh()
     }
 
@@ -546,9 +547,9 @@ final class StripView: UIView {
             label.font = .systemFont(ofSize: 16, weight: .medium)
             middle.isEnabled = true
         case .busy(let t):
+            // Read out as before; what is seen of it is written by the light.
             label.text = t
-            label.textColor = Palette.dim
-            runner.runs = true
+            label.isHidden = true
         case .undo(let t, let under, let speaks):
             lend(first, "تراجع")
             if speaks { lend(second, "اسمعها", icon: "speaker.wave.2", look: .strong) }
@@ -611,6 +612,7 @@ final class StripView: UIView {
             }
         }
         middle.accessibilityLabel = isListening ? "يسمعك" : label.text
+        if case .busy(let t) = show { quill.say(t) } else { quill.say(nil) }
     }
 
     private func fill(_ list: [Word]) {
@@ -691,6 +693,7 @@ final class StripView: UIView {
         if case .live = show { plate.frame = band(cells(1, 3)) }
         label.frame = band(room).insetBy(dx: 4, dy: 0)
         runner.frame = CGRect(x: room.minX, y: top + h - 2, width: room.width, height: 2.5)
+        quill.frame = band(room)
         if case .listening(let into) = show {
             // The language stands where the lines come together, at their beginning.
             let words: CGFloat = into == nil ? 0 : 54

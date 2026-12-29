@@ -5,6 +5,7 @@ that it asks, reads the answer and writes it in the right place. It says nothing
 """
 import base64
 import json
+import os
 import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -109,6 +110,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+        if any("text" not in p for p in parts):
+            time.sleep(float(os.environ.get("HEAR", "0")))  # long enough to see how the words are waited for
         if '"fixes"' in system:
             time.sleep(0.9)  # as long as the real one takes, so that the waiting can be seen
         out = answer(system, parts)

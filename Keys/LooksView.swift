@@ -15,6 +15,8 @@ final class LooksView: PageView {
     private let change: (Wear) -> Void
     /// Shows the move over the button that chose it.
     var onShow: ((CGRect, String) -> Void)?
+    /// A touch is tried: the key that names it goes down, or up.
+    var onTry: ((String, Bool) -> Void)?
     private var began = false
 
     init(_ part: Tab, script: Script, now: Wear, _ change: @escaping (Wear) -> Void) {
@@ -85,8 +87,11 @@ final class LooksView: PageView {
             return k
         }
         touches = part != .touch ? [] : Touch.all.map { t in
-            let k = Self.key(t.name, 15, chosen: t.id == now.touch) { [weak self] in self?.put { $0.touch = t.id } }
+            let k = Self.key(t.name, 15, chosen: t.id == now.touch, felt: false) { [weak self] in self?.put { $0.touch = t.id } }
             k.accessibilityIdentifier = "touch.\(t.id.isEmpty ? "none" : t.id)"
+            // The key is its own sample: it is felt as it goes down and as it comes up, as often as it is pressed.
+            k.addAction(UIAction { [weak self] _ in self?.onTry?(t.id, true) }, for: .touchDown)
+            k.addAction(UIAction { [weak self] _ in self?.onTry?(t.id, false) }, for: [.touchUpInside, .touchUpOutside])
             return k
         }
         for k in moves + sounds + touches { addSubview(k) }
@@ -117,9 +122,9 @@ final class LooksView: PageView {
         for (i, k) in sounds.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
         place(level, 3, 4, 1, 4, 6, span: 3)
         level.frame = level.frame.insetBy(dx: 0, dy: 3)
-        for (i, k) in touches.enumerated() { place(k, i / 4, 3, i % 4, 4, 6) }
-        place(force, 2, 3, 0, 1, 6)
-        force.frame = force.frame.insetBy(dx: 0, dy: max(3, (force.frame.height - 40) / 2))
+        for (i, k) in touches.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
+        place(force, 3, 4, 0, 1, 6)
+        force.frame = force.frame.insetBy(dx: 0, dy: max(3, (force.frame.height - 36) / 2))
         // Two rows of looks under light and dark. The last ones in sight are cut, which says that there are more.
         shade.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: 30)
         looks.frame = CGRect(x: 0, y: r.minY + 37, width: w, height: r.height - 37)

@@ -28,6 +28,7 @@ enum Pulse {
                         (now.stalls, now.worst) = (now.stalls + old.stalls, max(now.worst, old.worst))
                     }
                     now.version = version
+                    now.feel = Feel.shared.state
                     keep()
                 }
             }
@@ -36,6 +37,7 @@ enum Pulse {
 
     static func down() {
         now.up = false
+        now.feel = Feel.shared.state
         keep()
     }
 
@@ -47,9 +49,10 @@ enum Pulse {
         // Much later means that the phone slept, not that the keyboard did.
         if late > 0.35, late < 20 { (now.stalls, now.worst) = (now.stalls + 1, max(now.worst, late)) }
         now.most = max(now.most, Health.used)
+        now.feel = Feel.shared.state
         let left = Health.left
         if let left { now.least = min(now.least ?? left, left) }
-        if let w = written, now.most - w.most > 2 || now.stalls != w.stalls || (w.least ?? 999) - (now.least ?? 999) > 2 { keep() }
+        if let w = written, now.feel != w.feel || now.most - w.most > 2 || now.stalls != w.stalls || (w.least ?? 999) - (now.least ?? 999) > 2 { keep() }
         #if DEBUG
         NSLog("lawha memory %.1f MB, left %.1f, late %.2f", Health.used, left ?? -1, late)
         #endif
