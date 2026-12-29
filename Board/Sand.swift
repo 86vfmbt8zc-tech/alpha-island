@@ -1,4 +1,3 @@
-import CoreText
 import UIKit
 
 /// Letters that fall to sand: the one that has just been deleted, and all of them while the space bar moves the cursor.
@@ -261,80 +260,5 @@ final class Sand: UIView {
             points.removeLast(points.count - most)
         }
         return (image, points)
-    }
-}
-
-/// The text round the cursor, large and still over the empty keys: the finger hides nothing, and the app may be far away.
-@MainActor
-final class Loupe: UIView {
-    private var line: CTLine?, wanted: CGFloat = 0, shown: CGFloat = 0
-    private var link: CADisplayLink?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isOpaque = false
-        isUserInteractionEnabled = false
-        alpha = 0
-        contentScaleFactor = 2
-        layer.contentsFormat = .RGBA8Uint
-        layer.cornerRadius = 22
-        layer.masksToBounds = true
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    /// The cursor stands still in the middle, and the text slides under it.
-    func show(_ l: CTLine, at x: CGFloat) {
-        if l !== line { shown = x }
-        (line, wanted) = (l, x)
-        setNeedsDisplay()
-        guard link == nil else { return }
-        link = CADisplayLink(target: Beat(self), selector: #selector(Beat.tick(_:)))
-        link?.add(to: .main, forMode: .common)
-        UIView.animate(withDuration: 0.2, delay: 0.12) { self.alpha = 1 }
-    }
-
-    func leave() {
-        link?.invalidate()
-        link = nil
-        UIView.animate(withDuration: 0.18, animations: { self.alpha = 0 }) { _ in self.removeFromSuperview() }
-    }
-
-    private final class Beat: NSObject {
-        weak var loupe: Loupe?
-        init(_ l: Loupe) { loupe = l }
-        @objc func tick(_ l: CADisplayLink) {
-            MainActor.assumeIsolated { if let loupe { loupe.step() } else { l.invalidate() } }
-        }
-    }
-
-    private func step() {
-        guard abs(shown - wanted) > 0.2 else { return }
-        shown += (wanted - shown) * 0.4
-        setNeedsDisplay()
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let x = UIGraphicsGetCurrentContext(), let line else { return }
-        // Solid: the words must not mix with the keys behind them.
-        let plain: CGFloat = traitCollection.userInterfaceStyle == .dark ? 0.13 : 1
-        let ground = Palette.theme.key.map { k -> UIColor in
-            let m = Palette.theme.isDark ? 0.62 : 1
-            return UIColor(red: k[0] * m, green: k[1] * m, blue: k[2] * m, alpha: 0.97)
-        } ?? UIColor(white: plain, alpha: 0.97)
-        ground.setFill()
-        x.fill(bounds)
-        x.saveGState()
-        x.translateBy(x: bounds.midX - shown, y: bounds.midY + Steer.size * 0.34)
-        x.scaleBy(x: 1, y: -1)
-        x.textMatrix = .identity
-        x.textPosition = .zero
-        x.setFillColor(Palette.ink.resolvedColor(with: traitCollection).cgColor)
-        CTLineDraw(line, x)
-        x.restoreGState()
-        let blue = UIColor.systemBlue.resolvedColor(with: traitCollection)
-        x.setShadow(offset: .zero, blur: 9, color: blue.cgColor)
-        blue.setFill()
-        UIBezierPath(roundedRect: CGRect(x: bounds.midX - 1.4, y: bounds.midY - 25, width: 2.8, height: 50), cornerRadius: 1.4).fill()
     }
 }
