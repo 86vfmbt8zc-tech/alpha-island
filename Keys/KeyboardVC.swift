@@ -702,10 +702,11 @@ final class KeyboardVC: UIInputViewController {
 
     /// The details he has filled in lately. Many forms on the web do not say what a field is for, but they all ask in much the same order.
     private var filled: (kinds: [String], at: Date)?
+    private var fillsForm: Bool { filled.map { Date().timeIntervalSince($0.at) < 90 } ?? false }
 
     /// What a form with no word about its next field most likely wants there.
     private var nextInForm: [String]? {
-        guard let f = filled, let last = f.kinds.last, Date().timeIntervalSince(f.at) < 90, (textDocumentProxy.textContentType ?? nil) == nil, !isPrivate, !isSearchOrAddress,
+        guard fillsForm, let f = filled, let last = f.kinds.last, (textDocumentProxy.textContentType ?? nil) == nil, !isPrivate, !isSearchOrAddress,
               textDocumentProxy.returnKeyType != .send, let i = Mine.kinds.firstIndex(of: last == "address" ? "city" : last) else { return nil }
         let done = f.kinds + (f.kinds.contains("name") ? ["first", "last"] : f.kinds.contains("last") || f.kinds.contains("first") ? ["name"] : [])
         let next = Mine.kinds[(i + 1)...].filter { !done.contains($0) && !details($0).isEmpty }.prefix(2)
@@ -716,7 +717,8 @@ final class KeyboardVC: UIInputViewController {
     private var begun: Option? {
         let b = editor.before
         guard b.count > 2, editor.after.isEmpty, b.last?.isWhitespace == false, textDocumentProxy.isSecureTextEntry != true else { return nil }
-        for k in Mine.kinds {
+        // A name or a town may as well be the beginning of a message, so those are for forms only.
+        for k in fillsForm ? Mine.kinds : ["mail", "phone", "site", "company"] {
             if let d = details(k).first(where: { $0.count > b.count && $0.lowercased().hasPrefix(b.lowercased()) }) {
                 return Option(title: d, gone: b.count, add: d, firm: true, kind: k)
             }
@@ -901,8 +903,7 @@ final class KeyboardVC: UIInputViewController {
 
     private func take(_ o: Option) {
         if let k = o.kind {
-            let lately = filled.map { Date().timeIntervalSince($0.at) < 90 } ?? false
-            filled = ((lately ? filled!.kinds.filter { $0 != k } : []) + [k], Date())
+            filled = ((fillsForm ? filled?.kinds ?? [] : []).filter { $0 != k } + [k], Date())
         }
         // The word as it stands: finished as with the space bar.
         if o.add == " " { rememberWord() }
