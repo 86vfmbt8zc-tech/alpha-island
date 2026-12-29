@@ -30,6 +30,24 @@ enum Glyph {
         }
     }
 
+    /// An Arabic letter in the shape it has inside a word, from the baseline upwards: it is set between two others, and those are left out.
+    static func shape(_ s: String, _ joined: (before: Bool, after: Bool), _ font: UIFont) -> CGPath {
+        let first = joined.before ? 1 : 0, own = first..<first + s.utf16.count, all = CGMutablePath()
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: (joined.before ? "ب" : "") + s + (joined.after ? "ب" : ""), attributes: [.font: font]))
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let n = CTRunGetGlyphCount(run)
+            guard n > 0, let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            var glyphs = [CGGlyph](repeating: 0, count: n), places = [CGPoint](repeating: .zero, count: n), from = [CFIndex](repeating: 0, count: n)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &places)
+            CTRunGetStringIndices(run, CFRange(), &from)
+            for i in 0..<n where own.contains(from[i]) {
+                if let p = CTFontCreatePathForGlyph(font as! CTFont, glyphs[i], nil) { all.addPath(p, transform: CGAffineTransform(translationX: places[i].x, y: places[i].y)) }
+            }
+        }
+        return all
+    }
+
     static let circle = "\u{25CC}"
 
     /// Asked of the first scalar: a circle and its mark count as one character.

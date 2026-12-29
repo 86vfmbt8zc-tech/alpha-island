@@ -328,6 +328,19 @@ final class LookTest: XCTestCase {
         note("\(lines.first?.contains("ب") == true && lines.count == 2 ? "ok  " : "FAIL") into the line above: «\(text)»")
         XCTAssertTrue(lines.first?.contains("ب") == true && lines.count == 2, "into the line above")
         steer(-200, 900); steer(-200, 900); clearField()
+        // A longer one on three rows: up a row, and another finger that shows the place.
+        type("نجي بعد ساعة نشوفك في القهوة"); sleep(1)
+        at(190, row(3)).press(forDuration: 1.6, thenDragTo: at(190, row(3) - 34), withVelocity: 60, thenHoldForDuration: 0.8); sleep(1)
+        key("ب").tap(); sleep(1)
+        let up = text
+        note("\(up.hasSuffix("في القهوة") && up.count == 29 ? "ok  " : "FAIL") up a row: «\(up)»")
+        XCTAssertTrue(up.hasSuffix("في القهوة") && up.count == 29, "up a row")
+        _ = HoldAndTap(at(190, row(3)).screenPoint, at(425, row(0)).screenPoint); sleep(1)
+        key("ب").tap(); sleep(1)
+        note("\(text.prefix(2).contains("ب") ? "ok  " : "FAIL") another finger shows the place: «\(text)»")
+        XCTAssertTrue(text.prefix(2).contains("ب"), "another finger shows the place")
+        for _ in 0..<3 { steer(-200, 900) }
+        clearField()
         // For the film: letters that fall to sand, one by one and in a row.
         type("نحبكم"); sleep(1)
         for _ in 0..<2 { delete.tap(); sleep(1) }

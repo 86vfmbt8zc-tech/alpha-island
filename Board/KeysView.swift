@@ -7,7 +7,8 @@ enum Act: Equatable {
     /// Enter held down: a new line, whatever Enter does here.
     case newLine
     /// The space bar is held and moves the cursor: how far to the right, and when, by the clock of the touches.
-    case grab, drag(CGFloat, TimeInterval), letGo
+    /// How far down comes second; another finger may show the place at once, see `Sheet`.
+    case grab, drag(CGFloat, CGFloat, TimeInterval), jump(Int), letGo
     /// A swipe over the letters, as the words it may be, likeliest first.
     case words([String])
     /// The key just typed was the beginning of something else: a swipe, a held key, a finger on its way to the next one.
@@ -83,13 +84,61 @@ final class KeyCell: UIView {
     /// While the space bar moves the cursor, Apple empties the keys.
     var isBlank = false { didSet { setNeedsDisplay() } }
 
+    /// A letter of the text that lies on the key in place of its own, see `Sheet`.
+    struct Guest: Equatable {
+        let text: String
+        /// Whether it joins the letter before it and the one after it.
+        var before = false, after = false
+        /// In the word the cursor is in.
+        var bright = true
+    }
+    var guest: Guest? { didSet { if guest != oldValue { setNeedsDisplay() } } }
+
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        if let skin = Palette.skin { return isBlank ? () : write(skin, in: ctx) }
-        (isBlank ? Palette.keyEmpty : isDown ? Palette.keyDown : Palette.key).setFill()
-        UIBezierPath(roundedRect: bounds, cornerRadius: Metrics.corner).fill()
+        if let skin = Palette.skin {
+            if let guest { write(guest, in: ctx) } else if !isBlank { write(skin, in: ctx) }
+            return
+        }
+        let face = UIBezierPath(roundedRect: bounds, cornerRadius: Metrics.corner)
+        (isBlank && guest?.bright != true ? Palette.keyEmpty : isDown && guest == nil ? Palette.keyDown : Palette.key).setFill()
+        face.fill()
+        if let guest {
+            if isDown {
+                Palette.accent.withAlphaComponent(0.4).setFill()
+                face.fill()
+            }
+            return write(guest, in: ctx)
+        }
         if isBlank { return }
         writePlain(in: ctx)
+    }
+
+    private func write(_ g: Guest, in ctx: CGContext) {
+        let k = bounds.height / 45, sign = !g.text.contains { $0.isLetter || $0.isNumber }
+        var c = CGPoint(x: bounds.midX, y: bounds.midY)
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setAlpha(g.bright ? 1 : 0.62)
+        if let skin = Palette.skin {
+            c.y += skin.drop(kind, isDown) * bounds.height / (kind == .num ? Metrics.numberKey : 45)
+            if !sign {
+                return skin.write(g.text, joined: (g.before, g.after), skin.size(kind, letter: true) * bounds.height / (kind == .num ? Metrics.numberKey : 45), at: c, room: min(skin.fit, bounds.width - 4),
+                                  ink: skin.ink(kind, isDown), kind: kind, down: isDown, in: ctx)
+            }
+        }
+        let ink = Palette.skin?.ink(kind, isDown) ?? Palette.ink
+        if g.before || g.after {
+            let shape = Glyph.shape(g.text, (g.before, g.after), .systemFont(ofSize: Metrics.letter * k)), box = shape.boundingBoxOfPath
+            var place = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: c.x - box.midX, ty: 29 * k)
+            guard !shape.isEmpty, let p = shape.copy(using: &place) else { return }
+            ctx.addPath(p)
+            ctx.setFillColor(ink.cgColor)
+            ctx.fillPath()
+        } else {
+            let latin = Metrics.isLatin(g.text), t = Metrics.text(g.text, latin ? .english : .arabic)
+            Glyph.draw(g.text, size: t.size * k, script: latin ? .english : .arabic, center: c.x, baseline: c.y + (t.baseline - 22.5) * k, color: ink, in: ctx)
+        }
     }
 
     private func writePlain(in ctx: CGContext) {
@@ -148,9 +197,9 @@ final class KeyCell: UIView {
     }
 
     /// Where its ink lies in the view it is in, for a letter that falls to sand.
-    func ink(_ most: Int) -> [CGPoint] {
+    func ink(_ most: Int, of guest: Guest? = nil) -> [CGPoint] {
         let found = Sand.stamp(Int(bounds.width.rounded(.up)), Int(bounds.height.rounded(.up)), scale: 1, most: most) {
-            if let skin = Palette.skin { write(skin, in: $0) } else { writePlain(in: $0) }
+            if let guest { write(guest, in: $0) } else if let skin = Palette.skin { write(skin, in: $0) } else { writePlain(in: $0) }
         }
         return (found?.1 ?? []).map { CGPoint(x: frame.minX + $0.x, y: frame.minY + $0.y) }
     }
@@ -332,6 +381,9 @@ final class KeysView: UIView {
             addSubview(v)
         }
         catcher.layer.mask = shine
+        caret.isHidden = true
+        caret.zPosition = 5
+        layer.addSublayer(caret)
         rebuild()
         addSubview(trail)
     }
@@ -643,6 +695,15 @@ final class KeysView: UIView {
         // A finger whose leaving was never told must not hold anything up.
         for (old, p) in presses where old.phase == .ended || old.phase == .cancelled { drop(old, p) }
         for t in touches {
+            // While one finger moves the cursor, another may show it where to go.
+            if sheet != nil, let one = presses.values.first(where: { $0.mode == .cursor }) {
+                if let k = stop(near: t.location(in: self)) {
+                    one.steps += 1
+                    tapper?.impactOccurred(intensity: 0.7)
+                    act?(.jump(k))
+                }
+                continue
+            }
             // The next finger is down before the last one is up: finish the last one now, in order. A finger that rolled
             // off its key counts too: quick typing must not lose a letter or a space because of it.
             for (old, p) in presses where p.mode == .tap || p.mode == .swipe { finish(old, p, at: old.location(in: self)) }
@@ -808,6 +869,7 @@ final class KeysView: UIView {
 
     /// While the space bar moves the cursor the keys are empty. Their letters fall, the nearest to the finger first.
     private func empty(from p: CGPoint) {
+        held = p
         let cells = Array(rows.joined())
         fallen = []
         falls += 1
@@ -832,7 +894,9 @@ final class KeysView: UIView {
     private func fill() {
         falls += 1
         let (now, cells) = (falls, fallen)
-        fallen = []
+        (fallen, sheet, coming) = ([], nil, [])
+        caret.isHidden = true
+        rows.joined().forEach { $0.guest = nil }
         sand?.follow(nil)
         guard let sand, !cells.isEmpty, window != nil, !isHidden else { return rows.joined().forEach { $0.isBlank = false } }
         cells.forEach { sand.gather($0.ink) }
@@ -848,6 +912,120 @@ final class KeysView: UIView {
     private func refill() {
         guard !presses.values.contains(where: { $0.mode == .cursor }) else { return }
         for c in rows.joined() where c.isBlank { c.isBlank = false }
+    }
+
+    // MARK: The text on the keys
+
+    private var sheet: Sheet?, standing = 0
+    private let caret = CALayer()
+    /// Where the finger was when it began to move the cursor.
+    private var held = CGPoint.zero
+    /// Keys whose letter of the text is still on its way out of the sand.
+    private var coming: Set<ObjectIdentifier> = []
+    /// The keys with letters on them in the four upper rows.
+    private var places: [[KeyCell]] { rows.prefix(4).map { $0.filter { $0.cap.letter != nil } } }
+    /// How many letters of a text each of these rows takes.
+    var sizes: [Int] { places.map(\.count) }
+
+    /// Lays the text on the empty keys, with the cursor at one of its stops. It has come from another stop, or it is there for the first time.
+    func spread(_ s: Sheet, at k: Int, from: Int?) {
+        guard s.stops.indices.contains(k), presses.values.contains(where: { $0.mode == .cursor }) else { return }
+        let first = sheet == nil, page = s.page(s.stops[k].row), turned = !first && sheet.map { $0.page($0.stops[standing].row) } != page
+        (sheet, standing) = (s, k)
+        let cells = places
+        if first, let sand { arrive(cells, page, sand) }
+        dress(cells)
+        if let from, !turned, s.stops.indices.contains(from) {
+            // The keys the cursor passes go down, as if someone typed them.
+            let a = min(s.stops[from].at, s.stops[k].at), b = max(s.stops[from].at, s.stops[k].at)
+            let passed = s.tiles.filter { $0.at >= a && $0.at < b && s.page($0.row) == page }
+            for t in passed.count > 6 ? passed.suffix(1) : passed[...] {
+                guard let c = key(of: t, in: cells) else { continue }
+                c.isDown = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { [weak c] in MainActor.assumeIsolated { c?.isDown = false } }
+            }
+        }
+        place(slides: !first && !turned && from.map { s.stops.indices.contains($0) && s.stops[$0].row == s.stops[k].row } == true, cells)
+    }
+
+    private func key(of t: Sheet.Tile, in cells: [[KeyCell]]) -> KeyCell? {
+        guard let row = sheet.map({ $0.keys(t.row) }), cells.indices.contains(row), cells[row].indices.contains(t.column) else { return nil }
+        return cells[row][t.column]
+    }
+
+    /// Gives each key its letter of the page the cursor is on; the word the cursor is in stands out.
+    private func dress(_ cells: [[KeyCell]]) {
+        guard let sheet else { return }
+        let s = sheet.stops[standing], page = sheet.page(s.row), word = (sheet.tiles.first { $0.end == s.at } ?? sheet.tiles.first { $0.at == s.at })?.word
+        var guests: [ObjectIdentifier: KeyCell.Guest] = [:]
+        for t in sheet.tiles where sheet.page(t.row) == page {
+            guard let c = key(of: t, in: cells) else { continue }
+            var g = t.guest
+            g.bright = word == nil || t.word == word
+            guests[ObjectIdentifier(c)] = g
+        }
+        for c in cells.joined() where !coming.contains(ObjectIdentifier(c)) { c.guest = guests[ObjectIdentifier(c)] }
+    }
+
+    /// The letters of the text come out of the sand the letters of the keys have fallen to.
+    private func arrive(_ cells: [[KeyCell]], _ page: Int, _ sand: Sand) {
+        guard let sheet else { return }
+        let (now, shift) = (falls, convert(CGPoint.zero, to: sand)), far = max(1, bounds.width)
+        for t in sheet.tiles where sheet.page(t.row) == page {
+            guard let c = key(of: t, in: cells) else { continue }
+            coming.insert(ObjectIdentifier(c))
+            let wait = 0.34 * hypot(c.center.x - held.x, c.center.y - held.y) / far + 0.1
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak c, weak sand] in
+                MainActor.assumeIsolated {
+                    guard let self, let c, self.falls == now else { return }
+                    sand?.gather(c.ink(30, of: t.guest).map { CGPoint(x: $0.x + shift.x, y: $0.y + shift.y) })
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait + Sand.back) { [weak self, weak c] in
+                MainActor.assumeIsolated {
+                    guard let self, let c, self.falls == now else { return }
+                    self.coming.remove(ObjectIdentifier(c))
+                    self.dress(self.places)
+                }
+            }
+        }
+    }
+
+    /// Where a stop lies on the keys.
+    private func point(_ s: Sheet.Stop, _ cells: [[KeyCell]]) -> CGPoint? {
+        guard let n = sheet?.keys(s.row), cells.indices.contains(n), let first = cells[n].first, let last = cells[n].last else { return nil }
+        let row = cells[n], x = s.edge <= 0 ? first.frame.minX - 3.2 : s.edge >= row.count ? last.frame.maxX + 3.2 : (row[s.edge - 1].frame.maxX + row[s.edge].frame.minX) / 2
+        return CGPoint(x: x, y: first.frame.midY)
+    }
+
+    /// The cursor between two keys.
+    private func place(slides: Bool, _ cells: [[KeyCell]]) {
+        guard let s = sheet?.stops[standing], let p = point(s, cells) else { return }
+        let colour = (Palette.skin?.text ?? Palette.accent).resolvedColor(with: traitCollection).cgColor, size = CGSize(width: 3.6, height: (cells[sheet!.keys(s.row)].first?.frame.height ?? 45) + 10)
+        CATransaction.begin()
+        CATransaction.setDisableActions(!slides || caret.isHidden)
+        CATransaction.setAnimationDuration(0.09)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        caret.bounds = CGRect(origin: .zero, size: size)
+        caret.position = p
+        CATransaction.setDisableActions(true)
+        caret.cornerRadius = 1.8
+        caret.backgroundColor = colour
+        caret.shadowColor = colour
+        caret.shadowOpacity = 0.9
+        caret.shadowRadius = 7
+        caret.shadowOffset = .zero
+        caret.shadowPath = CGPath(rect: caret.bounds, transform: nil)
+        caret.isHidden = sheet?.tiles.isEmpty != false
+        CATransaction.commit()
+    }
+
+    /// The place in the text nearest another finger.
+    private func stop(near p: CGPoint) -> Int? {
+        guard let sheet else { return nil }
+        let cells = places, page = sheet.page(sheet.stops[standing].row)
+        let near = sheet.stops.indices.filter { sheet.page(sheet.stops[$0].row) == page }.compactMap { i in point(sheet.stops[i], cells).map { (i, hypot($0.x - p.x, ($0.y - p.y) * 1.6)) } }
+        return near.min { $0.1 < $1.1 }?.0
     }
 
     /// A step of the cursor, to be felt.
@@ -873,12 +1051,12 @@ final class KeysView: UIView {
         case .more:
             if let b = p.bubble { b.select(at: convert(at, to: b)) }
         case .cursor:
-            let dx = at.x - p.origin.x
+            let dx = at.x - p.origin.x, dy = at.y - p.origin.y
             // A finger that only rests there trembles.
-            guard p.steps > 0 || abs(dx) > 2.5 else { return }
+            guard p.steps > 0 || hypot(dx, dy) > 2.5 else { return }
             p.steps += 1
             p.origin = at
-            act?(.drag(dx, t.timestamp))
+            act?(.drag(dx, dy, t.timestamp))
             if let sand { sand.follow(convert(at, to: sand)) }
         case .repeating:
             break

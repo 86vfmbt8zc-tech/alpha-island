@@ -191,8 +191,8 @@ final class Skin {
 
     /// Writes a letter or a word with its middle at a place. Arabic letters hang and rise so differently that they are brought
     /// most of the way to the middle by their own ink; digits and Latin letters share one line.
-    func write(_ s: String, _ given: CGFloat, at c: CGPoint, room: CGFloat, ink: UIColor, kind: Kind, down: Bool, in ctx: CGContext) {
-        func outline(_ size: CGFloat) -> CGPath { Self.outline(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font(size)]))) }
+    func write(_ s: String, joined: (before: Bool, after: Bool) = (false, false), _ given: CGFloat, at c: CGPoint, room: CGFloat, ink: UIColor, kind: Kind, down: Bool, in ctx: CGContext) {
+        func outline(_ size: CGFloat) -> CGPath { joined.before || joined.after ? Glyph.shape(s, joined, font(size)) : Self.outline(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font(size)]))) }
         var size = given
         var shape = outline(size)
         if shape.boundingBoxOfPath.width > room {

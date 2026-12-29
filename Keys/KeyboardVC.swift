@@ -1002,9 +1002,17 @@ final class KeyboardVC: UIInputViewController {
             board.crumble(String(b.suffix(b.count - rest)).trimmingCharacters(in: .whitespacesAndNewlines))
         case .grab:
             guard job == nil else { break }
-            steer = Steer(self) { [weak self] in self?.board.keys.tick() }
-        case .drag(let dx, let t):
-            steer?.drag(dx, t)
+            let s = Steer(self, on: board.keys.sizes) { [weak self] from in
+                guard let self, let s = self.steer else { return }
+                self.board.keys.spread(s.sheet, at: s.k, from: from)
+                if from != nil { self.board.keys.tick() }
+            }
+            steer = s
+            if !s.isEmpty { board.keys.spread(s.sheet, at: s.k, from: nil) }
+        case .drag(let dx, let dy, let t):
+            steer?.drag(dx, dy, t)
+        case .jump(let k):
+            steer?.jump(to: k)
         case .letGo:
             letGo()
         case .enter:
