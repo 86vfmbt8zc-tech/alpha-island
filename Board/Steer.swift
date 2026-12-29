@@ -5,15 +5,10 @@ import UIKit
 /// letter in their own widths, so that Arabic, Latin letters and digits in one sentence all go where the finger goes.
 @MainActor
 final class Steer {
-    /// How large the text is laid out; apps mostly write in 17.
-    static let size: CGFloat = 30
-    private static let toApp: CGFloat = 17 / size
-
     private weak var host: UIInputViewController?
-    /// The place of the cursor, or the text, is another now.
-    private let changed: (_ stepped: Bool) -> Void
+    /// The cursor has made a step.
+    private let stepped: () -> Void
 
-    private(set) var line: CTLine?
     private var text = "", rightToLeft = false
     /// Whether the text goes on over the ends of this line.
     private var more = (before: false, after: false)
@@ -32,10 +27,8 @@ final class Steer {
     private var waits = false
     private var steps = 0
 
-    var x: CGFloat { stops.indices.contains(k) ? stops[k].x : 0 }
-
-    init(_ host: UIInputViewController, _ changed: @escaping (_ stepped: Bool) -> Void) {
-        (self.host, self.changed) = (host, changed)
+    init(_ host: UIInputViewController, _ stepped: @escaping () -> Void) {
+        (self.host, self.stepped) = (host, stepped)
         read()
     }
 
@@ -54,12 +47,8 @@ final class Steer {
         (text, at) = (n.before + n.after, n.before.utf16.count)
         more = (n.more.0, n.more.1)
         rightToLeft = text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x590...0x8FF).contains($0.value) || (0xFB1D...0xFEFC).contains($0.value) } ?? false
-        let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: Self.size, weight: .medium),
-            // The colour is that of the keys at the moment it is drawn.
-            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
-        ]))
-        line = l
+        // Apps mostly write in 17.
+        let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17)]))
         var cuts: Set<Int> = [0], end = 0
         for c in text {
             end += c.utf16.count
@@ -69,7 +58,7 @@ final class Steer {
         func put(_ i: Int, _ x: CGFloat) {
             guard cuts.contains(i), stops.last?.at != i else { return }
             // A thin letter gets as much room as a finger needs.
-            stops.append((i, x, stops.last.map { $0.way + max(7, (x - $0.x) * Self.toApp) } ?? 0))
+            stops.append((i, x, stops.last.map { $0.way + max(7, x - $0.x) } ?? 0))
         }
         var edge: CGFloat = 0
         for r in CTLineGetGlyphRuns(l) as? [CTRun] ?? [] {
@@ -124,7 +113,7 @@ final class Steer {
         #if DEBUG
         NSLog("lawha cursor: stop %d of %d, letter %d of %d, way %.1f, speed %.0f", k, stops.count, at, text.utf16.count, way, speed)
         #endif
-        changed(true)
+        stepped()
     }
 
     private func shift(to i: Int) {
@@ -162,7 +151,7 @@ final class Steer {
         let n = now
         guard n.before + n.after != old || n.before.utf16.count != was else { return }
         read()
-        changed(true)
+        stepped()
     }
 
     // MARK: The end

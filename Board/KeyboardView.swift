@@ -1,4 +1,3 @@
-import CoreText
 import UIKit
 
 /// A page that has colours of the look and can change them where it stands.
@@ -16,7 +15,6 @@ final class KeyboardView: UIView {
     /// What the keys do when they are pressed, besides sinking.
     let motion = Motion()
     private let sky = UIView(), sand = Sand()
-    private var loupe: Loupe?
     /// What covers the keys: the emoji page, or the wallet the owner hands over.
     private(set) var page: UIView?
 
@@ -101,24 +99,6 @@ final class KeyboardView: UIView {
         }
     }
 
-    /// The text round the cursor, large over the upper letters; nil when the cursor has found its place.
-    func magnify(_ line: CTLine?, at x: CGFloat = 0) {
-        guard let line else {
-            loupe?.leave()
-            loupe = nil
-            return
-        }
-        let l = loupe ?? Loupe()
-        if loupe == nil {
-            let top = keys.frame.minY + Metrics.row(0, bounds.width)
-            l.frame = CGRect(x: 14, y: top, width: bounds.width - 28, height: Metrics.pitch(bounds.width) + Metrics.keyHeight(bounds.width))
-            // Over the falling letters, so that the words stay clear.
-            insertSubview(l, aboveSubview: sky)
-            loupe = l
-        }
-        l.show(line, at: x)
-    }
-
     /// Plays the move on the keys nearest the middle, one after the other.
     func demo() {
         for (i, x) in [0.62, 0.38, 0.5].enumerated() {
@@ -154,7 +134,6 @@ final class KeyboardView: UIView {
         if let view { insertSubview(view, belowSubview: sky) } else { keys.show(.letters) }
         motion.rest()
         sand.rest()
-        magnify(nil)
         setNeedsLayout()
     }
 

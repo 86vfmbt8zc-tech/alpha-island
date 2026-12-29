@@ -1002,12 +1002,7 @@ final class KeyboardVC: UIInputViewController {
             board.crumble(String(b.suffix(b.count - rest)).trimmingCharacters(in: .whitespacesAndNewlines))
         case .grab:
             guard job == nil else { break }
-            steer = Steer(self) { [weak self] stepped in
-                guard let self, let s = self.steer, let line = s.line else { return }
-                self.board.magnify(line, at: s.x)
-                if stepped { self.board.keys.tick() }
-            }
-            if !(editor.before + editor.after).isEmpty, let s = steer, let line = s.line { board.magnify(line, at: s.x) }
+            steer = Steer(self) { [weak self] in self?.board.keys.tick() }
         case .drag(let dx, let t):
             steer?.drag(dx, t)
         case .letGo:
@@ -1028,7 +1023,6 @@ final class KeyboardVC: UIInputViewController {
         guard let s = steer else { return }
         s.end()
         steer = nil
-        board.magnify(nil)
         guard s.moved else { return }
         // What was on offer belonged to another place in the text.
         (tail, swiped, spaced, options, looking) = (nil, nil, false, [], false)
