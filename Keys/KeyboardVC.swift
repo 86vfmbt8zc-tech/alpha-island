@@ -1854,7 +1854,8 @@ final class KeyboardVC: UIInputViewController {
     private var isPrivate: Bool {
         if textDocumentProxy.isSecureTextEntry == true || textDocumentProxy.isAddressOrNumber { return true }
         guard let type = textDocumentProxy.textContentType ?? nil else { return false }
-        return [.password, .newPassword, .oneTimeCode, .username, .creditCardNumber].contains(type)
+        // Names and addresses in a form are nobody's to correct or to translate.
+        return [.password, .newPassword, .oneTimeCode, .creditCardNumber].contains(type) || Mine.kind(type) != nil
     }
 
     /// Fields where Enter means «go», not «write this in German».

@@ -313,7 +313,7 @@ final class LookTest: XCTestCase {
         expect("to the end and no further", "سلام عليكبمن")
         steer(200, 900); key("و").tap()
         expect("quickly to the beginning", "وسلام عليكبمن")
-        clearField()
+        steer(-200, 900); clearField()
         type("قل "); scriptButton.tap(); sleep(1); for c in "ok" { latinKey(String(c)).tap() }
         scriptButton.tap(); sleep(1); type(" من")
         expect("two alphabets", "قل ok من")
@@ -327,7 +327,7 @@ final class LookTest: XCTestCase {
         let lines = text.split(separator: "\n").map(String.init)
         note("\(lines.first?.contains("ب") == true && lines.count == 2 ? "ok  " : "FAIL") into the line above: «\(text)»")
         XCTAssertTrue(lines.first?.contains("ب") == true && lines.count == 2, "into the line above")
-        clearField()
+        steer(-200, 900); steer(-200, 900); clearField()
         // For the film: letters that fall to sand, one by one and in a row.
         type("نحبكم"); sleep(1)
         for _ in 0..<2 { delete.tap(); sleep(1) }

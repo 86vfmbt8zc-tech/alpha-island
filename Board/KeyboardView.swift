@@ -43,6 +43,8 @@ final class KeyboardView: UIView {
             if Clicker.shared.isOn { Clicker.shared.play(cap, down: down) } else if down { UIDevice.current.playInputClick() }
         }
         keys.act = { [weak self] a in
+            // The light of the space bar would shine on through the empty keys.
+            if a == .grab { self?.motion.rest() }
             if a == .emoji { self?.showEmoji() } else { self?.act?(a) }
         }
     }
@@ -110,7 +112,8 @@ final class KeyboardView: UIView {
         if loupe == nil {
             let top = keys.frame.minY + Metrics.row(0, bounds.width)
             l.frame = CGRect(x: 14, y: top, width: bounds.width - 28, height: Metrics.pitch(bounds.width) + Metrics.keyHeight(bounds.width))
-            insertSubview(l, belowSubview: sky)
+            // Over the falling letters, so that the words stay clear.
+            insertSubview(l, aboveSubview: sky)
             loupe = l
         }
         l.show(line, at: x)
