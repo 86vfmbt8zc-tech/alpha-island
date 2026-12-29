@@ -46,6 +46,8 @@ final class KeyboardVC: UIInputViewController {
         var guessed = false
         /// More than a word that might follow: it stands beside a translation as well.
         var firm = false
+        /// Which of the owner's details it is, see `Mine`.
+        var kind: String?
     }
     private var options: [Option] = []
     /// A letter has been typed and the words for it are being looked up. What the strip shows meanwhile stays, but does nothing.
@@ -335,11 +337,13 @@ final class KeyboardVC: UIInputViewController {
     override func selectionDidChange(_ textInput: UITextInput?) {
         super.selectionDidChange(textInput)
         editor.reported()
+        steer?.reported()
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         editor.reported()
+        steer?.reported()
         // It reports every key. Looking after it once, when the reports pause, is enough.
         reported?.invalidate()
         reported = .scheduledTimer(withTimeInterval: 0.05, repeats: false) { [weak self] _ in
@@ -351,7 +355,7 @@ final class KeyboardVC: UIInputViewController {
     private func lookAfterHost() {
         guard isUp else { return }
         // Handed over without having gone in between.
-        if Store.script() != script { use(Store.script()) }
+        rightAlphabet()
         followHost()
         takePending()
         // The same keyboard may be handed from one field to the next: what was said belongs to the last one.
@@ -367,8 +371,8 @@ final class KeyboardVC: UIInputViewController {
             }
         }
         if hasGone {
-            // The app reports late, and a line that is being replaced is empty for a moment.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            // The app reports late, and a line that is being replaced is empty for a moment; a long one for longer.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.35, 2 + editor.rewrote.timeIntervalSinceNow)) { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.hasGone else { return }
                     self.forget()
@@ -376,6 +380,8 @@ final class KeyboardVC: UIInputViewController {
                 }
             }
         }
+        // The next field of a form often looks like the last one.
+        if job == nil, change == nil, offers != (seen.isEmpty && own != nil) { idle() }
     }
 
     /// The message has been sent, and what was said about it goes too.
@@ -548,6 +554,7 @@ final class KeyboardVC: UIInputViewController {
 
     /// The strip shows what matters most right now.
     private func idle() {
+        offers = false
         if recorder.isOn || !quick.isEmpty { return }
         if let c = change { return show(.undo(c.note, caption: c.caption, speaks: c.tongue != nil && full)) }
         if let s = Self.said, job == nil, canAsk, !isPrivate {
@@ -557,8 +564,9 @@ final class KeyboardVC: UIInputViewController {
         // What was copied after the last key is what this moment is about.
         let empty = seen.isEmpty, pasted = paste
         if empty, let mine = own, pasted == nil || Date().timeIntervalSince(offeredAt) > 60 {
-            options = mine.map { Option(title: $0, gone: 0, add: $0) }
-            return show(.complete(mine.map { .init(text: $0) }))
+            options = mine
+            offers = true
+            return show(.complete(mine.map { .init(text: $0.title) }))
         }
         if let pasted, empty || offeredAt > lastTyped { return show(pasted) }
         // While the translation is on, the strip is its place, from the first word until the message is sent.
@@ -653,20 +661,69 @@ final class KeyboardVC: UIInputViewController {
     }
     private var apple: Bool?
 
-    /// What the owner has given for a field like this one.
-    private var own: [String]? {
-        let m = teaching.mine
-        var list: [String] = []
-        switch textDocumentProxy.textContentType ?? nil {
-        case .emailAddress?, .username?: list = [m.mail]
-        case .telephoneNumber?: list = [m.phone]
-        case .name?: list = [teaching.name]
-        case .givenName?: list = [String(teaching.name.split(separator: " ").first ?? "")]
-        case .fullStreetAddress?, .streetAddressLine1?: list = [m.address]
-        default: if textDocumentProxy.keyboardType == .emailAddress { list = [m.mail] }
+    /// His details stand on the strip.
+    private var offers = false
+
+    /// What the owner has given for a field like this one, two at most.
+    private var own: [Option]? {
+        var list: [Option] = []
+        if let kind = Mine.kind(textDocumentProxy.textContentType ?? nil) ?? (textDocumentProxy.keyboardType == .emailAddress ? "mail" : nil) {
+            list = details(kind).prefix(2).map { Option(title: $0, gone: 0, add: $0, kind: kind) }
+        } else if let next = nextInForm {
+            list = next.compactMap { k in details(k).first.map { Option(title: $0, gone: 0, add: $0, kind: k) } }
         }
-        list = list.filter { !$0.isEmpty }
         return list.isEmpty ? nil : list
+    }
+
+    /// One of his details in the letters on the keys, the likeliest first: what he wrote in the app, and what came with his copy.
+    private func details(_ kind: String) -> [String] {
+        let m = teaching.mine, names = teaching.name.split(separator: " ").map(String.init)
+        var typed = ""
+        switch kind {
+        case "mail": typed = m.mail
+        case "phone": typed = m.phone
+        case "address", "street": typed = m.address
+        case "name": typed = teaching.name
+        case "first": typed = names.first ?? ""
+        case "last": typed = names.dropFirst().joined(separator: " ")
+        default: break
+        }
+        var known = Mine.get(kind, script)
+        if kind == "address", known.isEmpty, let street = Mine.get("street", script).first {
+            let place = ["zip", "city"].compactMap { Mine.get($0, script).first }.joined(separator: " ")
+            known = [place.isEmpty ? street : street + (script == .arabic ? "، " : ", ") + place]
+        }
+        guard !typed.isEmpty else { return known }
+        guard !Mine.plain.contains(kind) else { return [typed] + known.filter { $0 != typed } }
+        // Words are for the alphabet they were written in, unless there is nothing else.
+        let fits = typed.unicodeScalars.contains { (0x600...0x6FF).contains($0.value) } == (script == .arabic)
+        return known.isEmpty ? [typed] : fits && !known.contains(typed) ? known + [typed] : known
+    }
+
+    /// The details he has filled in lately. Many forms on the web do not say what a field is for, but they all ask in much the same order.
+    private var filled: (kinds: [String], at: Date)?
+    private var fillsForm: Bool { filled.map { Date().timeIntervalSince($0.at) < 90 } ?? false }
+
+    /// What a form with no word about its next field most likely wants there.
+    private var nextInForm: [String]? {
+        guard fillsForm, let f = filled, let last = f.kinds.last, (textDocumentProxy.textContentType ?? nil) == nil, !isPrivate, !isSearchOrAddress,
+              textDocumentProxy.returnKeyType != .send, let i = Mine.kinds.firstIndex(of: last == "address" ? "city" : last) else { return nil }
+        let done = f.kinds + (f.kinds.contains("name") ? ["first", "last"] : f.kinds.contains("last") || f.kinds.contains("first") ? ["name"] : [])
+        let next = Mine.kinds[(i + 1)...].filter { !done.contains($0) && !details($0).isEmpty }.prefix(2)
+        return next.isEmpty ? nil : Array(next)
+    }
+
+    /// One of his details whose beginning is all there is in the field, whatever the field.
+    private var begun: Option? {
+        let b = editor.before
+        guard b.count > 2, editor.after.isEmpty, b.last?.isWhitespace == false, textDocumentProxy.isSecureTextEntry != true else { return nil }
+        // A name or a town may as well be the beginning of a message, so those are for forms only.
+        for k in fillsForm ? Mine.kinds : ["mail", "phone", "site", "company"] {
+            if let d = details(k).first(where: { $0.count > b.count && $0.lowercased().hasPrefix(b.lowercased()) }) {
+                return Option(title: d, gone: b.count, add: d, firm: true, kind: k)
+            }
+        }
+        return nil
     }
 
     /// What is in the field, as far as the app shows it.
@@ -845,6 +902,9 @@ final class KeyboardVC: UIInputViewController {
     }
 
     private func take(_ o: Option) {
+        if let k = o.kind {
+            filled = ((fillsForm ? filled?.kinds ?? [] : []).filter { $0 != k } + [k], Date())
+        }
         // The word as it stands: finished as with the space bar.
         if o.add == " " { rememberWord() }
         for _ in 0..<o.gone { textDocumentProxy.deleteBackward() }
@@ -930,24 +990,57 @@ final class KeyboardVC: UIInputViewController {
             // Whoever goes back into a word that was put right did not want it put right.
             if let m = mended { refused = m.was }
             // The first delete after a swipe takes the whole word back.
+            let gone = swiped?.typed ?? textDocumentProxy.documentContextBeforeInput?.last.map(String.init) ?? ""
             for _ in 0..<(swiped?.typed.count ?? 1) { textDocumentProxy.deleteBackward() }
             typed()
+            board.crumble(gone)
         case .deleteWord:
             let b = textDocumentProxy.documentContextBeforeInput ?? ""
             let rest = b.reversed().drop { $0.isWhitespace }.drop { !$0.isWhitespace }.count
             for _ in 0..<max(1, b.count - rest) { textDocumentProxy.deleteBackward() }
             typed()
-        case .move(let steps):
-            // The finger moves on screen; the text counts from its own beginning.
-            let near = (textDocumentProxy.documentContextBeforeInput?.suffix(12) ?? "") + (textDocumentProxy.documentContextAfterInput?.prefix(12) ?? "")
-            let leftToRight = near.last { $0.isLetter }.map { $0.unicodeScalars.first!.value < 0x590 } ?? false
-            textDocumentProxy.adjustTextPosition(byCharacterOffset: leftToRight ? steps : -steps)
+            board.crumble(String(b.suffix(b.count - rest)).trimmingCharacters(in: .whitespacesAndNewlines))
+        case .grab:
+            guard job == nil else { break }
+            steer = Steer(self) { [weak self] stepped in
+                guard let self, let s = self.steer, let line = s.line else { return }
+                self.board.magnify(line, at: s.x)
+                if stepped { self.board.keys.tick() }
+            }
+            if !(editor.before + editor.after).isEmpty, let s = steer, let line = s.line { board.magnify(line, at: s.x) }
+        case .drag(let dx, let t):
+            steer?.drag(dx, t)
+        case .letGo:
+            letGo()
         case .enter:
             enter()
         case .globe:
             advanceToNextInputMode()
         case .emoji:
             break
+        }
+    }
+
+    /// The cursor under the finger on the space bar.
+    private var steer: Steer?
+
+    private func letGo() {
+        guard let s = steer else { return }
+        s.end()
+        steer = nil
+        board.magnify(nil)
+        guard s.moved else { return }
+        // What was on offer belonged to another place in the text.
+        (tail, swiped, spaced, options, looking) = (nil, nil, false, [], false)
+        guess += 1
+        lastSpace = .distantPast
+        capitals()
+        idle()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isUp, self.job == nil, self.change == nil, Date().timeIntervalSince(self.lastTyped) > 0.3 else { return }
+                self.suggest()
+            }
         }
     }
 
@@ -1088,11 +1181,14 @@ final class KeyboardVC: UIInputViewController {
             (options, looking) = (list, false)
             if job == nil { idle() }
         }
+        let whole = swiped == nil ? begun : nil
         guard swiped == nil, let word = wordSoFar, let before = textDocumentProxy.documentContextBeforeInput else {
+            if let whole { return found([whole]) }
             // A word such as n7eb is in no list: it can only be finished as it stands.
             let own = isPrivate ? "" : String((textDocumentProxy.documentContextBeforeInput ?? "").reversed().prefix { !$0.isWhitespace }.reversed())
             return found(own.isEmpty || swiped != nil ? [] : [Option(title: own, gone: 0, add: " ")])
         }
+        if let whole { return found([whole, Option(title: word, gone: 0, add: " ")].filter { !$0.title.isEmpty }) }
         if let s = shortcut(at: before) { return found([Option(title: s.long, gone: s.short.count, add: s.long + " ", firm: true)]) }
         if before.last == "=", let r = Sum.result(atEndOf: before.dropLast()) { return found([Option(title: r, gone: 0, add: r, firm: true)]) }
         let mine = Store.favourites(script)
@@ -1145,9 +1241,33 @@ final class KeyboardVC: UIInputViewController {
     // MARK: Alphabets
 
     private func changeScript() {
-        Store.setScript(script.other)
+        // In an address it is only for this field; everywhere else it is what the owner writes in from now on.
+        if latin == true { lent = script.other } else { Store.setScript(script.other) }
         use(script.other)
         capitals()
+        // His details are offered in the letters on the keys.
+        if seen.isEmpty, own != nil { idle() }
+    }
+
+    /// The alphabet of this field alone, and whether it is one for an address. Nil when nobody has looked yet.
+    private var lent: Script?, latin: Bool?
+
+    /// The one chosen last, and Latin letters by themselves where an address goes.
+    private func rightAlphabet() {
+        let now = isLatinOnly
+        if now != latin { (latin, lent) = (now, now ? .english : nil) }
+        let wanted = lent ?? Store.script()
+        if wanted != script { use(wanted) }
+    }
+
+    /// Fields for e-mail and web addresses and for names on a site: nothing in them is written in Arabic.
+    private var isLatinOnly: Bool {
+        switch textDocumentProxy.keyboardType {
+        case .URL, .emailAddress, .asciiCapable: return true
+        default: break
+        }
+        guard let t = textDocumentProxy.textContentType ?? nil else { return false }
+        return [.emailAddress, .username, .URL].contains(t)
     }
 
     private func use(_ s: Script) {
@@ -1160,7 +1280,9 @@ final class KeyboardVC: UIInputViewController {
     /// Everything stays as it was left. iOS makes keyboards ahead of time and holds on to old ones, so the one that comes up
     /// may never have heard of what was chosen in another.
     private func recall() {
-        if Store.script() != script { use(Store.script()) }
+        lent = nil
+        latin = nil
+        rightAlphabet()
         if !KeysView.learnt { board.keys.aim = Store.aim() }
         board.strip.setHand(Store.hand)
         let (t, on) = (Store.tongue(), Store.translates)
@@ -1732,7 +1854,8 @@ final class KeyboardVC: UIInputViewController {
     private var isPrivate: Bool {
         if textDocumentProxy.isSecureTextEntry == true || textDocumentProxy.isAddressOrNumber { return true }
         guard let type = textDocumentProxy.textContentType ?? nil else { return false }
-        return [.password, .newPassword, .oneTimeCode, .username, .creditCardNumber].contains(type)
+        // Names and addresses in a form are nobody's to correct or to translate.
+        return [.password, .newPassword, .oneTimeCode, .creditCardNumber].contains(type) || Mine.kind(type) != nil
     }
 
     /// Fields where Enter means «go», not «write this in German».

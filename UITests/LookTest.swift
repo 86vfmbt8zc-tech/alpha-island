@@ -265,11 +265,74 @@ final class LookTest: XCTestCase {
         note("\(value("code") == "482913" ? "ok  " : "FAIL") only the number is typed: «\(value("code"))»")
         XCTAssertEqual(value("code"), "482913")
         old.textFields["name"].tap(); sleep(3); shot("s-name")
+        form(old)
         // The same field again and again: a keyboard that has gone must leave nothing behind. The log tells the memory.
         for _ in 0..<12 {
             old.buttons["hide"].tap(); usleep(800_000)
             old.textViews["old"].tap(); usleep(1_500_000)
         }
+    }
+
+    /// Addresses are Latin by themselves, his details follow the letters on the keys, and a field that says nothing gets what comes next.
+    private func form(_ old: XCUIApplication) {
+        func check(_ what: String, _ got: String, _ wanted: String) {
+            note("\(got == wanted ? "ok  " : "FAIL") \(what): «\(got)»")
+            XCTAssertEqual(got, wanted, what)
+        }
+        func value(_ n: String) -> String { old.textFields[n].value as? String ?? "" }
+        old.textFields["mail"].tap(); sleep(3)
+        latinKey("x").tap(); sleep(1); shot("f-mail")
+        check("Latin letters by themselves in an address", value("mail").filter { $0 == "x" }.count == 2 ? "x" : value("mail"), "x")
+        let t = old.textViews["old"], before = (t.value as? String ?? "").filter { $0 == "س" }.count
+        t.tap(); sleep(3); key("س").tap(); sleep(1)
+        check("and his own again after it", "\((t.value as? String ?? "").filter { $0 == "س" }.count)", "\(before + 1)")
+        old.textFields["first"].tap(); sleep(3); shot("f-first-ar")
+        scriptButton.tap(); sleep(1); shot("f-first-en")
+        middle.tap(); sleep(1)
+        check("his name in the letters on the keys", value("first"), "Salem")
+        old.textFields["free"].tap(); sleep(3); shot("f-free")
+        middle.tap(); sleep(1)
+        check("what comes next in a form", value("free"), "Hedi")
+        scriptButton.tap(); sleep(1)
+    }
+
+    /// The space bar moves the cursor: letter by letter, through both alphabets, and from line to line.
+    func testCursor() {
+        open()
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        live.tap(); sleep(1)
+        func steer(_ dx: CGFloat, _ v: CGFloat = 60) {
+            at(190, row(3)).press(forDuration: 0.9, thenDragTo: at(190 + dx, row(3)), withVelocity: XCUIGestureVelocity(v), thenHoldForDuration: 0.4)
+            sleep(1)
+        }
+        type("سلام عليكم"); sleep(1)
+        steer(12); key("ب").tap()
+        expect("one letter to the right", "سلام عليكبم")
+        steer(-40); key("ن").tap()
+        expect("to the end and no further", "سلام عليكبمن")
+        steer(200, 900); key("و").tap()
+        expect("quickly to the beginning", "وسلام عليكبمن")
+        steer(-200, 900); clearField()
+        type("قل "); scriptButton.tap(); sleep(1); for c in "ok" { latinKey(String(c)).tap() }
+        scriptButton.tap(); sleep(1); type(" من")
+        expect("two alphabets", "قل ok من")
+        steer(200, 40); key("و").tap()
+        expect("through Latin letters without being caught in them", "وقل ok من")
+        steer(-200, 40); key("ه").tap()
+        expect("and all the way back", "وقل ok منه")
+        clearField()
+        type("سلام"); enter.tap(); type("من"); sleep(1)
+        steer(75, 60); key("ب").tap(); sleep(1)
+        let lines = text.split(separator: "\n").map(String.init)
+        note("\(lines.first?.contains("ب") == true && lines.count == 2 ? "ok  " : "FAIL") into the line above: «\(text)»")
+        XCTAssertTrue(lines.first?.contains("ب") == true && lines.count == 2, "into the line above")
+        steer(-200, 900); steer(-200, 900); clearField()
+        // For the film: letters that fall to sand, one by one and in a row.
+        type("نحبكم"); sleep(1)
+        for _ in 0..<2 { delete.tap(); sleep(1) }
+        delete.press(forDuration: 1.5); sleep(1)
+        live.tap()
     }
 
     /// Whole sentences at the pace of quick thumbs, and quicker. Every letter has to arrive, in order.

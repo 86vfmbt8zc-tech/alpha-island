@@ -55,7 +55,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: LawhaKeys.KeyboardVC
           NSExtensionAttributes:
-            IsASCIICapable: false
+            # Its Latin letters serve in fields that take no others.
+            IsASCIICapable: true
             PrefersRightToLeft: true
             PrimaryLanguage: ar
             RequestsOpenAccess: true

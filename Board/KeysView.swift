@@ -4,8 +4,8 @@ import UIKit
 enum Act: Equatable {
     case insert(String)
     case space, delete, deleteWord, enter, globe, emoji
-    /// Steps on screen, positive to the right.
-    case move(Int)
+    /// The space bar is held and moves the cursor: how far to the right, and when, by the clock of the touches.
+    case grab, drag(CGFloat, TimeInterval), letGo
     /// A swipe over the letters, as the words it may be, likeliest first.
     case words([String])
     /// The key just typed was the beginning of something else: a swipe, a held key, a finger on its way to the next one.
@@ -143,6 +143,14 @@ final class KeyCell: UIView {
             guard let hint, !skin.hasGem else { break }
             Glyph.draw(hint, size: 13.5 * k, font: .systemFont(ofSize: 13.5 * k), center: w - 17, baseline: c.y + 5 * k, color: ink.withAlphaComponent(0.6), in: ctx)
         }
+    }
+
+    /// Where its ink lies in the view it is in, for a letter that falls to sand.
+    func ink(_ most: Int) -> [CGPoint] {
+        let found = Sand.stamp(Int(bounds.width.rounded(.up)), Int(bounds.height.rounded(.up)), scale: 1, most: most) {
+            if let skin = Palette.skin { write(skin, in: $0) } else { writePlain(in: $0) }
+        }
+        return (found?.1 ?? []).map { CGPoint(x: frame.minX + $0.x, y: frame.minY + $0.y) }
     }
 
     // MARK: What catches light
@@ -285,6 +293,11 @@ final class KeysView: UIView {
     private var typedInPlane = false
     private var rows: [[KeyCell]] = []
     private var presses: [UITouch: Press] = [:]
+    /// Where letters fall to sand. Without it they are simply gone.
+    weak var sand: Sand?
+    /// The keys whose letters have fallen, with the places of the grains.
+    private var fallen: [(cell: KeyCell, ink: [CGPoint])] = []
+    private var falls = 0
 
     private final class Press {
         enum Mode { case tap, more, cursor, repeating, swipe }
@@ -632,6 +645,7 @@ final class KeysView: UIView {
             // off its key counts too: quick typing must not lose a letter or a space because of it.
             for (old, p) in presses where p.mode == .tap || p.mode == .swipe { finish(old, p, at: old.location(in: self)) }
             guard let c = meant(t.location(in: self)) else { continue }
+            refill()
             let p = Press(c)
             p.origin = t.location(in: self)
             p.line = [p.origin]
@@ -692,7 +706,10 @@ final class KeysView: UIView {
             after(0.45, p) { [weak self] in
                 self?.takeBack($0)
                 $0.mode = .cursor
-                self?.blank(true)
+                // From where the finger is by now, or the first step would be a jump.
+                $0.origin = $0.line.last ?? $0.origin
+                self?.empty(from: $0.origin)
+                self?.act?(.grab)
             }
         case .shift:
             p.cell = nil
@@ -777,7 +794,64 @@ final class KeysView: UIView {
         after(words ? 0.3 : 0.1, p) { [weak self] in self?.keepDeleting($0, count: count + 1) }
     }
 
-    private func blank(_ on: Bool) { for c in rows.joined() { c.isBlank = on } }
+    // MARK: Empty keys
+
+    /// While the space bar moves the cursor the keys are empty. Their letters fall, the nearest to the finger first.
+    private func empty(from p: CGPoint) {
+        let cells = Array(rows.joined())
+        fallen = []
+        falls += 1
+        guard let sand else { return cells.forEach { $0.isBlank = true } }
+        let (now, shift) = (falls, convert(CGPoint.zero, to: sand)), far = max(1, bounds.width)
+        for c in cells {
+            // Each has its own moment, and its grains are counted only then: all at once would hold up the finger.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34 * hypot(c.center.x - p.x, c.center.y - p.y) / far) { [weak self, weak c, weak sand] in
+                MainActor.assumeIsolated {
+                    guard let self, let c, self.falls == now, c.superview != nil else { return }
+                    let ink = c.ink(26).map { CGPoint(x: $0.x + shift.x, y: $0.y + shift.y) }
+                    self.fallen.append((c, ink))
+                    c.isBlank = true
+                    sand?.fall(ink)
+                }
+            }
+        }
+        sand.follow(CGPoint(x: p.x + shift.x, y: p.y + shift.y))
+    }
+
+    /// The letters come back.
+    private func fill() {
+        falls += 1
+        let (now, cells) = (falls, fallen)
+        fallen = []
+        sand?.follow(nil)
+        guard let sand, !cells.isEmpty, window != nil, !isHidden else { return rows.joined().forEach { $0.isBlank = false } }
+        cells.forEach { sand.gather($0.ink) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Sand.back) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.falls == now else { return }
+                self.rows.joined().forEach { if $0.isBlank { $0.isBlank = false } }
+            }
+        }
+    }
+
+    /// Someone goes on typing before they are all back.
+    private func refill() {
+        guard !presses.values.contains(where: { $0.mode == .cursor }) else { return }
+        for c in rows.joined() where c.isBlank { c.isBlank = false }
+    }
+
+    /// A step of the cursor, to be felt.
+    func tick() {
+        guard haptic, CACurrentMediaTime() - ticked > 0.03 else { return }
+        ticked = CACurrentMediaTime()
+        ticker.selectionChanged()
+        ticker.prepare()
+    }
+    private lazy var ticker = UISelectionFeedbackGenerator()
+    private var ticked: TimeInterval = 0
+
+    /// The key where deleted letters fall apart.
+    var deleteKey: CGRect? { rows.joined().first { $0.cap == .delete }?.frame }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches { if let p = presses[t] { track(t, p, event) } }
@@ -789,11 +863,13 @@ final class KeysView: UIView {
         case .more:
             if let b = p.bubble { b.select(at: convert(at, to: b)) }
         case .cursor:
-            let steps = Int((at.x - p.origin.x) / 9)
-            if steps != p.steps {
-                act?(.move(steps - p.steps))
-                p.steps = steps
-            }
+            let dx = at.x - p.origin.x
+            // A finger that only rests there trembles.
+            guard p.steps > 0 || abs(dx) > 2.5 else { return }
+            p.steps += 1
+            p.origin = at
+            act?(.drag(dx, t.timestamp))
+            if let sand { sand.follow(convert(at, to: sand)) }
         case .repeating:
             break
         case .swipe:
@@ -855,7 +931,10 @@ final class KeysView: UIView {
         p.timer?.invalidate()
         p.bubble?.removeFromSuperview()
         p.cell?.isDown = false
-        if p.mode == .cursor { blank(false) }
+        if p.mode == .cursor {
+            fill()
+            act?(.letGo)
+        }
         if p.mode == .swipe { trail.fade() }
     }
 
