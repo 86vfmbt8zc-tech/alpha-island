@@ -213,7 +213,7 @@ final class Bubble: UIView {
             let h = min(45, c.height), k = h / 45, r = CGRect(x: c.minX + 2, y: c.midY - h / 2, width: c.width - 4, height: h)
             skin.draw(kind, over: r)
             let s = Layout.shown(list[i]), middle = CGPoint(x: r.midX, y: r.midY + skin.drop(kind, false) * k), ink = skin.ink(kind, false)
-            if !Glyph.isMark(s), s.allSatisfy({ $0.isLetter || $0.isNumber }) {
+            if !Glyph.isMark(s), s != "\u{0640}", s.allSatisfy({ $0.isLetter || $0.isNumber }) {
                 skin.write(s, skin.size(.let, letter: true) * k, at: middle, room: min(skin.fit, r.width - 4), ink: ink, kind: kind, down: false, in: ctx)
             } else {
                 // Signs and marks keep Apple's own, each with the place measured for it.
