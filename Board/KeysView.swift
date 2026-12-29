@@ -731,7 +731,8 @@ final class KeysView: UIView {
     /// trouble with the touch can lose it. If the finger turns out to do something else, the key is taken back.
     private func begin(_ p: Press) {
         guard let c = p.cell else { return }
-        // The text comes first. What is seen, heard and felt can wait for it.
+        // Felt in the moment of the touch; that costs nothing. Then the text. What is seen and heard can wait for it.
+        Feel.shared.hit(Self.sense(c.cap))
         switch c.cap {
         case .letter(let s):
             type(s, p.origin)
@@ -748,7 +749,6 @@ final class KeysView: UIView {
         }
         click(c.cap)
         light(c)
-        Feel.shared.hit(Self.sense(c.cap))
         switch c.cap {
         case .letter:
             rise(p)
@@ -845,7 +845,7 @@ final class KeysView: UIView {
 
     private func rise(_ p: Press) {
         guard let c = p.cell, case .letter(let s) = c.cap else { return }
-        p.bubble?.removeFromSuperview()
+        p.bubble?.leave()
         // A flat key only sends its letter up; one with a body goes down too.
         if Palette.skin != nil { c.isDown = true }
         p.bubble = Bubble.over(c, in: self, text: s, script: script)
@@ -855,7 +855,7 @@ final class KeysView: UIView {
 
     private func open(_ p: Press, _ more: Layout.More) {
         guard let c = p.cell else { return }
-        p.bubble?.removeFromSuperview()
+        p.bubble?.leave()
         c.isDown = false
         p.mode = .more
         p.bubble = Bubble.over(c, in: self, more: more, script: script)
@@ -1071,7 +1071,7 @@ final class KeysView: UIView {
                 takeBack(p)
                 p.mode = .swipe
                 p.timer?.invalidate()
-                p.bubble?.removeFromSuperview()
+                p.bubble?.leave()
                 c.isDown = false
                 trail.follow(p.line)
                 return
@@ -1116,7 +1116,7 @@ final class KeysView: UIView {
     private func drop(_ t: UITouch, _ p: Press) {
         presses[t] = nil
         p.timer?.invalidate()
-        p.bubble?.removeFromSuperview()
+        p.bubble?.leave()
         p.cell?.isDown = false
         if p.mode == .cursor {
             fill()

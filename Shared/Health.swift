@@ -15,6 +15,8 @@ struct Health: Codable, Equatable {
     /// Seconds in which it did not answer.
     var stalls = 0
     var worst = 0.0
+    /// How the keys are felt: by the engine itself, or by the ready-made taps and why.
+    var feel: String?
 
     /// What this process holds, as iOS counts it.
     static var used: Double {

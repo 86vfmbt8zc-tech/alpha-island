@@ -141,7 +141,7 @@ struct Teaching: Codable, Equatable {
         motion = try c.decodeIfPresent(String.self, forKey: .motion) ?? Teaching.firstMove
         // Before there was a choice it was only on or off.
         let was = try? decoder.container(keyedBy: Before.self).decodeIfPresent(Bool.self, forKey: .haptic)
-        touch = try c.decodeIfPresent(String.self, forKey: .touch) ?? (was == false ? "" : Touch.own.id)
+        touch = Touch.named(try c.decodeIfPresent(String.self, forKey: .touch) ?? (was == false ? "" : Touch.own.id)).id
         force = try c.decodeIfPresent(Int.self, forKey: .force) ?? 1
         corrects = try c.decodeIfPresent(Bool.self, forKey: .corrects) ?? true
         mine = try c.decodeIfPresent(Mine.self, forKey: .mine) ?? Mine()
@@ -169,10 +169,13 @@ struct Touch: Equatable, Identifiable {
 
     static let own = Touch(id: "own", name: "كالصوت")
     static let all = [
-        Touch(id: "", name: "بلا اهتزاز"), own, Touch(id: "iphone", name: "كالآيفون"), Touch(id: "crisp", name: "نقرة"),
-        Touch(id: "typer", name: "آلة كاتبة"), Touch(id: "mech", name: "ميكانيكي"), Touch(id: "soft", name: "ناعم"), Touch(id: "deep", name: "عميق"),
+        own, Touch(id: "tap", name: "لمسة"), Touch(id: "feather", name: "ريشة"), Touch(id: "glass", name: "زجاج"),
+        Touch(id: "pebble", name: "حصاة"), Touch(id: "wood", name: "خشب"), Touch(id: "rubber", name: "مطّاط"), Touch(id: "switch", name: "مفتاح"),
+        Touch(id: "typer", name: "آلة كاتبة"), Touch(id: "metal", name: "معدن"), Touch(id: "bubble", name: "فقاعة"), Touch(id: "", name: "بلا اهتزاز"),
     ]
-    static func named(_ id: String) -> Touch { all.first { $0.id == id } ?? own }
+    /// Names of an older version.
+    private static let before = ["iphone": "tap", "crisp": "glass", "mech": "switch", "soft": "rubber", "deep": "wood"]
+    static func named(_ id: String) -> Touch { all.first { $0.id == before[id] ?? id } ?? own }
     static let levels = ["خفيف", "متوسط", "قوي"]
 }
 

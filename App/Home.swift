@@ -237,6 +237,7 @@ private struct Report: View {
                     LabeledContent("أكثر ذاكرة استعملتها", value: number(h.most) + " م.ب")
                     LabeledContent("أقل ذاكرة بقيت لها", value: h.least.map { number($0) + " م.ب" } ?? "غير معروف")
                     LabeledContent("توقفت عن الرد", value: h.stalls == 0 ? "أبدًا" : number(Double(h.stalls)))
+                    if let f = h.feel, !f.isEmpty { LabeledContent("الاهتزاز", value: f) }
                     if h.stalls > 0 { LabeledContent("أطول توقف", value: number(h.worst, 1) + " ثانية") }
                 }
             } else {
