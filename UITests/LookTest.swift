@@ -112,7 +112,7 @@ final class LookTest: XCTestCase {
     /// The languages as they stand on their page, the first at the top right.
     private func tongue(_ i: Int) -> XCUICoordinate { at(440 - 6.7 - 51 - CGFloat(i % 4) * 108.2, 607 + 26 + CGFloat(i / 4) * 50) }
     /// The tabs under the pages, from the right: wallet, manner, fonts, looks, moves, sounds.
-    private func tab(_ i: Int) -> XCUICoordinate { at(397.8 - CGFloat(i) * 71.1, row(3)) }
+    private func tab(_ i: Int) -> XCUICoordinate { at(402.9 - CGFloat(i) * 60.9, row(3)) }
     /// Through the corner of the strip to one of them. The same corner leads back.
     private func pages(_ i: Int) { more.tap(); sleep(1); tab(i).tap(); sleep(1) }
     /// The small keys on top of a page: the one on the left edits, the one on the right hides or colours.
@@ -395,7 +395,7 @@ final class LookTest: XCTestCase {
         reachOurs()
         clearField(); sleep(2); shot("p-rest")
         more.tap(); sleep(1); allowPaste()
-        for (i, n) in ["wallet", "style", "fonts", "looks", "moves", "sounds"].enumerated() { tab(i).tap(); usleep(700_000); shot("p-\(n)") }
+        for (i, n) in ["wallet", "style", "fonts", "looks", "moves", "sounds", "touch"].enumerated() { tab(i).tap(); usleep(700_000); shot("p-\(n)") }
         // As fast as a thumb goes.
         _ = TapFast((0..<18).map { NSValue(cgPoint: tab([0, 3, 5, 2, 4, 1][$0 % 6]).screenPoint) }, 0.16, 0.05); sleep(1); shot("p-quick")
         more.tap(); sleep(1); shot("p-back")
@@ -799,6 +799,26 @@ final class LookTest: XCTestCase {
             more.tap(); sleep(1); shot("h-\(n)"); show()
         }
         clearField(); live.tap()
+    }
+
+    /// How the keys are felt: nothing can be felt here, but the log says what was asked of the motor.
+    func testFeel() {
+        open(["-lawha.theme", "tw-marble"])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        type("سلام ")
+        more.tap(); sleep(1); allowPaste(); tab(6).tap(); sleep(1); shot("v-page")
+        for t in ["typer", "mech", "soft", "deep", "crisp", "iphone"] {
+            app.buttons["touch.\(t)"].firstMatch.tap(); sleep(1); shot("v-\(t)")
+            more.tap(); sleep(1); type("نمشي "); delete.tap(); key("ا").press(forDuration: 1); enter.tap(); sleep(1)
+            more.tap(); sleep(1); tab(6).tap(); sleep(1)
+        }
+        app.segmentedControls["force"].buttons.element(boundBy: 2).tap(); sleep(1); shot("v-strong")
+        app.buttons["touch.none"].firstMatch.tap(); sleep(1); shot("v-none")
+        more.tap(); sleep(1); type("بلا"); at(230, row(3)).press(forDuration: 1.2); sleep(1)
+        more.tap(); sleep(1); tab(6).tap(); sleep(1); app.buttons["touch.own"].firstMatch.tap(); sleep(1); more.tap(); sleep(1)
+        at(230, row(3)).press(forDuration: 1.2); sleep(1); delete.press(forDuration: 4)
+        app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("v-app")
     }
 
     /// The silk that shows the voice, in the colours of each look.

@@ -1,16 +1,16 @@
 import UIKit
 
-/// Where the look of the keyboard, the moves of its keys or their sound are chosen, on the keyboard itself: a tap puts one on at once.
+/// Where the look of the keyboard, the moves of its keys, their sound or how they are felt are chosen, on the keyboard itself: a tap puts one on at once.
 final class LooksView: PageView {
     /// What the keyboard wears.
-    struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String, shade: Int }
+    struct Wear: Equatable { var theme, sound: String, loud: Int, motion: String, shade: Int, touch: String, force: Int }
 
-    /// Which of the three this page is.
+    /// Which of the four this page is.
     private let part: Tab
-    private let level = UISegmentedControl(items: Click.levels)
+    private let level = UISegmentedControl(items: Click.levels), force = UISegmentedControl(items: Touch.levels)
     private let shade = UISegmentedControl(items: Shade.allCases.map(\.name))
     private let looks = Scroller()
-    private var cards: [Card] = [], moves: [UIButton] = [], sounds: [UIButton] = []
+    private var cards: [Card] = [], moves: [UIButton] = [], sounds: [UIButton] = [], touches: [UIButton] = []
     private var now: Wear
     private let change: (Wear) -> Void
     /// Shows the move over the button that chose it.
@@ -38,6 +38,11 @@ final class LooksView: PageView {
         level.accessibilityLabel = "قوة الصوت"
         level.addAction(UIAction { [weak self] _ in if let self { self.put { $0.loud = self.level.selectedSegmentIndex } } }, for: .valueChanged)
         addSubview(level)
+        force.semanticContentAttribute = .forceRightToLeft
+        force.accessibilityIdentifier = "force"
+        force.accessibilityLabel = "قوة الاهتزاز"
+        force.addAction(UIAction { [weak self] _ in if let self { self.put { $0.force = self.force.selectedSegmentIndex } } }, for: .valueChanged)
+        addSubview(force)
         shade.semanticContentAttribute = .forceRightToLeft
         shade.accessibilityIdentifier = "shade"
         shade.accessibilityLabel = "فاتح أو داكن"
@@ -66,7 +71,7 @@ final class LooksView: PageView {
     override func dress() {
         super.dress()
         for c in cards { c.dress(chosen: c.theme.id == now.theme) }
-        for k in moves + sounds { k.removeFromSuperview() }
+        for k in moves + sounds + touches { k.removeFromSuperview() }
         moves = part != .moves ? [] : ([(Move.any, "كل مرة حركة"), ("", "بلا حركة")] + Move.allCases.map { ($0.id, $0.name) }).map { id, name in
             let k = Self.key(name, 12.5, chosen: id == now.motion) { [weak self] in self?.move(id, name) }
             // Every name has to stand whole on a sixth of the width.
@@ -79,12 +84,19 @@ final class LooksView: PageView {
             k.accessibilityIdentifier = "sound.\(s.id.isEmpty ? "apple" : s.id)"
             return k
         }
-        for k in moves + sounds { addSubview(k) }
+        touches = part != .touch ? [] : Touch.all.map { t in
+            let k = Self.key(t.name, 15, chosen: t.id == now.touch) { [weak self] in self?.put { $0.touch = t.id } }
+            k.accessibilityIdentifier = "touch.\(t.id.isEmpty ? "none" : t.id)"
+            return k
+        }
+        for k in moves + sounds + touches { addSubview(k) }
         level.selectedSegmentIndex = now.loud
+        force.selectedSegmentIndex = now.force
         shade.selectedSegmentIndex = now.shade
         shade.isHidden = part != .looks
         looks.isHidden = part != .looks
         level.isHidden = part != .sounds || now.sound.isEmpty
+        force.isHidden = part != .touch || now.touch.isEmpty
         setNeedsLayout()
     }
 
@@ -105,6 +117,9 @@ final class LooksView: PageView {
         for (i, k) in sounds.enumerated() { place(k, i / 4, 4, i % 4, 4, 6) }
         place(level, 3, 4, 1, 4, 6, span: 3)
         level.frame = level.frame.insetBy(dx: 0, dy: 3)
+        for (i, k) in touches.enumerated() { place(k, i / 4, 3, i % 4, 4, 6) }
+        place(force, 2, 3, 0, 1, 6)
+        force.frame = force.frame.insetBy(dx: 0, dy: max(3, (force.frame.height - 40) / 2))
         // Two rows of looks under light and dark. The last ones in sight are cut, which says that there are more.
         shade.frame = CGRect(x: r.minX, y: r.minY, width: r.width, height: 30)
         looks.frame = CGRect(x: 0, y: r.minY + 37, width: w, height: r.height - 37)

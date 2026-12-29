@@ -57,7 +57,9 @@ class PageView: UIView, Dressed {
             a.font = .systemFont(ofSize: size, weight: .medium)
             return a
         }
-        return UIButton(configuration: c, primaryAction: UIAction { _ in act() })
+        let b = UIButton(configuration: c, primaryAction: UIAction { _ in act() })
+        b.addAction(UIAction { _ in Feel.shared.hit(.turn) }, for: .touchDown)
+        return b
     }
 
     /// Lays keys out in rows from the right.
@@ -162,7 +164,7 @@ final class TonguesView: PageView {
 
 /// The pages of the menu, in the order in which they are used: first what goes into the text, then how the keyboard looks.
 enum Tab: String, CaseIterable {
-    case wallet, style, fonts, looks, moves, sounds
+    case wallet, style, fonts, looks, moves, sounds, touch
 
     var name: String {
         switch self {
@@ -172,6 +174,7 @@ enum Tab: String, CaseIterable {
         case .looks: "الأشكال"
         case .moves: "الحركات"
         case .sounds: "الأصوات"
+        case .touch: "الاهتزاز"
         }
     }
     fileprivate var symbol: String {
@@ -182,6 +185,7 @@ enum Tab: String, CaseIterable {
         case .looks: "paintpalette"
         case .moves: "sparkles"
         case .sounds: "speaker.wave.2"
+        case .touch: "hand.tap"
         }
     }
 }
@@ -217,6 +221,7 @@ final class MenuView: UIView, Dressed {
 
     private func turn(to t: Tab) {
         guard t != tab else { return }
+        Feel.shared.hit(.turn)
         tab = t
         content.removeFromSuperview()
         content = make(t)
