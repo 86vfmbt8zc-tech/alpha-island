@@ -923,16 +923,16 @@ final class KeysView: UIView {
     /// Keys whose letter of the text is still on its way out of the sand.
     private var coming: Set<ObjectIdentifier> = []
     /// The keys with letters on them in the four upper rows.
-    private var places: [[KeyCell]] { rows.prefix(4).map { $0.filter { $0.cap.letter != nil } } }
+    private var letterRows: [[KeyCell]] { rows.prefix(4).map { $0.filter { $0.cap.letter != nil } } }
     /// How many letters of a text each of these rows takes.
-    var sizes: [Int] { places.map(\.count) }
+    var sizes: [Int] { letterRows.map(\.count) }
 
     /// Lays the text on the empty keys, with the cursor at one of its stops. It has come from another stop, or it is there for the first time.
     func spread(_ s: Sheet, at k: Int, from: Int?) {
         guard s.stops.indices.contains(k), presses.values.contains(where: { $0.mode == .cursor }) else { return }
         let first = sheet == nil, page = s.page(s.stops[k].row), turned = !first && sheet.map { $0.page($0.stops[standing].row) } != page
         (sheet, standing) = (s, k)
-        let cells = places
+        let cells = letterRows
         if first, let sand { arrive(cells, page, sand) }
         dress(cells)
         if let from, !turned, s.stops.indices.contains(from) {
@@ -985,7 +985,7 @@ final class KeysView: UIView {
                 MainActor.assumeIsolated {
                     guard let self, let c, self.falls == now else { return }
                     self.coming.remove(ObjectIdentifier(c))
-                    self.dress(self.places)
+                    self.dress(self.letterRows)
                 }
             }
         }
@@ -1023,7 +1023,7 @@ final class KeysView: UIView {
     /// The place in the text nearest another finger.
     private func stop(near p: CGPoint) -> Int? {
         guard let sheet else { return nil }
-        let cells = places, page = sheet.page(sheet.stops[standing].row)
+        let cells = letterRows, page = sheet.page(sheet.stops[standing].row)
         let near = sheet.stops.indices.filter { sheet.page(sheet.stops[$0].row) == page }.compactMap { i in point(sheet.stops[i], cells).map { (i, hypot($0.x - p.x, ($0.y - p.y) * 1.6)) } }
         return near.min { $0.1 < $1.1 }?.0
     }
