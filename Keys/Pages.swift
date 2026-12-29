@@ -47,8 +47,8 @@ class PageView: UIView, Dressed {
     static func key(_ title: String, _ size: CGFloat = 16, chosen: Bool = false, _ act: @escaping () -> Void) -> UIButton {
         var c = UIButton.Configuration.plain()
         c.title = title
-        c.baseForegroundColor = chosen ? .white : Palette.ink
-        c.background.backgroundColor = chosen ? .systemBlue : Palette.key
+        c.baseForegroundColor = chosen ? Palette.onAccent : Palette.ink
+        c.background.backgroundColor = chosen ? Palette.accent : Palette.key
         c.background.cornerRadius = 11
         c.contentInsets = .init(top: 4, leading: 6, bottom: 4, trailing: 6)
         c.titleLineBreakMode = .byTruncatingTail
@@ -131,8 +131,8 @@ final class HandsView: PageView {
         let under = keys.first { $0.key.frame.insetBy(dx: -3, dy: -4).contains(p) }
         for (hand, key) in keys {
             let on = under.map { $0.hand == hand } ?? (hand == now)
-            key.configuration?.background.backgroundColor = on ? .systemBlue : Palette.key
-            key.configuration?.baseForegroundColor = on ? .white : Palette.ink
+            key.configuration?.background.backgroundColor = on ? Palette.accent : Palette.key
+            key.configuration?.baseForegroundColor = on ? Palette.onAccent : Palette.ink
         }
         if done, let under { choose(under.hand) }
     }
@@ -272,9 +272,9 @@ final class MenuView: UIView, Dressed {
         required init?(coder: NSCoder) { fatalError("not used") }
 
         func dress(chosen: Bool) {
-            ground.backgroundColor = chosen ? .systemBlue : .clear
-            icon.tintColor = chosen ? .white : Palette.ink
-            name.textColor = chosen ? .white : Palette.ink
+            ground.backgroundColor = chosen ? Palette.accent : .clear
+            icon.tintColor = chosen ? Palette.onAccent : Palette.ink
+            name.textColor = chosen ? Palette.onAccent : Palette.ink
             accessibilityTraits = chosen ? [.button, .selected] : .button
         }
 

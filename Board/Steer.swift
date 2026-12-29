@@ -1,25 +1,29 @@
 import CoreText
 import UIKit
 
-/// The cursor under a finger that holds the space bar. The way of the finger is measured along the line as it lies on screen, letter by
-/// letter in their own widths, so that Arabic, Latin letters and digits in one sentence all go where the finger goes.
+/// The cursor under a finger that holds the space bar. The line it stands in lies on the keys (see `Sheet`), and the finger goes through it
+/// letter by letter the way it is seen there, so that Arabic, Latin letters and digits in one sentence all go where the finger goes.
 @MainActor
 final class Steer {
-    private weak var host: UIInputViewController?
-    /// The cursor has made a step.
-    private let stepped: () -> Void
+    /// How far the finger goes for one letter, and for one row.
+    private static let letter: CGFloat = 10, row: CGFloat = 26
 
+    private weak var host: UIInputViewController?
+    private let sizes: [Int]
+    /// The cursor has gone on from the stop given, or lies in another text now.
+    private let changed: (_ from: Int?) -> Void
+
+    private(set) var sheet = Sheet("", rightToLeft: false, on: [])
+    /// The stop the cursor is at.
+    private(set) var k = 0
     private var text = "", rightToLeft = false
+    var isEmpty: Bool { text.isEmpty }
     /// Whether the text goes on over the ends of this line.
     private var more = (before: false, after: false)
-    /// Every place the cursor can take, from left to right, and how far the finger has to go to it. Where the direction of the writing turns
-    /// a place of the text has two on screen, and both are here.
-    private var stops: [(at: Int, x: CGFloat, way: CGFloat)] = []
-    private var k = 0
     /// Where in the text the cursor is, in UTF-16.
     private var at = 0
-    /// Where the finger is on its way along the stops.
-    private var way: CGFloat = 0
+    /// Where the finger is on its way along the stops, and towards the next row.
+    private var way: CGFloat = 0, rise: CGFloat = 0
     private var last: TimeInterval = 0, speed: CGFloat = 0
     private var past: [(t: TimeInterval, k: Int)] = []
     private(set) var moved = false
@@ -27,8 +31,8 @@ final class Steer {
     private var waits = false
     private var steps = 0
 
-    init(_ host: UIInputViewController, _ stepped: @escaping () -> Void) {
-        (self.host, self.stepped) = (host, stepped)
+    init(_ host: UIInputViewController, on sizes: [Int], _ changed: @escaping (_ from: Int?) -> Void) {
+        (self.host, self.sizes, self.changed) = (host, sizes, changed)
         read()
     }
 
@@ -46,74 +50,85 @@ final class Steer {
         let n = now
         (text, at) = (n.before + n.after, n.before.utf16.count)
         more = (n.more.0, n.more.1)
-        rightToLeft = text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x590...0x8FF).contains($0.value) || (0xFB1D...0xFEFC).contains($0.value) } ?? false
-        // Apps mostly write in 17.
-        let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17)]))
-        var cuts: Set<Int> = [0], end = 0
-        for c in text {
-            end += c.utf16.count
-            cuts.insert(end)
+        rightToLeft = text.unicodeScalars.first { $0.properties.isAlphabetic }.map(Sheet.isArabic) ?? false
+        sheet = Sheet(text, rightToLeft: rightToLeft, on: sizes)
+        // Of two places the one beside the letter that has just been written.
+        let near = sheet.tiles.first { $0.end == at }, all = sheet.stops.indices.filter { sheet.stops[$0].at == at }
+        let beside = all.first { i in
+            guard let near else { return true }
+            return near.row == sheet.stops[i].row && (near.column...near.column + 1).contains(sheet.stops[i].edge)
         }
-        stops = []
-        func put(_ i: Int, _ x: CGFloat) {
-            guard cuts.contains(i), stops.last?.at != i else { return }
-            // A thin letter gets as much room as a finger needs.
-            stops.append((i, x, stops.last.map { $0.way + max(7, x - $0.x) } ?? 0))
-        }
-        var edge: CGFloat = 0
-        for r in CTLineGetGlyphRuns(l) as? [CTRun] ?? [] {
-            let range = CTRunGetStringRange(r), back = CTRunGetStatus(r).contains(.rightToLeft), s = range.location, e = s + range.length
-            put(back ? e : s, edge)
-            if e - s > 1 {
-                for i in back ? Array((s + 1..<e).reversed()) : Array(s + 1..<e) where cuts.contains(i) { put(i, CGFloat(CTLineGetOffsetForStringIndex(l, i, nil))) }
-            }
-            edge += CGFloat(CTRunGetTypographicBounds(r, CFRange(location: 0, length: 0), nil, nil, nil))
-            put(back ? s : e, edge)
-        }
-        if stops.isEmpty { stops = [(0, 0, 0)] }
-        let place = CGFloat(CTLineGetOffsetForStringIndex(l, at, nil))
-        k = stops.indices.filter { stops[$0].at == at }.min { abs(stops[$0].x - place) < abs(stops[$1].x - place) } ?? 0
-        way = stops[k].way
+        k = beside ?? all.first ?? 0
+        (way, rise) = (CGFloat(k) * Self.letter, 0)
         past = []
     }
 
     // MARK: The finger
 
-    func drag(_ dx: CGFloat, _ t: TimeInterval) {
+    func drag(_ dx: CGFloat, _ dy: CGFloat, _ t: TimeInterval) {
         if !moved {
             // Only now: the space that began this has been taken back, and the app has said so.
-            read()
+            look()
             moved = true
         }
         let dt = CGFloat(max(0.004, min(0.1, t - last)))
         last = t
         speed = (speed + abs(dx) / dt) / 2
         guard !waits else { return }
+        // A finger on its way along the row is never quite level.
+        rise = abs(dx) > abs(dy) * 1.5 ? rise * 0.85 : rise + dy
+        if abs(rise) > Self.row {
+            let down = rise > 0
+            rise = 0
+            return climb(down, t)
+        }
         // Slowly it goes letter by letter, quickly it flies.
         way += dx * (speed < 80 ? 0.85 : min(2.4, 0.85 + (speed - 80) / 420))
-        let end = stops[stops.count - 1].way
+        let end = CGFloat(sheet.stops.count - 1) * Self.letter
         if way < -22 || way > end + 22 {
             let over = way > end
             way = over ? end : 0
-            go(to: over ? stops.count - 1 : 0, t)
+            go(to: over ? sheet.stops.count - 1 : 0, t)
             return cross(forward: over != rightToLeft)
         }
-        let next = stops.indices.min { abs(stops[$0].way - way) < abs(stops[$1].way - way) }!
+        let next = max(0, min(sheet.stops.count - 1, Int((way / Self.letter).rounded())))
         // Between two letters it does not tremble.
-        guard next != k, abs(stops[next].way - way) + 1.4 < abs(stops[k].way - way) else { return }
+        guard next != k, abs(CGFloat(next) * Self.letter - way) + 1.4 < abs(CGFloat(k) * Self.letter - way) else { return }
         go(to: next, t)
     }
 
+    /// To the row above or below, to the place nearest over or under this one.
+    private func climb(_ down: Bool, _ t: TimeInterval) {
+        guard sheet.stops.indices.contains(k) else { return }
+        let from = sheet.stops[k], row = from.row + (down ? 1 : -1)
+        // Rows of different length are level where the text begins.
+        func column(_ s: Sheet.Stop) -> Int { rightToLeft ? (sizes.indices.contains(sheet.keys(s.row)) ? sizes[sheet.keys(s.row)] : 0) - s.edge : s.edge }
+        guard let next = sheet.stops.indices.filter({ sheet.stops[$0].row == row }).min(by: { abs(column(sheet.stops[$0]) - column(from)) < abs(column(sheet.stops[$1]) - column(from)) }) else {
+            return cross(forward: down)
+        }
+        go(to: next, t)
+        way = CGFloat(k) * Self.letter
+    }
+
+    /// Straight to a place another finger has touched.
+    func jump(to next: Int) {
+        guard !waits, sheet.stops.indices.contains(next) else { return }
+        moved = true
+        go(to: next, CACurrentMediaTime())
+        (way, rise, past) = (CGFloat(k) * Self.letter, 0, [])
+    }
+
     private func go(to next: Int, _ t: TimeInterval) {
-        guard next != k else { return }
-        shift(to: stops[next].at)
+        guard next != k, sheet.stops.indices.contains(next) else { return }
+        let from = k
+        shift(to: sheet.stops[next].at)
         k = next
         steps += 1
         past = past.filter { t - $0.t < 0.3 } + [(t, k)]
         #if DEBUG
-        NSLog("lawha cursor: stop %d of %d, letter %d of %d, way %.1f, speed %.0f", k, stops.count, at, text.utf16.count, way, speed)
+        NSLog("lawha cursor: stop %d of %d, row %d, letter %d of %d, way %.1f, speed %.0f", k, sheet.stops.count, sheet.stops[k].row, at, text.utf16.count, way, speed)
         #endif
-        stepped()
+        changed(from)
     }
 
     private func shift(to i: Int) {
@@ -151,7 +166,7 @@ final class Steer {
         let n = now
         guard n.before + n.after != old || n.before.utf16.count != was else { return }
         read()
-        stepped()
+        changed(nil)
     }
 
     // MARK: The end
@@ -160,7 +175,7 @@ final class Steer {
         guard moved, !waits else { return }
         // A finger that lifts rolls a little: what moved in the last moment was not meant.
         let t = CACurrentMediaTime()
-        if speed < 160, let late = past.firstIndex(where: { t - $0.t < 0.07 }), late > 0, abs(past[late - 1].k - k) <= 2, stops.indices.contains(past[late - 1].k) {
+        if speed < 160, let late = past.firstIndex(where: { t - $0.t < 0.07 }), late > 0, abs(past[late - 1].k - k) <= 2, sheet.stops.indices.contains(past[late - 1].k) {
             go(to: past[late - 1].k, t)
         }
         // Some apps count otherwise than others, an emoji as one or as two: look once whether it stands where it was put.

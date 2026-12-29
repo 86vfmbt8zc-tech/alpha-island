@@ -25,13 +25,13 @@ final class Editor {
 
     /// The end of the text back to the last line break, and whether there was one.
     private func tail(_ s: String) -> (line: String, broke: Bool) {
-        guard let n = s.lastIndex(of: "\n") else { return (s, false) }
+        guard let n = s.lastIndex(where: \.isNewline) else { return (s, false) }
         return (String(s[s.index(after: n)...]), true)
     }
 
     /// The part of the line before the cursor, as the app reports it right now.
     var before: String { tail(proxy.documentContextBeforeInput ?? "").line }
-    var after: String { String((proxy.documentContextAfterInput ?? "").prefix { $0 != "\n" }) }
+    var after: String { String((proxy.documentContextAfterInput ?? "").prefix { !$0.isNewline }) }
 
     /// Counts the app's own reports. A move of the cursor is first only imagined on this side: the text around it is cut
     /// from what was known before, with nothing beyond. What the app sends afterwards is the truth.

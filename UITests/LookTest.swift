@@ -328,6 +328,19 @@ final class LookTest: XCTestCase {
         note("\(lines.first?.contains("ب") == true && lines.count == 2 ? "ok  " : "FAIL") into the line above: «\(text)»")
         XCTAssertTrue(lines.first?.contains("ب") == true && lines.count == 2, "into the line above")
         steer(-200, 900); steer(-200, 900); clearField()
+        // A longer one on three rows: up a row, and another finger that shows the place.
+        type("نجي بعد ساعة نشوفك في القهوة"); sleep(1)
+        at(190, row(3)).press(forDuration: 1.6, thenDragTo: at(190, row(3) - 34), withVelocity: 60, thenHoldForDuration: 0.8); sleep(1)
+        key("ب").tap(); sleep(1)
+        let up = text
+        note("\(up.hasSuffix("في القهوة") && up.count == 29 ? "ok  " : "FAIL") up a row: «\(up)»")
+        XCTAssertTrue(up.hasSuffix("في القهوة") && up.count == 29, "up a row")
+        _ = HoldAndTap(at(190, row(3)).screenPoint, at(425, row(0)).screenPoint); sleep(1)
+        key("ب").tap(); sleep(1)
+        note("\(text.prefix(2).contains("ب") ? "ok  " : "FAIL") another finger shows the place: «\(text)»")
+        XCTAssertTrue(text.prefix(2).contains("ب"), "another finger shows the place")
+        for _ in 0..<3 { steer(-200, 900) }
+        clearField()
         // For the film: letters that fall to sand, one by one and in a row.
         type("نحبكم"); sleep(1)
         for _ in 0..<2 { delete.tap(); sleep(1) }
@@ -759,6 +772,33 @@ final class LookTest: XCTestCase {
         delete.press(forDuration: 3)
         // The app takes over what was chosen here.
         app.navigationBars.buttons.firstMatch.tap(); sleep(3); app.swipeUp(); sleep(1); shot("s-app")
+    }
+
+    /// Enter held down is a new line, with and without the translation; the letters under a key wear the look, for the film.
+    func testHeld() {
+        open(["-lawha.theme", "marble"])
+        reachOurs()
+        guard text.isEmpty else { return XCTFail("not our keyboard") }
+        type("نمشي للبحر غدوة"); sleep(3)
+        enter.press(forDuration: 1); type("سلام")
+        expect("held Enter translates and goes on below", "Ich gehe morgen ans Meer\nسلام")
+        clearField(); clearField(); live.tap(); sleep(1)
+        type("سلام"); enter.press(forDuration: 1); type("من")
+        expect("held Enter is one new line", "سلام\nمن")
+        enter.tap(); expect("and a tap is Enter", "سلام\nمن\n")
+        clearField(); clearField()
+        func show() {
+            key("ا").press(forDuration: 1.3); sleep(1)
+            digitKey(3).press(forDuration: 1.3); sleep(1)
+            at(301, row(3)).press(forDuration: 1.3); sleep(1)
+        }
+        show()
+        for (i, n) in ["night", "glass", "tw-mint", "tw-copper"].enumerated() {
+            more.tap(); sleep(1); if i == 0 { allowPaste() }; tab(3).tap(); sleep(1); shot("h-page\(i)")
+            at(i % 2 == 0 ? 324 : 220, i % 2 == 0 ? 765 : 656).tap(); sleep(1)
+            more.tap(); sleep(1); shot("h-\(n)"); show()
+        }
+        clearField(); live.tap()
     }
 
     /// The silk that shows the voice, in the colours of each look.

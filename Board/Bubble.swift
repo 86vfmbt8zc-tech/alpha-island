@@ -30,6 +30,24 @@ enum Glyph {
         }
     }
 
+    /// An Arabic letter in the shape it has inside a word, from the baseline upwards: it is set between two others, and those are left out.
+    static func shape(_ s: String, _ joined: (before: Bool, after: Bool), _ font: UIFont) -> CGPath {
+        let first = joined.before ? 1 : 0, own = first..<first + s.utf16.count, all = CGMutablePath()
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: (joined.before ? "ب" : "") + s + (joined.after ? "ب" : ""), attributes: [.font: font]))
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let n = CTRunGetGlyphCount(run)
+            guard n > 0, let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            var glyphs = [CGGlyph](repeating: 0, count: n), places = [CGPoint](repeating: .zero, count: n), from = [CFIndex](repeating: 0, count: n)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &places)
+            CTRunGetStringIndices(run, CFRange(), &from)
+            for i in 0..<n where own.contains(from[i]) {
+                if let p = CTFontCreatePathForGlyph(font as! CTFont, glyphs[i], nil) { all.addPath(p, transform: CGAffineTransform(translationX: places[i].x, y: places[i].y)) }
+            }
+        }
+        return all
+    }
+
     static let circle = "\u{25CC}"
 
     /// Asked of the first scalar: a circle and its mark count as one character.
@@ -41,6 +59,8 @@ final class Bubble: UIView {
     private var path = UIBezierPath()
     private var single: (text: String, baseline: CGFloat, size: CGFloat)?
     private var slip: (text: String, skin: Skin)?
+    /// The look the choices are drawn in, when it has pictures.
+    private var row: Skin?
     private var list: [String] = []
     private var cells: [CGRect] = []
     private var selected = 0
@@ -98,14 +118,16 @@ final class Bubble: UIView {
         let b = Bubble(script: script)
         let k = keys.convert(cell.frame, to: host)
         let height = min(68, k.minY - 5 - 0.5)
-        let pad = 10 * height / 68, cellWidth: CGFloat = 37.5
-        let n = CGFloat(more.list.count), side: CGFloat = 10
+        let pad = 10 * height / 68, n = CGFloat(more.list.count), side: CGFloat = 10
+        // A dozen accents only just find room beside each other.
+        let cellWidth = min(37.5, (host.bounds.width - 2 * m0 - 2 * side) / n)
         let width = n * cellWidth + 2 * side
         // The starting choice sits over the key, pushed in where the screen ends.
         let wanted = k.midX - side - (CGFloat(more.start) + 0.5) * cellWidth
         let x = max(m0, min(wanted, host.bounds.width - m0 - width))
         let box = CGRect(x: x, y: k.minY - 5 - height, width: width, height: height)
-        b.path = UIBezierPath(roundedRect: box, cornerRadius: 10)
+        b.path = UIBezierPath(roundedRect: box, cornerRadius: Palette.skin == nil ? 10 : 15)
+        b.row = Palette.skin
         b.cells = (0..<more.list.count).map {
             CGRect(x: box.minX + side + CGFloat($0) * cellWidth, y: box.minY + pad, width: cellWidth, height: height - 2 * pad)
         }
@@ -148,6 +170,7 @@ final class Bubble: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        if let row { return draw(row, in: ctx) }
         Palette.bubble.setFill()
         path.fill()
         (Palette.skin == nil ? Palette.bubbleEdge : Palette.ink.withAlphaComponent(0.35)).setStroke()
@@ -168,11 +191,36 @@ final class Bubble: UIView {
         for (i, c) in cells.enumerated() {
             let on = i == selected
             if on {
-                UIColor.systemBlue.setFill()
+                Palette.accent.setFill()
                 UIBezierPath(roundedRect: c, cornerRadius: 8).fill()
             }
             let shown = Layout.shown(list[i]), mark = Glyph.isMark(shown)
-            Glyph.draw(shown, size: mark ? 24.6 : 21.2, script: script, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? .white : Palette.ink, in: ctx)
+            Glyph.draw(shown, size: mark ? 24.6 : 21.2, script: script, center: c.midX, baseline: c.minY + c.height * (mark ? 0.67 : 0.65), color: on ? Palette.onAccent : Palette.ink, in: ctx)
         }
+    }
+
+    /// The choices as keys of the look, on a piece of its own ground. The one under the finger is made like its Enter key.
+    private func draw(_ skin: Skin, in ctx: CGContext) {
+        skin.sheet.setFill()
+        path.fill()
+        skin.text.withAlphaComponent(0.55).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        ctx.saveGState()
+        path.addClip()
+        for (i, c) in cells.enumerated() {
+            let on = i == selected, kind: Skin.Kind = on ? .ent : .let
+            let h = min(45, c.height), k = h / 45, r = CGRect(x: c.minX + 2, y: c.midY - h / 2, width: c.width - 4, height: h)
+            skin.draw(kind, over: r)
+            let s = Layout.shown(list[i]), middle = CGPoint(x: r.midX, y: r.midY + skin.drop(kind, false) * k), ink = skin.ink(kind, false)
+            if !Glyph.isMark(s), s != "\u{0640}", s.allSatisfy({ $0.isLetter || $0.isNumber }) {
+                skin.write(s, skin.size(.let, letter: true) * k, at: middle, room: min(skin.fit, r.width - 4), ink: ink, kind: kind, down: false, in: ctx)
+            } else {
+                // Signs and marks keep Apple's own, each with the place measured for it.
+                let t = Glyph.isMark(s) ? (size: CGFloat(23), baseline: CGFloat(29)) : Metrics.text(s, script), q = 0.92 * k
+                Glyph.draw(s, size: t.size * q, script: script, center: middle.x, baseline: middle.y + (t.baseline - 22.5) * q, color: ink, in: ctx)
+            }
+        }
+        ctx.restoreGState()
     }
 }

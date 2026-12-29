@@ -160,7 +160,7 @@ final class LooksView: PageView {
                 picture.image = t.id == Theme.any ? Skin.medley(dark: Palette.night) : t.pictured ? Skin.thumb(t.id) : Self.drawing(t, dark: Palette.night)
             }
             picture.layer.borderWidth = chosen ? 3 : 0
-            picture.layer.borderColor = UIColor.systemBlue.cgColor
+            picture.layer.borderColor = (Palette.theme.key == nil ? .systemBlue : Palette.text).cgColor
             name.textColor = chosen ? Palette.text : Palette.dim
             name.font = .systemFont(ofSize: 11.5, weight: chosen ? .semibold : .regular)
             accessibilityTraits = chosen ? [.button, .selected] : .button
