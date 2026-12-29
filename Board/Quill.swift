@@ -4,6 +4,8 @@ import UIKit
 /// All of it is handed to the system once and runs by itself, so the main thread is free for the work that is waited for.
 final class Quill: UIView {
     private let words = CALayer(), veil = CAGradientLayer(), pen = CALayer(), sparks = CAEmitterLayer(), dust = CAEmitterLayer()
+    /// Quiet ground under the words, where the look has a pattern.
+    private let calm = CAGradientLayer()
     private var text: String?
     /// What stands there now: the words, their room and the look.
     private var built = ""
@@ -17,7 +19,11 @@ final class Quill: UIView {
         veil.startPoint = CGPoint(x: 0, y: 0.5)
         veil.endPoint = CGPoint(x: 1, y: 0.5)
         veil.colors = [UIColor.clear, .black, .black].map(\.cgColor)
-        for l in [words, dust, sparks, pen] { layer.addSublayer(l) }
+        calm.type = .radial
+        calm.startPoint = CGPoint(x: 0.5, y: 0.5)
+        calm.endPoint = CGPoint(x: 1, y: 1)
+        calm.locations = [0, 0.62, 1]
+        for l in [calm, words, dust, sparks, pen] { layer.addSublayer(l) }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -81,6 +87,9 @@ final class Quill: UIView {
         defer { CATransaction.commit() }
         (words.frame, words.contents, words.contentsScale) = (bounds, image, scale)
         for l in [sparks, dust] { l.frame = bounds }
+        calm.isHidden = Palette.skin == nil
+        calm.frame = CGRect(x: line.left - 34, y: 0, width: line.right - line.left + 68, height: size.height)
+        if let sheet = Palette.skin?.sheet { calm.colors = [0.84, 0.72, 0].map { sheet.withAlphaComponent($0).cgColor } }
         guard !UIAccessibility.isReduceMotionEnabled else {
             // The words alone, and they are all there.
             veil.frame = CGRect(x: -20, y: 0, width: size.width + 40, height: size.height)
@@ -90,7 +99,7 @@ final class Quill: UIView {
         }
         let glow = dark ? Self.mix(silk[0], .white, 0.35) : silk[1]
         pen.isHidden = false
-        (pen.contents, pen.contentsScale) = (Self.spot(glow, core: dark ? .white : colour, scale), scale)
+        (pen.contents, pen.contentsScale) = (Self.spot(glow, core: dark ? .white : Self.mix(silk[1], .white, 0.3), scale), scale)
         pen.bounds = CGRect(x: 0, y: 0, width: 44, height: 44)
         pen.opacity = 0
         veil.anchorPoint = CGPoint(x: 0, y: 0.5)

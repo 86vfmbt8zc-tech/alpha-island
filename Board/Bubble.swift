@@ -146,7 +146,7 @@ final class Bubble: UIView {
             b.frame = host.bounds
             host.addSubview(b)
             b.dim.path = Ground.outline(host.bounds, skin.corners).cgPath
-            b.dim.fillColor = UIColor(white: 0, alpha: 0.42).cgColor
+            b.dim.fillColor = UIColor(white: 0, alpha: 0.5).cgColor
             b.layer.addSublayer(b.dim)
             b.dim.fade(from: 0, to: 1, 0.12)
             b.slabs = zip(more.list, b.cells).map { Slab(Layout.shown($0), at: $1.insetBy(dx: 3, dy: 0), from: k, of: host.bounds, skin, script) }
