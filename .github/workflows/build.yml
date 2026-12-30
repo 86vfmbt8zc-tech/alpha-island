@@ -96,9 +96,14 @@ jobs:
           L=${{ matrix.look }}
           xcrun simctl ui "$UDID" appearance $([ $L = dark ] && echo dark || echo light); sleep 3
           ONLY=testElsewhere
+          for TRY in 1 2 3; do
+          CODE=0
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
+          grep -q "Test Case.*started" /tmp/kb-test-$L.txt && break
+          sleep 20
+          done
           kill -INT $REC; sleep 4; kill $MOCK
           xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys" OR eventMessage CONTAINS "lawha.keys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place|edit|stall|appears|click|looks|keyboards|speaks|speed|finger|cursor|alphabet|life|strip)|error|fault|capture|denied" | cut -c1-700 | tail -n 6000 > /tmp/kb-system.txt || true
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/*awha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
