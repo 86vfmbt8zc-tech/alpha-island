@@ -25,7 +25,7 @@ final class LookTest: XCTestCase {
         func tap(_ names: String...) {
             for _ in 0..<(names[0] == ours ? 14 : 4) {
                 for n in names {
-                    let e = settings.descendants(matching: .any).matching(NSPredicate(format: n == ours ? "label CONTAINS %@" : "label == %@", n)).allElementsBoundByIndex.last { $0.isHittable }
+                    let e = settings.descendants(matching: .any).matching(NSPredicate(format: n == ours ? "label CONTAINS %@" : "label == %@", n)).allElementsBoundByIndex.last { $0.isHittable && $0.frame.midY < settings.frame.height * 0.82 }
                     if let e {
                         e.tap(); sleep(2)
                         return
