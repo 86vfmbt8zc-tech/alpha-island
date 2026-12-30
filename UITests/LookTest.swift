@@ -843,6 +843,19 @@ final class LookTest: XCTestCase {
         }
     }
 
+    /// On a phone of another size, just set up: goes round the keyboards and looks at each.
+    func testElsewhere() {
+        open()
+        field.tap()
+        let s = app.frame.size
+        note("screen \(s)")
+        for i in 0..<5 {
+            sleep(4); dismissTips(); shot("e-\(i)")
+            note("round \(i): field «\(text.prefix(30))», Apple's keys: \(app.keyboards.keys.count)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: s.height - 40)).tap()
+        }
+    }
+
     /// The silk that shows the voice, in the colours of each look.
     func testSilk() {
         for t in ["apple", "royal", "gilt", "emerald", "wine", "sea", "sand", "kairouan", "arches", "door", "leaf", "marble", "tw-royal", "tw-black", "tw-green", "tw-marble", "tw-mint", "tw-copper", "tw-gold", "mech"] {
