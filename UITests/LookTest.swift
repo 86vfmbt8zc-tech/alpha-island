@@ -23,7 +23,7 @@ final class LookTest: XCTestCase {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         let ours = "لوحة ألفا"
         func tap(_ names: String...) {
-            for _ in 0..<4 {
+            for _ in 0..<(names[0] == ours ? 14 : 4) {
                 for n in names {
                     let e = settings.descendants(matching: .any).matching(NSPredicate(format: n == ours ? "label CONTAINS %@" : "label == %@", n)).allElementsBoundByIndex.last { $0.isHittable }
                     if let e {
@@ -31,7 +31,8 @@ final class LookTest: XCTestCase {
                         return
                     }
                 }
-                settings.swipeUp(velocity: .slow); sleep(1)
+                // Not from the bottom: iOS 27 has its search field there.
+                settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 0.05, thenDragTo: settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))); sleep(1)
             }
             note("Settings: no «\(names[0])»")
             try? settings.debugDescription.write(toFile: "/tmp/kb-settings-\(names[0].prefix(8)).txt", atomically: true, encoding: .utf8)
