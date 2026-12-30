@@ -2,22 +2,39 @@ name: Keyboard
 
 on:
   push:
-    branches: [keyboard]
+    branches: [keyboard-lab65]
 
 permissions:
   contents: write
 
 concurrency:
-  group: keyboard
+  group: keyboard-lab65
   cancel-in-progress: true
 
 jobs:
+  made:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: |
+          set -o pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcodebuild -project Lawha.xcodeproj -scheme Lawha -configuration Release -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath rel \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build 2>&1 | grep -E "error:|BUILD"
+          cd rel/Build/Products/Release-iphonesimulator && tar -czf ~/made.tgz Lawha.app && cp ~/made.tgz $GITHUB_WORKSPACE/
+      - uses: actions/upload-artifact@v4
+        with: { name: made, path: made.tgz }
   look:
-    runs-on: macos-latest
+    needs: made
+    runs-on: ${{ matrix.look == 'new' && 'xcode-27' || 'macos-latest' }}
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { look: [light, dark] }
+      matrix: { look: [light, dark, new] }
     steps:
       - uses: actions/checkout@v4
       - name: Bare words
@@ -34,9 +51,18 @@ jobs:
           xcodebuild -version
           xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | tee /tmp/kb-build.log | grep -E "error:|BUILD"
+      - uses: actions/download-artifact@v4
+        with: { name: made }
+      - name: The app as delivered takes the place of the test build
+        run: |
+          cd dd/Build/Products/Debug-iphonesimulator && mv Lawha.app /tmp/TestBuild.app && tar -xzf $GITHUB_WORKSPACE/made.tgz && /usr/libexec/PlistBuddy -c "Print :DTXcode" Lawha.app/PlugIns/LawhaKeys.appex/Info.plist | tee /tmp/kb-made.txt
       - name: Boot simulator
         run: |
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro Max \(" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          xcrun simctl list runtimes | tee /tmp/kb-runtimes.txt
+          ALL=$(xcrun simctl list runtimes available | grep -oE 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+')
+          RT=$(echo "$ALL" | { [ ${{ matrix.look }} = dark ] && head -1 || tail -1; })
+          UDID=$(xcrun simctl create elsewhere com.apple.CoreSimulator.SimDeviceType.iPhone-13 "$RT")
+          echo "iPhone 13 on $RT: $UDID" | tee -a /tmp/kb-runtimes.txt
           echo "UDID=$UDID" >> $GITHUB_ENV
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID"
@@ -61,21 +87,21 @@ jobs:
           xcrun simctl spawn "$UDID" defaults write -g AppleLocale "ar_IT@numbers=arab"
       - name: Look and try
         run: |
-          python3 UITests/mock.py &
+          HEAR=5 python3 UITests/mock.py &
           MOCK=$!
           xcrun simctl io "$UDID" recordVideo --codec=h264 /tmp/kb.mp4 &
           REC=$!
           set +e
           CODE=0
           L=${{ matrix.look }}
-          xcrun simctl ui "$UDID" appearance $L; sleep 3
-          ONLY=$([ $L = dark ] && echo "testLanguage testPlanes testMore testNew testFast testKeeps testSkins testSteady testPages testLively testAnother testPictures testLeave testEach" || echo "testLook testArrival testReal testPlanes testOld testHands testDressed testDrag testMoves testShade testSilk")
+          xcrun simctl ui "$UDID" appearance $([ $L = dark ] && echo dark || echo light); sleep 3
+          ONLY=testElsewhere
           TEST_RUNNER_LOOK=$L xcodebuild -project Lawha.xcodeproj -scheme Lawha -destination "id=$UDID" -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" $(for T in $ONLY; do echo "-only-testing:LawhaUITests/LookTest/$T"; done) \
             test-without-building > /tmp/kb-test-$L.txt 2>&1 || CODE=1
           kill -INT $REC; sleep 4; kill $MOCK
-          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place|edit|stall|appears|click|looks|keyboards|speaks|speed|finger|alphabet|life|strip)|error|fault|capture|denied" | cut -c1-700 | tail -n 6000 > /tmp/kb-system.txt || true
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Lawha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
+          xcrun simctl spawn "$UDID" log show --style compact --last 35m --predicate 'process == "LawhaKeys" OR eventMessage CONTAINS "lawha.keys"' 2>/dev/null | grep -v "UIEvent" | grep -iE "lawha (microphone|memory|emoji|place|edit|stall|appears|click|looks|keyboards|speaks|speed|finger|cursor|alphabet|life|strip)|error|fault|capture|denied" | cut -c1-700 | tail -n 6000 > /tmp/kb-system.txt || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*awha*.ips 2>/dev/null | head -3); do head -c 9000 "$f" >> /tmp/kb-crash.txt; done
           cat /tmp/kb-*-notes.txt
           grep -hE "error:|Test Case.*(passed|failed)" /tmp/kb-test-*.txt | cut -c1-300
           exit $CODE
@@ -88,29 +114,3 @@ jobs:
           mkdir -p out && cp /tmp/kb* out/ && { mv out/kb-system.txt out/kb-system-${{ matrix.look }}.txt || true; } && (cd out && zip -qr ../look.zip .)
           gh release create "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" look.zip $(ls /tmp/kb-*preview*.png /tmp/kb-*letters.png 2>/dev/null) --title "keyboard-look-${{ github.run_number }}-${{ matrix.look }}" --notes "صور لوحة ألفا من المحاكي" --prerelease --target keyboard
 
-  ipa:
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - run: xcodegen generate
-      - name: Build app (no signing)
-        run: |
-          set -o pipefail
-          xcodebuild -project Lawha.xcodeproj -scheme Lawha -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION=1.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            build 2>&1 | tee /tmp/kb-ipa.log | grep -E "error:|BUILD" | tail -n 40
-      - name: Package IPA
-        run: |
-          APP=build/Build/Products/Release-iphoneos/Lawha.app
-          test -d "$APP/PlugIns/LawhaKeys.appex"
-          mkdir Payload && cp -R "$APP" Payload/
-          zip -qry Keyboard.ipa Payload
-          ls -la Keyboard.ipa
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "keyboard-${{ github.run_number }}" Keyboard.ipa --title "لوحة ألفا 1.${{ github.run_number }}" --notes "IPA غير موقّع" --prerelease --target keyboard
